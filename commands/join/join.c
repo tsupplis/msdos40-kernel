@@ -324,7 +324,7 @@ char *v[] ;
     dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                              /* ;AN000;P display error msg & exit utility */
 
   if (delflag && !pdrive_flg)                                                  /* ;AN000;P delete & no drive ? */
-    dispmsg_terminate(MSG_BADPARM,cmdln_switch) ;                              /* ;AN000;P display error msg & exit utility */
+    dispmsg_terminate(MSG_MISSING,cmdln_switch) ;                              /* ;AN000;P display error msg & exit utility */
 
   if (pdrive_flg && pflspec_flg && delflag)                                    /* ;AN000;P drive, filespec & /D ? */
     dispmsg_terminate(MSG_PARMNUM,cmdln_switch) ;                              /* ;AN000;P display error msg & exit utility */

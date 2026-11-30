@@ -181,24 +181,24 @@ header in EXE2BIN, the intermediate I/O error branches in CHKDSK and the
 
 | Issue | Status |
 |---|---|
-| Prevent the pager's remaining-row count from wrapping when a single index entry occupies more than a page | OPEN (source review) |
+| Prevent the pager's remaining-row count from wrapping when a single index entry occupies more than a page | CLOSED |
 
 ## JOIN
 
 | Issue | Status |
 |---|---|
-| Reject an existing target containing a subdirectory or hidden/system entries before changing the drive mapping | OPEN (subdirectory case reproduced on DOS) |
-| Stop argument reconstruction before the null argv sentinel and remove null-source string copies used to set ES | OPEN (source review) |
+| Reject an existing target containing a subdirectory or hidden/system entries before changing the drive mapping | CLOSED |
+| Stop argument reconstruction before the null argv sentinel and remove null-source string copies used to set ES | CLOSED |
 
 ## MODE
 
 | Issue | Status |
 |---|---|
-| Prefix invalid-parameter diagnostics with MODE | OPEN (reproduced on DOS) |
-| Terminate explicitly with failure after a message initialization error | OPEN (source review) |
+| Prefix invalid-parameter diagnostics with MODE | CLOSED |
+| Terminate explicitly with failure after a message initialization error | CLOSED |
 
 ## LOADFIX
 
 | Issue | Status |
 |---|---|
-| Send wrapper diagnostics to stderr, prefix them with LOADFIX, and report a missing program operand explicitly | OPEN (empty invocation reproduced on DOS) |
+| Send wrapper diagnostics to stderr, prefix them with LOADFIX, and report a missing program operand explicitly | CLOSED |

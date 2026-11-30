@@ -113,7 +113,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg	moved_msg		;				;AN000;
 ;---------------------- 			;
 Message_Number	= 5				;CR,LF,"Illegal device name",BEEP,CR,LF,EOM
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= sublist_err1			;				;AN000;
 Count		= 1				;				;AN000;
 Class		= Utility_Msg_Class		;				;AN000;
@@ -545,7 +545,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg    DELAY_equal
 ;---------------------- 			;
 Message_Number	= 53				;"Function not supported on this machine"
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= Sublist_Not_supported       ; 			      ;AN000;
 Count		= 1
 Class		= Utility_Msg_Class		;				;AN000;

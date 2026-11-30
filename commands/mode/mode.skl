@@ -33,7 +33,7 @@
 :use  2  extend1											      ;AN000;
 :def  3 "MODE: Invalid serial port. Specify COM1, COM2, COM3 or COM4.",CR,LF
 :def  4  CR,LF,"Resident portion of MODE loaded",CR,LF                                                        ;AN000;
-:def  5  CR,LF,"Illegal device name",CR,LF                                                                    ;AN000;
+:def  5  "MODE: Invalid device",CR,LF                                                                    ;AN000;
 :def  6  CR,LF,"Printer error",CR,LF                                                                          ;AN000;
 :def  7  CR,LF,"LPT%1: set for 80",CR,LF                                                                      ;AN000;
 :def  8  CR,LF,"LPT%1: set for 132",CR,LF                                                                     ;AN000;
@@ -137,7 +137,7 @@
 													      ;AN000;
 :def  52 "DELAY=%1",CR,LF                                                                                     ;AN000;
 													      ;AN000;
-:def  53 CR,LF,"Function not supported on this computer - %1",CR,LF                                           ;AN000;
+:def  53 "MODE: Function not supported on this computer - %1",CR,LF                                           ;AN000;
 													      ;AN000;
 :def  54 CR,LF,"Required font not loaded",CR,LF                                                               ;AN000;
 													      ;AN000;
