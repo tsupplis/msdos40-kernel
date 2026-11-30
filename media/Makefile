@@ -73,8 +73,14 @@ SIZES = 1440 720-1 720-2 360-1 360-2 360-3 360-4
 SYSTEM = $(addprefix msdos40-,$(addsuffix .img,$(SIZES)))
 DEVELOPER = $(addprefix msdos40_dev-,$(addsuffix .img,$(SIZES)))
 IMAGES = $(SYSTEM) $(DEVELOPER)
+LICENSE_FILES = $(ROOT)/LICENSE.md $(ROOT)/kernel/himem/LICENSE.md $(ROOT)/edit/LICENSE.md
+# Both editions carry the license notices as DOS text on their first disk.
+copy_licenses = mcopy -t -i $@.tmp $(ROOT)/LICENSE.md ::MSDOS.LIC; \
+                mcopy -t -i $@.tmp $(ROOT)/kernel/himem/LICENSE.md ::HIMEM.LIC; \
+                mcopy -t -i $@.tmp $(ROOT)/edit/LICENSE.md ::EDIT.LIC
+
 # Names expected on the finished full image (used by "make check")
-EXPECTED = EDIT.LIC DOSHELP.HLP IO.SYS MSDOS.SYS COMMAND.COM CONFIG.SYS AUTOEXEC.BAT \
+EXPECTED = MSDOS.LIC HIMEM.LIC EDIT.LIC DOSHELP.HLP IO.SYS MSDOS.SYS COMMAND.COM CONFIG.SYS AUTOEXEC.BAT \
            $(shell echo $(notdir $(CMD_FILES) $(EXTRA_FILES) $(FULL_FILES)) | tr 'a-z' 'A-Z')
 
 .PHONY: all clean check dist force-images
@@ -106,7 +112,7 @@ $(foreach n,1 2 3 4,$(eval $(call volume,msdos40-360-$(n).img,360,$(SYS$(n)))))
 
 FIRST = msdos40-1440.img msdos40-720-1.img msdos40-360-1.img
 $(FIRST): BOOT := yes
-$(FIRST): $(BOOTSEC) $(IO_SYS) $(MSDOS) $(COMMAND) config.sys autoexec.bat $(ROOT)/edit/LICENSE.md $(ROOT)/doshelp/doshelp.hlp
+$(FIRST): $(BOOTSEC) $(IO_SYS) $(MSDOS) $(COMMAND) config.sys autoexec.bat $(LICENSE_FILES) $(ROOT)/doshelp/doshelp.hlp
 msdos40-720-1.img: ROOT_SECTOR := 7
 msdos40-360-1.img: ROOT_SECTOR := 5
 
@@ -121,7 +127,7 @@ $(SYSTEM):
 	  printf '%-11s' '$(LABEL)' | dd of=$@.tmp bs=1 seek=$$(($(ROOT_SECTOR)*512 + 64)) conv=notrunc 2>/dev/null; \
 	  printf '%-11s' '$(LABEL)' | dd of=$@.tmp bs=1 seek=$(LABEL_BOOT) conv=notrunc 2>/dev/null; \
 	  mcopy -i $@.tmp $(COMMAND) ::COMMAND.COM; \
-	  mcopy -t -i $@.tmp $(ROOT)/edit/LICENSE.md ::EDIT.LIC; \
+	  $(copy_licenses); \
 	  mcopy -t -i $@.tmp $(ROOT)/doshelp/doshelp.hlp ::DOSHELP.HLP; \
 	  for f in config.sys autoexec.bat; do tr -d '\r' < $$f > $@.txt; mcopy -t -i $@.tmp $@.txt ::$$(echo $$f | tr a-z A-Z); done; \
 	fi
@@ -158,13 +164,13 @@ $(eval $(call volume,msdos40_dev-360-4.img,360,$(DEV4)))
 
 DEV_FIRST = msdos40_dev-1440.img msdos40_dev-720-1.img msdos40_dev-360-1.img
 $(DEV_FIRST): SETUP := yes
-$(DEV_FIRST): $(ROOT)/edit/LICENSE.md $(SDK)/env.bat
+$(DEV_FIRST): $(LICENSE_FILES) $(SDK)/env.bat
 
 $(DEVELOPER):
 	rm -f $@.tmp
 	mformat -C -f $(SIZE) -v MSDOS40DEV -i $@.tmp ::
 	@if test "$(SETUP)" = yes; then set -e; \
-	  mcopy -t -i $@.tmp $(ROOT)/edit/LICENSE.md ::EDIT.LIC; \
+	  $(copy_licenses); \
 	  mcopy -t -i $@.tmp $(SDK)/env.bat ::ENV.BAT; \
 	fi
 	@set -e; dirs=" "; for f in $(FILES); do \
