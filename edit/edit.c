@@ -211,6 +211,8 @@ static const char *leaf(const char *path)
     return name;
 }
 
+#define SAVE_OTHER_NAME (-1) /* Ctrl-S needs a new destination. */
+
 static int editorSave(void)
 {
     char temporary[FS_NAME];
@@ -276,6 +278,8 @@ static int editorSave(void)
             return 0;
         }
     }
+    if (status == SAVE_NO_PATH)
+        return SAVE_OTHER_NAME;
     if (status == SAVE_PROTECTED) {
         strcpy(E.message, "Save failed. Destination is protected.");
         return 0;
@@ -355,25 +359,75 @@ static long nextColumn(long col, char c)
     return c == '\t' ? (col | 7L) + 1 : col + 1;
 }
 
-/* Convert between stored byte offsets and tab-expanded display columns. */
+/* Index only the active line. A checkpoint every 256 bytes bounds repeated
+ * tab expansion during cursor movement without allocating per document row. */
+#define COL_STEP 256
+static long checkpoints[MAX_LINE / COL_STEP + 1];
+static int indexed_line, indexed_blocks;
+
+static void changedFrom(int line, int byte)
+{
+    if (line < indexed_line)
+        indexed_blocks = 0;
+    else if (line == indexed_line && byte / COL_STEP < indexed_blocks)
+        indexed_blocks = byte / COL_STEP;
+}
+
+static long advanceColumns(const char *text, int count, long col)
+{
+    const char *tab;
+    while (count && (tab = memchr(text, '\t', count)) != NULL) {
+        int run = (int)(tab - text);
+        col = nextColumn(col + run, '\t');
+        text = tab + 1;
+        count -= run + 1;
+    }
+    return col + count;
+}
+
+static int indexPrefix(const erow *r, int bytes)
+{
+    int blocks = bytes / COL_STEP;
+    if (!blocks || r != &E.row[E.cy])
+        return 0;
+    if (indexed_line != E.cy) {
+        indexed_line = E.cy;
+        indexed_blocks = 0;
+    }
+    while (indexed_blocks < blocks) {
+        int n = indexed_blocks;
+        checkpoints[n + 1] = advanceColumns(r->chars + n * COL_STEP, COL_STEP, checkpoints[n]);
+        ++indexed_blocks;
+    }
+    return blocks;
+}
+
 static long displayColumn(const erow *r, int bytes)
 {
-    long col = 0;
-    int i;
-    if (!memchr(r->chars, '\t', bytes))
-        return bytes;
-    for (i = 0; i < bytes; ++i)
-        col = nextColumn(col, r->chars[i]);
-    return col;
+    int block = indexPrefix(r, bytes);
+    int offset = block * COL_STEP;
+    return advanceColumns(r->chars + offset, bytes - offset, checkpoints[block]);
 }
 
 static int byteAtColumn(const erow *r, long target)
 {
-    int i, limit = target < r->size ? (int)target : r->size;
-    long col = 0, next;
-    if (!memchr(r->chars, '\t', limit))
-        return limit;
-    for (i = 0; i < limit; ++i) {
+    int limit = target < r->size ? (int)target : r->size;
+    int lo = 0, hi = indexPrefix(r, limit), i;
+    long col, next;
+    while (lo < hi) {
+        int mid = (lo + hi + 1) / 2;
+        if (checkpoints[mid] <= target)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    i = lo * COL_STEP;
+    col = checkpoints[lo];
+    if (!memchr(r->chars + i, '\t', limit - i)) {
+        long byte = i + (target - col);
+        return byte < limit ? (int)byte : limit;
+    }
+    for (; i < limit; ++i) {
         next = nextColumn(col, r->chars[i]);
         if (next > target)
             break;
@@ -382,12 +436,18 @@ static int byteAtColumn(const erow *r, long target)
     return i;
 }
 
-/* Include the insertion point after the last byte, even at an exact wrap.
- * Jump over whole lines so a search near EOF need only measure one screen. */
+/* A full last row has a continuation only while it holds the insertion
+ * cursor just beyond the right margin. Empty lines always occupy one row. */
+static int endCursor(int line)
+{
+    return line == E.cy && E.cx == E.row[line].size;
+}
+
 static int lastPart(int line)
 {
     erow *r = &E.row[line];
-    return (int)(displayColumn(r, r->size) / E.width);
+    long cols = displayColumn(r, r->size);
+    return (int)((cols && !endCursor(line) ? cols - 1 : cols) / E.width);
 }
 
 static screen_row shiftRows(screen_row pos, int count)
@@ -479,7 +539,13 @@ typedef struct {
     int count;
 } block;
 
-static block clipboard;
+/* Clipboard and cut undo records share an immutable selection. Either
+ * owner may outlive the other, including across a document change. */
+typedef struct {
+    block text;
+    unsigned owners;
+} saved_block;
+static saved_block *clipboard;
 
 static selection selected(void)
 {
@@ -533,6 +599,28 @@ static int copyBlock(selection s, block *b)
     return 1;
 }
 
+static saved_block *saveBlock(selection s)
+{
+    saved_block *saved = malloc(sizeof(*saved));
+    if (saved) {
+        saved->owners = 1;
+        saved->text.count = 0;
+        if (!copyBlock(s, &saved->text)) {
+            free(saved);
+            return NULL;
+        }
+    }
+    return saved;
+}
+
+static void releaseBlock(saved_block *saved)
+{
+    if (saved && --saved->owners == 0) {
+        freeBlock(&saved->text);
+        free(saved);
+    }
+}
+
 /* Splice whole rows only after every allocation succeeds. Preserve each
  * copied separator and the original line ending following the replacement. */
 static int replaceBlock(selection s, const erow *input, int count)
@@ -583,24 +671,19 @@ static int replaceBlock(selection s, const erow *input, int count)
     return 1;
 }
 
-static int copySelection(selection s, int cut)
+static int copySelection(selection s)
 {
-    block fresh;
-    static erow empty = {"", 0, 0};
+    saved_block *saved;
     if (s.y == s.endy && s.x == s.endx) {
         strcpy(E.message, "Select text with Shift and a movement key.");
         return 1;
     }
-    fresh.count = 0;
-    if (!copyBlock(s, &fresh))
+    saved = saveBlock(s);
+    if (!saved)
         return 0;
-    if (cut && !replaceBlock(s, &empty, 1)) {
-        freeBlock(&fresh);
-        return 0;
-    }
-    freeBlock(&clipboard);
-    clipboard = fresh;
-    strcpy(E.message, cut ? "Cut." : "Copied.");
+    releaseBlock(clipboard);
+    clipboard = saved;
+    strcpy(E.message, "Copied.");
     return 1;
 }
 
@@ -615,7 +698,7 @@ typedef struct row_change {
 } row_change;
 typedef struct {
     row_change *changes;
-    block removed;
+    saved_block *removed;
     selection range;
     int cx, cy, ax, ay, marked, dirty;
 } undo_entry;
@@ -662,7 +745,7 @@ static void rememberEdit(const undo_entry *u)
 {
     if (history_count == UNDO_DEPTH) {
         freeChanges(history[0].changes);
-        freeBlock(&history[0].removed);
+        releaseBlock(history[0].removed);
         --history_count;
         memmove(history, history + 1, history_count * sizeof(*u));
     }
@@ -679,20 +762,22 @@ static int undoEdit(void)
         return 1;
     }
     u = history + history_count - 1;
-    rows = u->removed.count ? u->removed.rows : &empty_row;
-    count = u->removed.count ? u->removed.count : 1;
+    rows = u->removed ? u->removed->text.rows : &empty_row;
+    count = u->removed ? u->removed->text.count : 1;
     if (u->changes) {
+        indexed_blocks = 0;
         swapChanges(u->changes);
         freeChanges(u->changes);
     } else if (!replaceBlock(u->range, rows, count))
         return 0;
+    changedFrom(u->range.y, u->range.x);
     E.cx = u->cx;
     E.cy = u->cy;
     E.ax = u->ax;
     E.ay = u->ay;
     E.marked = u->marked;
     E.dirty = u->dirty;
-    freeBlock(&u->removed);
+    releaseBlock(u->removed);
     --history_count;
     strcpy(E.message, "Undone.");
     return 1;
@@ -707,8 +792,8 @@ static int applyEdit(int key, selection s)
     int ok;
 
     if (key == 24 && !has_selection)
-        return copySelection(s, 1);
-    if (key == 22 && !clipboard.count) {
+        return copySelection(s);
+    if (key == 22 && !clipboard) {
         strcpy(E.message, "Clipboard is empty.");
         return 1;
     }
@@ -727,12 +812,21 @@ static int applyEdit(int key, selection s)
         if (s.y == s.endy && s.x == s.endx)
             return 1;
     }
-    if ((s.y != s.endy || s.x != s.endx) && !copyBlock(s, &u.removed))
-        return 0;
-    if (key == 24)
-        ok = copySelection(s, 1);
-    else if (key == 22)
-        ok = replaceBlock(s, clipboard.rows, clipboard.count);
+    if (s.y != s.endy || s.x != s.endx) {
+        u.removed = saveBlock(s);
+        if (!u.removed)
+            return 0;
+    }
+    if (key == 24) {
+        ok = replaceBlock(s, &empty_row, 1);
+        if (ok) {
+            releaseBlock(clipboard);
+            clipboard = u.removed;
+            ++clipboard->owners;
+            strcpy(E.message, "Cut.");
+        }
+    } else if (key == 22)
+        ok = replaceBlock(s, clipboard->text.rows, clipboard->text.count);
     else if (has_selection) {
         insert[0] = empty_row;
         insert[0].chars = &ch;
@@ -751,11 +845,12 @@ static int applyEdit(int key, selection s)
     if (!ok) {
         E.cx = u.cx;
         E.cy = u.cy;
-        freeBlock(&u.removed);
+        releaseBlock(u.removed);
         return 0;
     }
     E.marked = 0;
     E.dirty = 1;
+    changedFrom(s.y, s.x);
     u.range = s;
     u.range.endx = E.cx;
     u.range.endy = E.cy;
@@ -821,7 +916,7 @@ static void editorRefreshScreen(void)
                 if (i >= start && i < end)
                     last = n;
             }
-            if (n == E.width)
+            if (n == E.width && (i < r->size || endCursor(pos.line)))
                 ++pos.part;
             else {
                 if (pos.line >= s.y && pos.line < s.endy) {
@@ -1125,6 +1220,7 @@ static int replaceAll(char *from, char *to, unsigned char *fold)
         }
     }
     if (u.changes) {
+        indexed_blocks = 0;
         swapChanges(u.changes);
         rememberEdit(&u);
         E.marked = 0;
@@ -1203,40 +1299,56 @@ static void openDocument(void)
         strcpy(E.message, "Cannot load complete text file.");
         return;
     }
+    indexed_blocks = 0;
     E.height = old.height;
     E.width = old.width;
     freeRows(&old);
     while (history_count) {
         undo_entry *u = &history[--history_count];
         freeChanges(u->changes);
-        freeBlock(&u->removed);
+        releaseBlock(u->removed);
     }
 }
 
-static int saveAs(void)
+/* Preserve the current name and disk fingerprint until the alternate
+ * destination is committed. Esc also cancels after a missing directory. */
+static int saveDocument(int choose_name)
 {
     char name[FS_NAME], original[FS_NAME];
+    const char *prompt = "Save as: ";
     file_stamp saved;
+    int status;
+    if (!choose_name && *E.filename) {
+        status = editorSave();
+        if (status != SAVE_OTHER_NAME)
+            return status;
+        prompt = "Path not found. Save as: ";
+    }
     saved = E.saved;
-    if (!promptName("Save as: ", name))
-        return 0;
     strcpy(original, E.filename);
-    strcpy(E.filename, name);
-    E.saved.size = -1;
-    while (!editorSave()) {
-        if (E.confirm_save) {
-            strcpy(E.message, "File exists or changed. Ctrl-S replaces.");
-            editorRefreshScreen();
-            if (editorReadKey() == 19)
-                continue;
-            strcpy(E.message, "Save cancelled.");
-        }
-        E.confirm_save = 0;
+    while (promptName(prompt, name)) {
+        strcpy(E.filename, name);
+        E.saved.size = -1;
+        do {
+            status = editorSave();
+            if (status == 1)
+                return 1;
+            if (E.confirm_save) {
+                strcpy(E.message, "File exists or changed. Ctrl-S replaces.");
+                editorRefreshScreen();
+                if (editorReadKey() != 19) {
+                    E.confirm_save = 0;
+                    strcpy(E.message, "Save cancelled.");
+                }
+            }
+        } while (E.confirm_save);
         strcpy(E.filename, original);
         E.saved = saved;
-        return 0;
+        if (status != SAVE_OTHER_NAME)
+            break;
+        prompt = "Path not found. Save as: ";
     }
-    return 1;
+    return 0;
 }
 
 static void editorLoop(void)
@@ -1274,7 +1386,7 @@ static void editorLoop(void)
         }
         switch (c) {
         case 3:
-            ok = copySelection(s, 0);
+            ok = copySelection(s);
             break;
         case 18:
         case REPLACE_FOLDED:
@@ -1306,7 +1418,7 @@ static void editorLoop(void)
         case SAVE_AS:
         case 19:
             was_dirty = E.dirty;
-            if (((c == SAVE_AS || !*E.filename) ? saveAs() : editorSave()) && was_dirty) {
+            if (saveDocument(c == SAVE_AS) && was_dirty) {
                 /* Earlier undo positions now differ from the saved file. */
                 for (i = 0; i < history_count; ++i)
                     history[i].dirty = 1;

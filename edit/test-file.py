@@ -29,16 +29,18 @@ with tempfile.TemporaryDirectory() as folder:
         assert target.read_bytes() == (original if mode else b"saved\r\nlast\x1a")
 
     for mode, data in [(31, b"first\r\nlast\x1a"),
-                       (32, (b"a"*999+b"\n"+b"b"*998+b"\r\n")*40)]:
+                       (32, (b"a"*999+b"\n"+b"b"*998+b"\r\n")*104)]:
         target.write_bytes(data)
         p = run("testfile.exe", str(mode))
         assert p.returncode == 0 and b"EDIT PASS" in p.stdout, p
         assert target.read_bytes() == data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
 
-    for mode in (33, 34, 36, 37, 38, 39, 40):
+    for mode in (33, 34, 36, 37, 38, 39, 40, 41):
         target.unlink(missing_ok=True)
         if mode == 39:
             target.write_bytes(b"aa\na")
+        if mode == 41:
+            target.write_bytes(b"a"*1024)
         if mode == 40:
             target.write_bytes(b"a\r\n" + b"a"*32766)
         if mode == 38:

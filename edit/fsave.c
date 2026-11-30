@@ -7,25 +7,30 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <dos.h>
-#include <ctype.h>
 
 #include "fsave.h"
 
-/* DOS names are case insensitive, including drive letters. */
-static int fs_same(const char *a, const char *b)
+/* DOS canonicalizes the leaf to 8.3 even when it does not yet exist.
+ * Compare that spelling before exclusively creating a sibling scratch file. */
+static int canonicalName(const char *input, char *output)
 {
-    while (*a && *b) {
-        if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
-            return 0;
-        ++a;
-        ++b;
-    }
-    return *a == *b;
+    union REGS r;
+    struct SREGS seg;
+    segread(&seg);
+    seg.ds = FP_SEG(input);
+    seg.es = FP_SEG(output);
+    r.x.si = FP_OFF(input);
+    r.x.di = FP_OFF(output);
+    r.x.ax = 0x6000;
+    intdosx(&r, &r, &seg);
+    return !r.x.cflag;
 }
 
 FILE *fs_create(char *name, size_t namesize, const char *destination)
 {
     const char *p;
+    char *leaf;
+    char canonical[FS_NAME];
     size_t prefix;
     unsigned i;
     int fd;
@@ -36,12 +41,14 @@ FILE *fs_create(char *name, size_t namesize, const char *destination)
         if (*p == ':' || *p == '/' || *p == '\\')
             prefix = (size_t)(p - destination) + 1;
     name[0] = 0;
-    if (prefix + 13 > namesize)
+    if (prefix + 13 > namesize || !canonicalName(destination, canonical))
         return NULL;
+    leaf = strrchr(canonical, '\\');
+    leaf = leaf ? leaf + 1 : canonical;
     for (i = 0; i < 4096; ++i) {
         memcpy(name, destination, prefix);
         sprintf(name + prefix, "FS%04X.TMP", i);
-        if (fs_same(name, destination))
+        if (!stricmp(name + prefix, leaf))
             continue;
         fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, S_IREAD | S_IWRITE);
         if (fd < 0) {
@@ -101,6 +108,8 @@ static int inspect(char *name, int *exists)
 {
     unsigned attr, error = _dos_getfileattr(name, &attr);
     *exists = error == 0;
+    if (error == 3)  /* Path not found; the user can choose another directory. */
+        return SAVE_NO_PATH;
     if (error)
         return error == 2 ? SAVE_OK : SAVE_ERROR;
     return attr & (_A_RDONLY | _A_HIDDEN | _A_SYSTEM | _A_SUBDIR) ? SAVE_PROTECTED

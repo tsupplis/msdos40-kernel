@@ -8,7 +8,7 @@ typedef struct {
     unsigned long crc;
 } file_stamp;
 
-enum save_status { SAVE_OK, SAVE_CHANGED, SAVE_PROTECTED, SAVE_ERROR };
+enum save_status { SAVE_OK, SAVE_CHANGED, SAVE_PROTECTED, SAVE_ERROR, SAVE_NO_PATH };
 typedef struct {
     char backup[FS_NAME]; /* Original retained when rollback/cleanup fails */
     file_stamp observed;  /* Version requiring explicit overwrite */

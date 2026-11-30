@@ -70,33 +70,33 @@ static void clipboardFailures(void)
     E.cx = 1;
     E.marked = 1;
     s = selected();
-    need(copySelection(s, 0), "initial clipboard");
+    need(copySelection(s), "initial clipboard");
     E.ay = 1;
     E.ax = 2;
     s = selected();
     /* Two rows copied, one replacement row prepared. */
-    for (n = 1; n <= 5; ++n) {
+    for (n = 1; n <= 6; ++n) {
         fail_alloc = n;
         allocations = 0;
-        need(!copySelection(s, 1), "cut allocation refused");
+        need(!applyEdit(24, s), "cut allocation refused");
         need(!E.dirty && E.marked && !strcmp(E.row[0].chars, "first") &&
                  !strcmp(E.row[1].chars, "last"),
              "cut kept text and selection");
-        need(clipboard.count == 1 && !strcmp(clipboard.rows[0].chars, "f"),
+        need(clipboard->text.count == 1 && !strcmp(clipboard->text.rows[0].chars, "f"),
              "cut kept prior clipboard");
     }
     fail_alloc = 0;
-    need(copySelection(s, 1), "multiline cut");
+    need(applyEdit(24, s), "multiline cut");
     need(E.numrows == 1 && !strcmp(E.row[0].chars, "fst"), "cut contents");
     s = selected();
     for (n = 1; n <= 3; ++n) {
         fail_alloc = n;
         allocations = 0;
-        need(!replaceBlock(s, clipboard.rows, clipboard.count), "paste refused");
+        need(!replaceBlock(s, clipboard->text.rows, clipboard->text.count), "paste refused");
         need(E.numrows == 1 && !strcmp(E.row[0].chars, "fst"), "paste kept text");
     }
     fail_alloc = 0;
-    need(replaceBlock(s, clipboard.rows, clipboard.count), "paste after failure");
+    need(replaceBlock(s, clipboard->text.rows, clipboard->text.count), "paste after failure");
     need(editorSave(), "save restored file");
 }
 
@@ -147,7 +147,7 @@ static void undoFailures(void)
 {
     int i;
     E.cx = E.row[0].size;
-    for (i = 1; i <= 4; ++i) {
+    for (i = 1; i <= 5; ++i) {
         fail_alloc = i;
         allocations = 0;
         need(!applyEdit(DEL_KEY, selected()), "failed join");
@@ -173,6 +173,25 @@ static void undoFailures(void)
     need(applyEdit(8, selected()) && undoEdit(), "undo backspace");
     need(!strcmp(E.row[0].chars, "first") && !strcmp(E.row[1].chars, "last"),
          "original text after undo");
+}
+
+/* Change text at a checkpoint after measuring the whole line. Exercise
+ * both local Undo and the row-buffer swap used by a global replacement. */
+static void wrappedColumns(void)
+{
+    erow *r = E.row;
+    need(displayColumn(r, r->size) == 1024, "initial columns");
+    E.cx = 256;
+    need(applyEdit(9, selected()), "insert tab at checkpoint");
+    need(displayColumn(r, r->size) == 1032 && byteAtColumn(r, 260) == 256 &&
+         byteAtColumn(r, 264) == 257, "updated tab expansion");
+    need(undoEdit() && displayColumn(E.row, E.row[0].size) == 1024,
+         "restore columns after undo");
+    need(replaceAll("aa", "\t", NULL), "replace with tabs");
+    need(displayColumn(E.row, E.row[0].size) == 4096 && byteAtColumn(E.row, 2049) == 256,
+         "replacement columns");
+    need(undoEdit() && displayColumn(E.row, E.row[0].size) == 1024,
+         "restore columns after undo replace");
 }
 
 int main(int argc, char **argv)
@@ -206,6 +225,12 @@ int main(int argc, char **argv)
         need(undoEdit() && !E.dirty && E.row[0].eol == 2, "restore state");
         need(!strcmp(E.row[0].chars, "aa") && !strcmp(E.row[1].chars, "a"), "restore text");
         need(replaceAll("a", "", NULL) && editorSave(), "save global deletion");
+        puts("EDIT PASS");
+        return 0;
+    }
+    if (mode == 41) {
+        need(result, "wrapped test line loaded");
+        wrappedColumns();
         puts("EDIT PASS");
         return 0;
     }
@@ -274,10 +299,19 @@ int main(int argc, char **argv)
             E.cy = E.numrows - 1;
             E.cx = E.row[E.cy].size;
             s = selected();
-            need(copySelection(s, 1) && E.numrows == 1, "large cut");
+            need(applyEdit(24, s) && E.numrows == 1, "large cut");
             s = selected();
-            need(replaceBlock(s, clipboard.rows, clipboard.count), "large paste");
-            need(editorSave(), "save large paste");
+            need(applyEdit(22, s), "large paste");
+            /* Replace the clipboard while Undo still owns the cut text. */
+            E.cy = E.cx = E.ay = 0;
+            E.ax = E.row[0].size;
+            E.marked = 1;
+            need(copySelection(selected()), "replace clipboard after paste");
+            need(undoEdit(), "undo large paste");
+            need(undoEdit(), "undo cut after clipboard replacement");
+            need(!strcmp(clipboard->text.rows[0].chars, E.row[0].chars),
+                 "clipboard survives undo");
+            need(editorSave(), "save restored large cut");
         }
         puts("EDIT PASS");
         return 0;

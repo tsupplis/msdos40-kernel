@@ -25,8 +25,9 @@ Enter or Esc dismisses the warning and cancels the operation. Accepting a
 Find with no match restores the starting position. An empty replacement
 deletes matches. Esc cancels either Replace prompt. One Ctrl-Z
 undoes the entire operation. Ctrl-S saves. An untitled buffer prompts for a
-filename. Ctrl-Shift-S saves under another name. Ctrl-O opens an existing file
-and asks before discarding unsaved edits. If loading fails, the current
+filename. If the directory is missing, Ctrl-S prompts for another name.
+Esc keeps the current name and edits. Ctrl-Shift-S saves under another name.
+Ctrl-O opens an existing file and asks before discarding unsaved edits. If loading fails, the current
 buffer and undo history remain available. Switching files needs enough memory
 to hold both documents until the new one has loaded.
 
@@ -56,7 +57,7 @@ determine the usable document size.
 | Measurement | Largest complete load | First refused |
 |---|---:|---:|
 | emu2, file-test build, 78 bytes plus CRLF per line | 450,480 bytes | 450,560 bytes |
-| emu2, file-test build, 1,022 bytes plus CRLF per line | 579,584 bytes | 580,608 bytes |
+| emu2, file-test build, 1,022 bytes plus CRLF per line | 577,536 bytes | 578,560 bytes |
 
 The production executable also passed an interactive edit, find and save
 of a 144,025-byte file under DOS 4.01N in a 640 KiB PCE machine.
