@@ -63,6 +63,7 @@ INVALID_PARM	    EQU 5	; 'Invalid parameter %1'                        ;AN000;
 INVALID_COMBINATION EQU 6	; 'Invalid parameter combination'               ;AN000;
 DUPLICATE_PARM	    EQU 7	; 'Duplicate parameters not allowed'            ;AN000;
 FORMAT_NOT_CORRECT  EQU 8	; 'Parameter format not correct'                ;AN000;
+INVALID_SWITCH      EQU 19
 INVALID_B_SWITCH    EQU 17	; '/B invalid with a Black and White printer'   ;AN000;
 UNABLE_RELOAD	    EQU 18	; 'Unable to reload with profile supplied'      ;AN000;
 										;AN000;
@@ -80,5 +81,6 @@ RC_NOT_IN_SW	     EQU     3							;AN000;
 RC_NOT_IN_VAL	     EQU     7							;AN000;
 RC_NOT_IN_STR	     EQU     8							;AN000;
 										;AN000;
+RC_INVALID_PARM      EQU     101       ; local length check
 RC_INVLD_COMBINATION EQU     99 						;AN000;
 RC_DUPLICATE_PARMS   EQU    100 						;AN000;

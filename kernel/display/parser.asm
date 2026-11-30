@@ -201,7 +201,7 @@ PUBLIC	    GET_DEVICE_ID    ; procedure to determine device adapter			 ;AN000;
 DateSW	      EQU     0 								 ;AN000;
 DrvSW	      EQU     0 								 ;AN000;
 SwSW	      EQU     0 								 ;AN000;
-Val1SW	      EQU     0 								 ;AN000;
+Val1SW	      EQU     1 								 ;AN000;
 Val2SW	      EQU     0 								 ;AN000;
 Val3SW	      EQU     0 								 ;AN000;
 
@@ -299,14 +299,14 @@ HWCP	       LABEL BYTE								 ;AN000;
 	       DW	8401H		   ;AN002; numeric or complex list (optional)
 	       DW	0		   ; no functions				 ;AN000;
 	       DW	RESULT_BUF	   ; result					 ;AN000;
-	       DW	NOVALS		   ; no value checking done			 ;AN000;
+	       DW	WORD_RANGE
 	       DB	0		   ; no keyword/switch synonyms 		 ;AN000;
 
 CP_PREPS       LABEL BYTE								 ;AN000;
 	       DW	8401H		   ; numeric or complex list (optional) 	 ;AN000;
 	       DW	0		   ; no functions				 ;AN000;
 	       DW	RESULT_BUF	   ; result					 ;AN000;
-	       DW	NOVALS		   ; value list 				 ;AN000;
+	       DW	WORD_RANGE
 	       DB	0		   ; no keyword/switch synonyms 		 ;AN000;
 
 
@@ -353,20 +353,23 @@ PREPS	       LABEL BYTE								 ;AN000;
 	       DW	8000H		   ; numeric					 ;AN000;
 	       DW	0		   ; no functions				 ;AN000;
 	       DW	RESULT_BUF	   ; result					 ;AN000;
-	       DW	NOVALS		   ; value list 				 ;AN000;
+	       DW	WORD_RANGE
 	       DB	0		   ; no keyword/switch synonyms 		 ;AN000;
 
 SUBFONTS       LABEL BYTE								 ;AN000;
 	       DW	8001H		   ; numeric (optional) 			 ;AN000;
 	       DW	0		   ; no functions				 ;AN000;
 	       DW	RESULT_BUF	   ; result					 ;AN000;
-	       DW	NOVALS		   ; no value checking done			 ;AN000;
+	       DW	WORD_RANGE
 	       DB	0		   ; no keyword/switch synonyms 		 ;AN000;
 
 ; Null VALUE LIST and RESULT BUFFER for all PARSE control blocks			 ;AN000;
 
 NOVALS	       LABEL BYTE								 ;AN000;
 	       DB	0		   ; no value checking done			 ;AN000;
+
+WORD_RANGE     DB       1,1,1              ; one unsigned range, item tag 1
+               DD       0,0FFFFH           ; table entries are words
 
 RESULT_BUF     LABEL BYTE								 ;AN000;
 RESULT_TYPE    DB	?		   ; type returned (number, string, etc.)	 ;AN000;
@@ -650,7 +653,7 @@ PARSE_COMP   ENDP
 ; AT EXIT:
 ;    NORMAL: TABLE SET UP WITH VALUES FOUND
 ;
-;    ERROR: N/A
+;    ERROR: OK_FLAG = 0 if the name exceeds the eight-byte field
 ;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -663,11 +666,17 @@ PARSE_STR    PROC   NEAR								 ;AN000;
 	       LEA    DI,T4_NAME	  ;						 ;AN000;
 	       LODSB			  ; load first character.			 ;AN000;
 	       .WHILE <AL NE ZERO>	  ; while not at end of ASCIIZ do..		 ;AN000;
+		 CMP    DI,OFFSET T4_NAME+EIGHT
+		 JAE    NAME_TOO_LONG
 		 STOSB			  ; store..					 ;AN000;
 		 LODSB			  ; load next character..			 ;AN000;
 	       .ENDWHILE		  ;						 ;AN000;
 	       MOV    T4_LENGTH,EIGHT	  ; value found.				 ;AN000;
 	     .ENDIF			  ;						 ;AN000;
+	     JMP    SHORT NAME_DONE
+NAME_TOO_LONG:
+             MOV    OK_FLAG,OFF
+NAME_DONE:
 	     POP    SI			  ; restore registers.				 ;AN000;
 	     POP    DS			  ;						 ;AN000;
 	     POP    DI			  ;						 ;AN000;

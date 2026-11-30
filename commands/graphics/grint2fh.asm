@@ -132,7 +132,7 @@ INT_2FH:									;AN000;
 ; No, pass control to next 2FH interrupt handler:				;AN000;
 ;-------------------------------------------------------------------------------;AN000;
        .ELSE				; else, this call is not for us:	;AN000;
-	 .IF <<WORD PTR CS:OLD_INT_2FH> NE 0> AND ;if there is another		;AN000;
+	 .IF <<WORD PTR CS:OLD_INT_2FH> NE 0> OR ;if there is another		;AN000;
 	 .IF <<WORD PTR CS:OLD_INT_2FH+2> NE 0> ;  2FH driver			;AN000;
 	 .THEN				;	below us then,			;AN000;
 	    JMP CS:OLD_INT_2FH		;	  pass control to it		;AN000;

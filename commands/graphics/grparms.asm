@@ -366,14 +366,17 @@ PARSE_PARMS_START:								;AN000;
 	MOV	AX,TOO_MANY_PARMS	;   (AL = Message number to display)	;AN000;
    .WHEN <AL EQ RC_Not_In_Val>		; When RC = Not in value list provided	;AN000;
 	MOV	AX,VALUE_NOT_ALLOWED	;   (AL = Message number to display)	;AN000;
-   .WHEN <AL EQ RC_Not_In_Sw>		; When RC = Not in switch list provided ;AN000;
-	MOV	CX,1			;   1 substitution in this message	;AN000;
-	MOV	BYTE PTR [SI],0 	; PUT NUL AT END OF THIS PARM		;AN001;
-	LEA	SI,SUBLIST		;   DS:[SI]:="Invalid parm" Substitution;AN000; list
-;(deleted ;AN001;) LES DX,ES:[BX+4]	;   ES:DX := Offset of offending parm.	;AN000;
-;(deleted ;AN001;) MOV [SI]+2,DX	;   Store offset to this offender in the;AN000;
-	MOV	[SI]+4,ES		;    substitution list control block	;AN000;
-	MOV	AX,INVALID_PARM 	;   AL := 'Invalid parameter' msg number;AN000;
+   .WHEN <AL EQ RC_Not_In_Sw> OR
+   .WHEN <AL EQ RC_INVALID_PARM>
+	.IF <AL EQ RC_Not_In_Sw>
+	   MOV  AX,INVALID_SWITCH
+	.ELSE
+	   MOV  AX,INVALID_PARM
+	.ENDIF
+	MOV	CX,1
+	MOV	BYTE PTR [SI],0		; Terminate the offending argument.
+	LEA	SI,SUBLIST
+	MOV	[SI]+4,ES
    .WHEN <AL EQ RC_INVLD_COMBINATION>	; When RC = Invalid combination of parms;AN000;
 	MOV	AX,INVALID_COMBINATION	;   (AL = Message number to display)	;AN000;
    .WHEN <AL EQ RC_DUPLICATE_PARMS>	; When RC = Invalid combination of parms;AN000;
@@ -489,7 +492,7 @@ GET_TYPE PROC									;AN000;
 				       ;       than the maximum 		;AN000;
       CLC			       ;   Clear the carry flag = No error	;AN000;
    .ELSE			       ; else, string provided is too long	;AN000;
-      MOV  AX,RC_Not_In_Sw	       ;   Error := RC for Invalid parm 	;AN000;
+      MOV  AX,RC_INVALID_PARM	       ;   Error := RC for Invalid parm 	;AN000;
       STC			       ; Set error				;AN000;
    .ENDIF			       ; ENDIF string too long			;AN000;
  .ENDIF 			       ; ENDIF string provided			;AN000;
@@ -684,7 +687,7 @@ GET_PRINTBOX_ID PROC								;AN000;
 					    ;	    than the maximum		;AN000;
 	    CLC 			    ;	Clear the carry flag = No error ;AN000;
 	 .ELSE				    ; else, string provided is too long ;AN000;
-	    MOV  AX,RC_Not_In_Sw	    ;	Error := RC for Invalid parm	;AN000;
+	    MOV  AX,RC_INVALID_PARM	    ;	Error := RC for Invalid parm	;AN000;
 	    STC 			    ; Set error 			;AN000;
 	 .ENDIF 			    ; ENDIF printbox id. too long	;AN000;
        .ENDIF				    ; ENDIF printbox id. provided	;AN000;

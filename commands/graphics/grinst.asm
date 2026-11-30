@@ -929,10 +929,17 @@ RELEASE_ENVIRONMENT PROC NEAR							;AN002;
 	MOV	AH,62H			; function for get the PSP segment	;AN002;
 	INT	21H			; invoke INT 21h			;AN002;
 	MOV	ES,BX			; BX contains PSP segment - put in ES	;AN002;
-	MOV	BX,WORD PTR ES:[2CH]	; get segment of environmental vector	;AN002;
-	MOV	ES,BX			; place segment in ES for Free Memory	;AN002;
-	MOV	AH,49H			; Free Allocated Memory function call	;AN002;
-	INT	21H			; invoke INT 21h			;AN002;
+	MOV	AX,ES:[2CH]
+	OR	AX,AX
+	JZ	ENV_DONE
+	PUSH	ES			; Keep the PSP across the DOS call.
+	MOV	ES,AX
+	MOV	AH,49H
+	INT	21H
+	POP	ES
+	JC	ENV_DONE
+	MOV	WORD PTR ES:[2CH],0
+ENV_DONE:
 	POP	ES			; restore regs				;AN002;
 	POP	BX								;AN002;
 	POP	AX								;AN002;

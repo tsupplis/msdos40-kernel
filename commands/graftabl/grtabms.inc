@@ -96,6 +96,9 @@ MSGNUM_NSTD MSG_DESC <5> ;AN000;"Non-Standard",NULL
 ;"    863  - Canadian French Graphic Character Set",CR,LF                       ;AN000;
 ;"    865  - Nordic Graphic Character Set",CR,LF                                ;AN000;
 
+MSGNUM_PREFIX MSG_DESC <11,STDERR>
+		PUBLIC MSGNUM_PREFIX
+
 MSGNUM_HELP_TITLE MSG_DESC <6> ;AN000;NO SUBSTITUTIONS
 		PUBLIC MSGNUM_HELP_TITLE					;AN000;
 

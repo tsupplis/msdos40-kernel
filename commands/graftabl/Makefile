@@ -29,6 +29,8 @@ $(MSGS): graftabl.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 %.obj: %.asm $(MSGS)
 	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
 
+grtabsm.obj: grtabms.inc
+
 graftabl.com: helptest.obj $(OBJS) graftabl.lnk
 	$(LINK) @graftabl.lnk
 	$(EXE2BIN) graftabl.exe graftabl.com

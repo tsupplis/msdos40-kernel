@@ -522,7 +522,7 @@ H_DC_5: POP	SI			;
 	POP	DX			;
 	POP	CX			;
 	PUSH	DX			; WGR				       ;AN000;
-	MOV	AX,ERROR_3		; WGR				       ;AN000;
+	MOV	AX,ERROR_2		; Slot count exceeds the configuration limit. ;				       ;AN000;
 	MOV	DH,UTILITY_MSG_CLASS	; WGR				       ;AN000;
 	CALL	ISSUE_MESSAGE		; WGR				       ;AN000;
 	POP	DX			; WGR				       ;AN000;

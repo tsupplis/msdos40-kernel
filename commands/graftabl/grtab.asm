@@ -67,7 +67,7 @@ LISTPARM =	1			;0=SUPPRESS LIST; 1=ALLOW LIST		;AN000;
 ;				will result in either code 1 or 2.)
 
 ; EXIT-ERROR: ERRORLEVEL 3 - Incorrect parameter.
-;			     No action taken, assumes "?" requested HELP.
+;			     No action taken.
 ;			     No change in size of available RAM storage.
 
 ;	      ERRORLEVEL 4 - Incorrect version of DOS, DOS 4.0 required
@@ -502,6 +502,8 @@ MAIN_GRTAB PROC NEAR
 			       ;IF QUESTION MARK WAS SPECIFIED
 			       ;   BX=-1
 
+   CMP  EXITFL,EXPAR
+   JE   $$IF4                  ; The parser already reported the error.
    CALL DOFUNCTION	       ; RESPOND TO PARMS				;AN000;
 			       ; SETTING 'EXITFL' TO INDICATE RESULTS
 
@@ -552,15 +554,17 @@ MAIN_GRTAB PROC NEAR
 ;FREE THE SEGMENT CONTAINING THE ENVIRONMENT
       PUSH ES		       ;AN008; SAVE NORMAL ES
       MOV  AX,DS:ENVIRON_SEG   ;AN008; FROM PSP GET SEG OF ENVIRONMENT
+      OR   AX,AX
+      JZ   ENV_DONE
       MOV  ES,AX	       ;AN008; SET SEGREG TO POINT TO ENVIRONMENT SEG
       ASSUME ES:NOTHING        ;AN008; ES NOW HAS SEG OF ENVIRONMENT
 
       MOV  AH,FREE_AL_MEM      ;AN008; (49H) FREE MEM ALLOC TO ENVIRON
 			       ;ES = SEGID OF BLOCK BEING RETURNED
       INT  VEC_DOS	       ;AN008; FREE ENVIRONMENT
-			       ;IF CARRY IS SET, THERE WAS A PROBLEM
-			       ;THIS IS NOT CHECKED, IGNORING ANY ERROR
-
+      JC   ENV_DONE
+      MOV  DS:ENVIRON_SEG,0
+ENV_DONE:
       POP  ES		       ;AN008; RESTORE ES TO NORMAL VALUE
       ASSUME ES:CSEG	       ;AN008;
 

@@ -55,12 +55,13 @@
 :def 16 'Printer type not in GRAPHICS profile',CR,LF                            ;AN000;
 										;AN000;
 :class C			; Class C messages: (Command line parsing)	;AN000;
-:use 3 PARSE1			; 'Too many parameters'                         ;AN000;
-:use 4 PARSE6			; 'Parameter value not allowed'                 ;AN000;
-:def 5 'Invalid parameter:  %1',CR,LF                                           ;AN000;
-:use 6 PARSE11			; 'Invalid parameter combination'               ;AN000;
-:def 7 'Duplicate parameters not allowed',CR,LF                                 ;AN000;
-:use 8 PARSE8			; 'Parameter format not correct'                ;AN000;
-:def 17 '/B invalid with a black and white printer',CR,LF                       ;AN000;
-:def 18 'Unable to reload with profile supplied',CR,LF                          ;AN000;
+:def 3 'GRAPHICS: Too many parameters',CR,LF
+:def 4 'GRAPHICS: Parameter value not in allowed range',CR,LF
+:def 5 'GRAPHICS: Invalid parameter: %1',CR,LF
+:def 6 'GRAPHICS: Invalid parameter combination',CR,LF
+:def 7 'GRAPHICS: Duplicate parameters not allowed',CR,LF
+:def 8 'GRAPHICS: Parameter format not correct',CR,LF
+:def 17 'GRAPHICS: /B invalid with a black and white printer',CR,LF
+:def 18 'GRAPHICS: Unable to reload with profile supplied',CR,LF
+:def 19 'GRAPHICS: Invalid switch: %1',CR,LF
 :end										;AN000;

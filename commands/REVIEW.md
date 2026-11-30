@@ -202,3 +202,26 @@ header in EXE2BIN, the intermediate I/O error branches in CHKDSK and the
 | Issue | Status |
 |---|---|
 | Send wrapper diagnostics to stderr, prefix them with LOADFIX, and report a missing program operand explicitly | CLOSED |
+
+## DISPLAY.SYS
+
+| Issue | Status |
+|---|---|
+| Bound the adapter name to its eight-byte field | CLOSED |
+| Reject numeric values wider than a word in both scalar and parenthesized forms | CLOSED |
+| Report an invalid configuration when the prepared code page count exceeds 12 | CLOSED |
+
+## GRAFTABL
+
+| Issue | Status |
+|---|---|
+| Report the first parse error on stderr with the command name and exit with ERRORLEVEL 3 before printing status or help | CLOSED |
+| Clear the resident PSP environment pointer after successful release | CLOSED |
+
+## GRAPHICS
+
+| Issue | Status |
+|---|---|
+| Forward unhandled INT 2Fh calls to a previous handler at offset zero | CLOSED |
+| Prefix command-line diagnostics and distinguish unknown switches from invalid parameter values | CLOSED |
+| Clear the resident PSP environment pointer after successful release | CLOSED |
