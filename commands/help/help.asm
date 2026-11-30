@@ -352,6 +352,8 @@ key_done:
     pop ax
 count_row:
     sub rows,ax
+    jnc index_write
+    mov rows,0                ; a single long entry can exhaust a fresh page
 index_write:
     call put_line
     jmp index_line

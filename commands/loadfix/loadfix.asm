@@ -67,7 +67,10 @@ store_char:
 name_done:
         mov byte ptr [di],0
         cmp di,offset program
-        je usage
+        jne have_name
+        mov dx,offset bad_switch
+        jmp error
+have_name:
         dec si
         ; Reuse the original argument bytes. The last character of the
         ; copied program name is now free to hold the child's length byte.
@@ -194,7 +197,17 @@ not_found:
 exec_error:
         mov dx,offset exec_msg
 error:
-        mov ah,9
+        mov si,dx
+        xor cx,cx
+error_length:
+        lodsb
+        cmp al,'$'
+        je write_error
+        inc cx
+        jmp error_length
+write_error:
+        mov bx,2
+        mov ah,40h
         int 21h
         mov ax,4c01h
         int 21h

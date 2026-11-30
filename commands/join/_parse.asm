@@ -59,6 +59,14 @@ _TEXT	segment byte public 'CODE'	;AN000;
 include parse.asm			; include the parser			;AN000;
 ;-------------------------------------------------------------------
 
+; Far-pointer operations in the small-model C caller leave ES volatile.
+        public _restore_es
+_restore_es proc near
+        push ds
+        pop es
+        ret
+_restore_es endp
+
 _parse	proc	near								;AN000;
 
 	push	bp			; save user's base pointer              ;AN000;

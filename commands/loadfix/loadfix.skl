@@ -3,5 +3,6 @@
 :use 2 loadfix missing_msg:
 :use 3 loadfix mem_err:
 :use 4 loadfix exec_msg:
+:use 5 loadfix bad_switch:
 ;
 :end

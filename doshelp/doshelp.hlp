@@ -515,7 +515,8 @@ JOIN         Join a drive to a directory or undo it.
  JOIN [drive: path | drive: /D]
 
    drive           Drive to attach to a directory.
-   path            Directory to attach the drive to.
+   path            Empty directory one level below the root of another drive.
+                   JOIN creates it if needed. Omit both operands to list joins.
    /D              Remove the join.
 KEYB         Select a keyboard layout.
 
@@ -551,7 +552,8 @@ LOADFIX      Run a program above the first 64 KiB.
 
  LOADFIX program [arguments]
 
-   program         Executable to load above the first 64 KB.
+   program         COM or EXE program. With no path, LOADFIX searches the current
+                   directory, then PATH.
 LOADHIGH     Run an external program in upper memory when available.
 
  LOADHIGH program [arguments]
@@ -579,7 +581,7 @@ MODE         Configure the console, serial ports, printers and code pages.
 
  MODE [device] /STATUS       Device status. Short forms: /STAT, /STA.
  MODE                        Status of all devices.
- MODE CON [COLS=c] [LINES=n] [RATE=r] [DELAY=d]
+ MODE CON [COLS=c] [LINES=n] [RATE=r DELAY=d]
    40 or 80 columns. 25, 43 or 50 lines, adapter permitting.
    Repeat rate 1 (slow) to 32 (fast). Delay in quarter-seconds (1-4).
  MODE {40|80|BW40|BW80|CO40|CO80|MONO} [,L|R][,T]

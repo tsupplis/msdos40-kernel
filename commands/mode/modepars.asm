@@ -705,7 +705,6 @@ PUBLIC	 two_item_tag		    ;used by setcom		;AN000;
 ;EXTRN	 command_line_length:BYTE	 ;AN000;NUMBER OF BYTES OF PARM AREA
 EXTRN	com1_or_com2:BYTE	    ;AN000;see modedefs.inc
 EXTRN	cp_cb:WORD	      ;AN000;codepage_parms <> ;codepage subroutine parameter block
-EXTRN	CRLF:WORD		       ;displayed before "Invalid parameter - " for consistent spacing                      ;AN000;
 EXTRN	DES_STRT_FL_CART:ABS		     ;AN000;;CARTRIDGE prepare
 EXTRN	device:BYTE		       ;AN000;holder for com number, used in setcom
 EXTRN	first_char_in_command_line:BYTE ;AN000;location of the command line parameters
@@ -2227,12 +2226,6 @@ check_for_keyword   ENDP	   ;AN000;
 setup_invalid_parameter  PROC  NEAR	;AN000;
 
 PUBLIC setup_invalid_parameter
-
-MOV   message,OFFSET CRLF	 ;AN000;the common message doesn't have a CR,LF in it and all my other messages do
-PUSH  parser_return_code_AX	 ;AC006;AX destroyed by sysdispmsg
-display  message		 ;AN000;
-POP   parser_return_code_AX
-
 
 MOV   BP,command_line		;AN000;BP points to end of current (invalid) parm
 .IF <<BYTE PTR [BP]> NE end_of_line_char_0D> AND    ;AN000;IF a whitespace char or comma in the string

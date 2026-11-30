@@ -176,3 +176,29 @@ or `COMMAND: Invalid …`. Verify fixes before closing them.
 DOS 6.22 retains the PSP environment lookup error in MEM, the page-rounded MZ
 header in EXE2BIN, the intermediate I/O error branches in CHKDSK and the
 50-byte initialization table in FASTOPEN. These paths use local corrections.
+
+## HELP
+
+| Issue | Status |
+|---|---|
+| Prevent the pager's remaining-row count from wrapping when a single index entry occupies more than a page | OPEN (source review) |
+
+## JOIN
+
+| Issue | Status |
+|---|---|
+| Reject an existing target containing a subdirectory or hidden/system entries before changing the drive mapping | OPEN (subdirectory case reproduced on DOS) |
+| Stop argument reconstruction before the null argv sentinel and remove null-source string copies used to set ES | OPEN (source review) |
+
+## MODE
+
+| Issue | Status |
+|---|---|
+| Prefix invalid-parameter diagnostics with MODE | OPEN (reproduced on DOS) |
+| Terminate explicitly with failure after a message initialization error | OPEN (source review) |
+
+## LOADFIX
+
+| Issue | Status |
+|---|---|
+| Send wrapper diagnostics to stderr, prefix them with LOADFIX, and report a missing program operand explicitly | OPEN (empty invocation reproduced on DOS) |

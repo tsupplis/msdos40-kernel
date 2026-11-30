@@ -154,7 +154,8 @@ CALL  SYSLOADMSG		    ;load the message text
    .ENDIF
 .ELSE				       ;ABORT
 
-   CALL  SYSDISPMSG			  ;display some "I'm crashing" message
+   CALL  SYSDISPMSG			  ;display initialization error
+   MOV   AX,4C01H
 
 .ENDIF
 

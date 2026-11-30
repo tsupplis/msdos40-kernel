@@ -97,6 +97,7 @@
 #include "cds.h"
 #include "ctype.h"
 #include "dos.h"
+#include "error.h"
 #include "joinpars.h"                                                          /* ;AN000;P Parser structures */
 #include "jointype.h"
 #include "stdio.h"
@@ -114,6 +115,7 @@
 #define SWITCH_OPT        0x0000                                               /* ;AN000;P Optional switch */
 
 /*컴컴컴컴컴컴컴컴컴컴컴� MESSAGE EQUATES 컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
+#define MSG_MISSING       7
 #define MSG_NOMEM         1                                                    /* ;AN000;M Insufficient memory */
 #define MSG_PARMNUM       2                                                    /* ;AN000;M Too many parameters */
 #define MSG_DIRNEMP       3                                                    /* ;AN000;M Directory not empty */
@@ -148,11 +150,11 @@
 extern char *strchr() ;                                                        /* M003 */
 extern char *strbscan() ;                                                      /* SM extern'd */
 
-char cmdln_drive[64]   = {0} ;                                                 /* ;AN002; Save user's input in   */
-char cmdln_flspec[64]  = {0} ;                                                 /* ;AN002; order to pass to error */
-char cmdln_invalid[64] = {0} ;                                                 /* ;AN002; */
-char cmdln_switch[64]  = {0} ;                                                 /* ;AN002; message, if needed     */
-char fix_es_reg[1] ;                                                           /* ;AN000;P Corrects es reg after type-"far" */
+char cmdln_drive[128]   = {0} ;                                                 /* ;AN002; Save user's input in   */
+char cmdln_flspec[128]  = {0} ;                                                 /* ;AN002; order to pass to error */
+char cmdln_invalid[128] = {0} ;                                                 /* ;AN002; */
+char cmdln_switch[128]  = {0} ;                                                 /* ;AN002; message, if needed     */
+extern void restore_es(void);
 char p_drive[3]        = {0} ;                                                 /* ;AN000;P Recvs drive ltr from parser */
 char p_filespec[64]    = {0} ;                                                 /* ;AN000;P Recvs filespec from parser */
 char replparm_JOIN[]   = "JOIN" ;                                              /* ;AN000;P Cannot JOIN a network drv */
@@ -204,10 +206,11 @@ main(c, v)
 int c ;
 char *v[] ;
 {
-  struct findType findbuf ;
+  struct find_t findbuf ;
+  unsigned find_error ;
   struct CDSType CDS ;
 
-  char path [MAXPATHLEN],*p ;
+  char path [MAXPATHLEN + sizeof p_filespec],*p ;
   char far * fptr ;                                                            /* ;AN000;P Pointer to parser's buffer */
 
   int delflag      = FALSE ;                                                   /* M001 delete splice flag */
@@ -224,7 +227,7 @@ char *v[] ;
     check_help();
   load_msg() ;                                                                 /* ;AN000;M Point to msgs & chks DOS ver */
 
-  for (index = 1; index <= c; index++)                                         /* ;AN000;P Loop through end of cmd line */
+  for (index = 1; index < c; index++)                                         /* ;AN000;P Loop through end of cmd line */
   {                                                                            /* ;AN000;P */
     strcat(source,v[index]) ;                                                  /* ;AN000;P Add the argument */
     strcat(source," ") ;                                                       /* ;AN000;P Separate with a space */
@@ -254,10 +257,15 @@ char *v[] ;
         {                                                                      /* ;AN000;P */
           for (fptr = rslt2.fp_result_buff; (char)*fptr != NULL; fptr++)       /* ;AN000;P Point to parser's buffer */
           {                                                                    /* ;AN000;P */
+            if (fchar == sizeof p_filespec - 1)
+            {
+              restore_es();
+              dispmsg_terminate(MSG_BADPARM,p_filespec);
+            }
             p_filespec[fchar] = (char)*fptr ;                                  /* ;AN000;P Copy char */
             fchar++ ;                                                          /* ;AN000;P */
           }                                                                    /* ;AN000;P */
-          strcpy(fix_es_reg,NULL) ;                                            /* ;AN000;P (Set es reg correct) */
+          restore_es();
           pflspec_flg = TRUE ;                                                 /* ;AN000;P and set the flag */
           for (inregs.x.si ; inregs.x.si < outregs.x.si ; inregs.x.si++)       /* ;AN002; Copy whatever */
           {                                                                    /* ;AN002; parser just parsed */
@@ -310,7 +318,7 @@ char *v[] ;
   }                                                                            /* ;AN000;P */
 
   if (pdrive_flg && !(pflspec_flg || delflag))                                 /* ;AN000;P drive & no flspec or delete ? */
-    dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                               /* ;AN000;P display error msg & exit utility */
+    dispmsg_terminate(MSG_MISSING,cmdln_drive) ;                               /* ;AN000;P display error msg & exit utility */
 
   if (pflspec_flg && !pdrive_flg)                                              /* ;AN000;P filespec & no drive ? */
     dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                              /* ;AN000;P display error msg & exit utility */
@@ -322,7 +330,7 @@ char *v[] ;
     dispmsg_terminate(MSG_PARMNUM,cmdln_switch) ;                              /* ;AN000;P display error msg & exit utility */
 
   GetVars(&SysVars) ;                                                          /* Access to DOS data structures */
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es();
 
   if (c == 1)
     DoList() ;                                                                 /* list splices */
@@ -332,7 +340,7 @@ char *v[] ;
     if (!fGetCDS(i, &CDS))
       dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                             /* ;AC000;M display error msg & exit utility */
 
-    strcpy(fix_es_reg,NULL) ;                                                  /* ;AN000;P (Set es reg correct) */
+    restore_es();
     if (delflag == TRUE)                                                       /* Deassigning perhaps? */
     {
       if (!TESTFLAG(CDS.flags, CDSSPLICE))
@@ -352,19 +360,20 @@ char *v[] ;
       else
         CDS.flags = CDSINUSE ;
       GetVars(&SysVars) ;
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
       SysVars.fSplice-- ;
       PutVars(&SysVars) ;
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
       fPutCDS(i, &CDS) ;
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
     }
     else
     {
       if (TESTFLAG(CDS.flags,CDSSPLICE))
         dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                           /* ;AC000; If now spliced */
 
-      rootpath(p_filespec,path) ;                                              /* Get root path */
+      if (rootpath(p_filespec,path) || strlen(path) >= sizeof CDS.text || !path[3])
+        dispmsg_terminate(MSG_BADPARM,cmdln_flspec);
 
       if (i == getdrv() ||                                                     /* M004 Start */ /* Can't mov curdrv */
          !fPhysical(i)  ||                                                     /* ;AC000; */
@@ -375,29 +384,36 @@ char *v[] ;
         dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                           /* ;AC000;M display error msg & exit utility */
       }
 
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
       if (fPathErr(path) || *strbscan(path+3, "/\\") != 0)                     /* or curdir prefix */
         dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                          /* ;AC000; */
 
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
       if (fNet(path[0] - 'A') || fShared(path[0] - 'A'))
         dispmsg_terminate(MSG_NETERR) ;                                        /* ;AC000;M display error msg & exit utility */
 
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
       dstdrv = *path - 'A' ;                                                   /* M000 Check src and dst drvs ar not same */
       if (i == dstdrv)                                                         /* M000 */
         dispmsg_terminate (MSG_BADPARM,cmdln_flspec) ;                         /* M000 */ /* ;AC000; */
       if (mkdir(path) == -1)                                                   /* If can't mkdir or if no dir or */
       {                                                                        /* if note is file  */
-        if (ffirst(path, A_D, &findbuf) == -1 ||
-           !TESTFLAG(findbuf.attr,A_D))
+        if (_dos_findfirst(path, A_D, &findbuf) != 0 ||
+           !TESTFLAG(findbuf.attrib,A_D))
           dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                        /* ;AC000;M display error msg & exit utility */
 
         p = path + strlen(path) ;
         strcat(p, "\\*.*") ;
 
-        if (ffirst(path, 0, &findbuf) != -1)
-          dispmsg_terminate(MSG_DIRNEMP,cmdln_flspec) ;                        /* ;AC001;M If dir not empty */
+        find_error = _dos_findfirst(path, A_D | A_H | A_S, &findbuf);
+        while (!find_error)
+        {
+          if (strcmp(findbuf.name,".") && strcmp(findbuf.name,".."))
+            dispmsg_terminate(MSG_DIRNEMP,cmdln_flspec);
+          find_error = _dos_findnext(&findbuf);
+        }
+        if (find_error != ERROR_NO_MORE_FILES)
+          dispmsg_terminate(MSG_BADPARM,cmdln_flspec);
 
         *p = 0 ;
       }
@@ -405,12 +421,12 @@ char *v[] ;
       strcpy(CDS.text, path) ;
       CDS.flags = CDSINUSE | CDSSPLICE ;
       fPutCDS(i, &CDS) ;
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
       GetVars(&SysVars) ;
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
       SysVars.fSplice++ ;
       PutVars(&SysVars) ;
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es();
     }
   }
   exit(0) ;
@@ -498,6 +514,12 @@ char *outline ;                                                                /
 
   switch (msg_num)                                                             /* ;AN000;M Which msg to display? */
   {                                                                            /* ;AN000;M */
+    case MSG_MISSING :  function  = NO_INPUT ;
+                        message   = 3 ;
+                        msg_class = UTILITY_CLASS ;
+                        sub_cnt   = SUBCNT0 ;
+                        handle    = STDERR ;
+                        break ;
     case MSG_NOMEM   :  function  = NO_INPUT ;                                 /* ;AN000;M Y/N response or press key? */
                         message   = 8 ;                                        /* ;AN000;M Message number to display */
                         msg_class = EXT_ERR_CLASS ;                            /* ;AN000;M Which class of messages? */
@@ -540,6 +562,7 @@ char *outline ;                                                                /
 
   switch (msg_num)                                                             /* ;AN000;M */
   {                                                                            /* ;AN000;M */
+    case MSG_MISSING :
     case MSG_NOMEM   :  inregs.x.ax       = message ;                          /* ;AN000;M Insufficient memory */
                         inregs.x.bx       = handle ;                           /* ;AN000;M STDERR */
                         inregs.x.cx       = sub_cnt ;                          /* ;AN000;M SUBCNT0 */
@@ -613,6 +636,7 @@ dispmsg_terminate(msg_num,outline)                                             /
 int msg_num ;                                                                  /* ;AN000;P Message number #define'd */
 char *outline ;                                                                /* ;AN001;P Substitution parameter */
 {                                                                              /* ;AN000;P */
+  write(STDERR,"JOIN: ",6);
   display_msg(msg_num,outline) ;                                               /* ;AN000;P First, display the msg */
   exit(ERRORLEVEL1) ;                                                          /* ;AN000;P Then, terminate utility */
 }                                                                              /* ;AN000;P */

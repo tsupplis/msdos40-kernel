@@ -67,11 +67,11 @@ Parm1	label	word				;				;AN000;
 ;
 
 ;---------------------- 			;
-Message_Number	= 3				;CR,LF,"Invalid switch - %1",BEEP,CR,LF,EOM
-Handle		= STDOUT			;				;AN000;
+Message_Number	= 14
+Handle		= STDERR			;				;AN000;
 Sublist 	= sublist_invalid_switch
 Count		= 1				;				;AN000;
-Class		= Parse_Error_Class		;resident in COMMAND		;AN000;
+Class		= Utility_Msg_Class		;local message		;AN000;
 Function	= No_Function			;				;AN000;
 Input		= N_A				;				;AN000;
 	Define_Msg	invalid_switch		;				;AN000;
@@ -95,7 +95,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg	msgOutOfMemory		;				;AN000;
 ;---------------------- 			;
 Message_Number	= 3				;CR,LF,"Must specify COM1, COM2, COM3 or COM4",CR,LF,EOM
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= No_Replace			;				;AN000;
 Count		= N_A				;				;AN000;
 Class		= Utility_Msg_Class		;				;AN000;
@@ -158,7 +158,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg   PTLINES			;				;AN000;
 ;---------------------- 			;
 Message_Number	= 10				;CR,LF,"Invalid baud rate specified",BEEP,CR,LF,EOM
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= No_Replace			;				;AN000;
 Count		= N_A				;				;AN000;
 Class		= Utility_Msg_Class		;				;AN000;
@@ -239,7 +239,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg	CANT_SHIFT		;				;AN000;
 ;---------------------- 			;
 Message_Number	= 19				;CR,LF,"Invalid parameter - %1",BEEP,CR,LF,EOM
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= sublist_invalid_parameter
 Count		= 1				;				;AN000;
 Class		= Utility_Msg_Class		;				;AN000;
@@ -248,7 +248,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg	invalid_parameter      ;			       ;AN000;
 ;---------------------- 			;
 Message_Number	= 20				;CR,LF,'Invalid number of parameters',BEEP,CR,LF,EOM
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= No_Replace			;				;AN000;
 Count		= N_A				;				;AN000;
 Class		= Utility_Msg_Class		;				;AN000;
@@ -518,7 +518,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg    COLUMNS_equal_msg
 ;---------------------- 			;
 Message_Number	= 50				;CR,LF,"RATE and DELAY must be specified together",BELL,CR,LF
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= No_Replace			;				;AN000;
 Count		= N_A
 Class		= Utility_Msg_Class		;				;AN000;
@@ -572,7 +572,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg    ANSI_not_loaded
 ;---------------------- 			;
 Message_Number	= 56				;CR,LF,"Baud rate required",BELL,CR,LF
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= No_Replace		      ; 			      ;AN000;
 Count		= N_A
 Class		= Utility_Msg_Class		;				;AN000;
@@ -590,7 +590,7 @@ Input		= N_A				;				;AN000;
 	Define_Msg    retry_equal
 ;---------------------- 			;
 Message_Number	= 58				;"Syntax error - ",CR,LF
-Handle		= STDOUT			;				;AN000;
+Handle		= STDERR			;				;AN000;
 Sublist 	= Sublist_syntax_error	      ; 			      ;AN000;
 Count		= 1
 Class		= Utility_msg_Class		;				;AN000;

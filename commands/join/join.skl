@@ -17,6 +17,7 @@
 ;-------                                 ------------
 :use  1 COMMON1                         ;Incorrect DOS version          ;AN000;
 :def  2 "Directory not empty",CR,LF                                     ;AN000;
+:def  3 "Required parameters missing.",CR,LF
 :use 12 COMMON12                        ;Cannot %1 a network drive      ;AN000;
 
 :end                                    ;END UTIL                       ;AN000;

@@ -31,14 +31,14 @@
 													      ;AN000;
 :use  1  COMMON1	   ;"Incorrect DOS Version"                                                           ;AN000;
 :use  2  extend1											      ;AN000;
-:def  3  CR,LF,"Must specify COM1, COM2, COM3 or COM4",CR,LF                                                  ;AN000;
+:def  3 "MODE: Invalid serial port. Specify COM1, COM2, COM3 or COM4.",CR,LF
 :def  4  CR,LF,"Resident portion of MODE loaded",CR,LF                                                        ;AN000;
 :def  5  CR,LF,"Illegal device name",CR,LF                                                                    ;AN000;
 :def  6  CR,LF,"Printer error",CR,LF                                                                          ;AN000;
 :def  7  CR,LF,"LPT%1: set for 80",CR,LF                                                                      ;AN000;
 :def  8  CR,LF,"LPT%1: set for 132",CR,LF                                                                     ;AN000;
 :def  9  CR,LF,"Printer lines per inch set",CR,LF                                                             ;AN000;
-:def  10 CR,LF,"Invalid baud rate specified",CR,LF                                                            ;AN000;
+:def  10 "MODE: Invalid baud rate specified",CR,LF
 :def  11 CR,LF,"COM%1: %2,%3,%4,%5,%6",CR,LF                                                                  ;AN000;
 ;		DEVICE - 1, 2, 3 or 4									      ;AN000;
 ;		BAUD   - 110, 150, 300, 600, 1200, 2400, 4800, 9600 etc.				      ;AN000;
@@ -50,7 +50,7 @@
 :def  13 CR,LF,"Do you see the %1? (YES/NO)",CR,LF                                                            ;AN000;
 			   ;"rightmost 9?"   ;goes at the end of "Do you see the"                             ;AN000;
 			   ;"leftmost 0?"    ;goes at the end of "Do you see the"                             ;AN000;
-; Fourteen used to be "Invalid parameters", now use message 54 for those cases.
+:def  14 "MODE: Invalid switch",CR,LF
 :def  15 "LPT%1: rerouted to COM%2:",CR,LF                                                                    ;AN000;
 :def  16 "LPT%1: not rerouted",CR,LF                                                                          ;AN000;
 :def  17 CR,LF,"%1 retry on parallel printer time-out",CR,LF                                                  ;AN000;
@@ -61,8 +61,8 @@
 			   ;"left"        ;goes at the end of "Unable to shift screen"                        ;AN000;
 			   ;"right"      ;goes at the end of "Unable to shift screen"                         ;AN000;
 ;			   ;The offending_parameter is determined by parsing logic			      ;AN000;
-:use  19 PARSE10	   ;"Invalid parameter - %1",CR,LF                                                    ;AN000;
-:def  20 CR,LF,"Invalid number of parameters",CR,LF                                                           ;AN000;
+:def  19 "MODE: Invalid parameter",CR,LF
+:def  20 "MODE: Invalid number of parameters",CR,LF
 :def  21 CR,LF,"NET 042: Unable to do requested command",CR,LF                                                ;AN000;
 :def  22 CR,LF,"Infinite retry not supported on Network printer",cr,lf                                        ;AN000;
 :def  23 CR,LF,"Failure to access code page Font File",CR,LF                                                   ;AN000;
@@ -131,7 +131,7 @@
 													      ;AN000;
 :def  49 "COLUMNS=%1",CR,LF                                                                                   ;AN000;
 													      ;AN000;
-:def  50 CR,LF,"RATE and DELAY must be specified together",CR,LF                                              ;AN000;
+:def  50 "MODE: RATE and DELAY must be specified together",CR,LF
 													      ;AN000;
 :def  51 "RATE=%1",CR,LF                                                                                      ;AN000;
 													      ;AN000;
@@ -143,11 +143,11 @@
 													      ;AN000;
 :def  55 CR,LF,"ANSI.SYS must be installed to perform requested function",CR,LF                               ;AN000;
 													      ;AN000;
-:def  56 CR,LF,"Baud rate required",CR,LF                                                                     ;AN000;
+:def  56 "MODE: Baud rate required",CR,LF
 													      ;AN000;
 :def  57 "RETRY=%1",CR,LF                                                                                     ;AN000;
 													      ;AN000;
-:use  58 PARSE9 	      ;"Syntax error - ???????",CR,LF                                                 ;AN000;
+:def  58 "MODE: Invalid syntax",CR,LF
 
 
 ;Following are the definitions of pieces of messages.
