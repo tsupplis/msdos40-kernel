@@ -29,6 +29,7 @@ parent:
     mov ah,4ah
     int 21h
     jc fail
+    call check_setdpb
     call check_drive_mapping
     call check_server
     ; GETSET must preserve a caller-owned DTA and return the original vector.
@@ -387,6 +388,61 @@ vector_handler:
 fail:
     mov ax,4c01h
     int 21h
+
+; INT 21h/53h takes DS:SI and ES:BP. Use a separate segment for the DPB
+; and check both total-sector encodings against the same FAT16 geometry.
+check_setdpb:
+    mov bx,3
+    mov ah,48h
+    int 21h
+    jc fail
+    mov es,ax
+    mov bp,4
+    mov di,bp
+    mov cx,dpb_size
+    mov al,0a5h
+    rep stosb
+    mov si,test_bpb
+    mov ah,53h
+    int 21h
+    mov si,expected_dpb
+    mov di,bp
+    mov cx,dpb_size
+    repe cmpsb
+    jne fail
+    mov word [test_bpb+8],0     ; use the 32-bit count of 73,728 sectors
+    mov si,test_bpb
+    mov ah,53h
+    int 21h
+    cmp word [es:bp+13],18384   ; 1 + (73728 - 193) / 4
+    jne fail
+    mov ah,49h
+    int 21h
+    jc fail
+    push ds
+    pop es
+    ret
+
+test_bpb:
+    dw 512                      ; sector size
+    db 4                        ; sectors per cluster
+    dw 1                        ; reserved sectors
+    db 2                        ; FATs
+    dw 512,24000                ; root entries, 16-bit total sectors
+    db 0f8h
+    dw 80,63,16                 ; FAT size, sectors per track, heads
+    dd 0,73728                  ; hidden sectors, 32-bit total sectors
+expected_dpb:
+    dw 0a5a5h,512               ; drive/unit preserved, sector size
+    db 3,2                      ; cluster mask and shift
+    dw 1                        ; first FAT
+    db 2
+    dw 512,193,5952,80,161      ; root entries, data start, max cluster, FAT size, root start
+    dd 0a5a5a5a5h               ; driver address preserved
+    db 0f8h,0a5h                ; media, access flag
+    dd 0a5a5a5a5h               ; next DPB preserved
+    dw 0,0ffffh                 ; next free cluster, unknown free count
+dpb_size equ $-expected_dpb
 ; Multiplex drive services keep the application stack. The dispatcher takes
 ; the caller's AX from the word pushed before INT 2Fh.
 check_drive_mapping:

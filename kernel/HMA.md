@@ -1,6 +1,6 @@
 # DOS kernel HMA standard
 
-**Progress — 43 whole modules relocatable in DOSCODE.** PROC, ALLOC, CLOSE, BUF, DINFO, CREATE, ROM, MKNODE, FINFO, DUP, DISK, DISK2, DISK3, EXTATTR, FILE, ISEARCH, CPMIO, CPMIO2, ABORT, SEARCH, RENAME, OPEN, FAT, DIR, DIR2, DIRCALL, FCB, FCBIO, FCBIO2, MACRO2, GETSET, PARSE, TIME, DEV, PATH, HANDLE, IOCTL, MACRO, DELETE, LOCK, SHARE, UTIL and SRVCALL. MISC2 is partially relocatable.
+**Progress — 43 whole modules relocatable in DOSCODE.** PROC, ALLOC, CLOSE, BUF, DINFO, CREATE, ROM, MKNODE, FINFO, DUP, DISK, DISK2, DISK3, EXTATTR, FILE, ISEARCH, CPMIO, CPMIO2, ABORT, SEARCH, RENAME, OPEN, FAT, DIR, DIR2, DIRCALL, FCB, FCBIO, FCBIO2, MACRO2, GETSET, PARSE, TIME, DEV, PATH, HANDLE, IOCTL, MACRO, DELETE, LOCK, SHARE, UTIL and SRVCALL. MISC and MISC2 are partially relocatable.
 
 Count the assembly input that produces the object file. Track included sources under their owning module. The inventory lists the affected service sources since v1.2.0. Update the progress line and inventory together after verification.
 
@@ -151,6 +151,47 @@ Path comparison, normalized and raw string copy, string length, pointer exchange
 
 All six placement checks passed. On matched `DOS=HIGH,UMB` boots the largest executable block grew from 624,832 to 624,880 B (+48 B).
 
+## Data moving to UMB
+
+The MSDOS.SYS link map accounts for 5,743 B across CONSTANTS (954 B), DATA (2,396 B) and TABLE (2,393 B). The audit below covers TABLE. DOS already uses UMB for separately allocated structures such as the buffer cache, the file-table extension and the current-directory table. Moving linked DOSGROUP storage requires tracing each reader, writer and exported pointer. For example, INT 21h/34h and /52h construct pointers to InDOS and the List of Lists using the DOS stack segment. Copying the target alone would leave callers addressing the old location.
+
+| Contents of TABLE | Bytes | Use and placement constraint |
+|---|---:|---|
+| Country, uppercase, filename, collation and DBCS | 726 | SYSINIT writes country data and binds far pointers. DOS also uses direct offsets and returns table addresses to callers. Preserve all access paths and country changes. |
+| INT 21h and INT 24h error maps | 403 | Read-only. The resident critical-error path needs these lookups. Review placement with the readers. |
+| INT 21h and INT 2Fh dispatch | 321 | Fixed counts and near offsets. The resident dispatcher indexes its own code segment. |
+| FCB character classification (`CharType`) | 256 | Read-only. FCB and MACRO2 are both in DOSCODE. A candidate to place with the readers after changing their DS, ES and SS lookups to use the executing segment. |
+| Version-compatibility counter (`FAKE_COUNT`) | 255 | EXEC and GETSET use one byte. The [declaration](dos/ms_table.asm) supplies 255 as the allocation size. Check the initial value, version overrides and layout compatibility before reclaiming the apparent 254 B excess. |
+| Initialization pointers, FASTOPEN/cache state, console flags, EXEC workspace and other state | 197 | Boot or runtime writes. Includes the 34 B used for the incoming MZ header and initial registers. FASTOPEN also updates shared storage. |
+| Copyright text, divide-error message and default volume name | 127 | Fixed bytes, including the message length. |
+| Editor key tables and national yes/no characters | 48 | Fixed in this image. The key table includes offsets to editor handlers. |
+| Absolute-disk, create-error and device-command lookups | 38 | Fixed lookup values. |
+| Version and calendar | 22 | Mixed. TIME writes the February entry in `MONTAB` for leap years. |
+| Total | 2,393 | Linked bytes. Net savings require a matched boot measurement. |
+
+The first candidates are the counter allocation (254 B potentially reclaimable) and `CharType` (256 B gross). Neither requires a general-purpose UMB data segment. For a writable candidate, establish who owns the allocation, when its final address becomes known, and what points to it before designing a UMB placement with conventional fallback. See the [table declarations](dos/ms_table.asm), [country loader](bios/sysinit2.asm), [FCB lookups](dos/fcb.asm) and [macro lookups](dos/macro2.asm).
+
+## Near calls moving to far placement
+
+A service moved into DOSCODE remains a near procedure. Only the crossing from resident CODE needs a gateway. SYSINIT selects its temporary boot address and final placement. Callers inside DOSCODE use ordinary near calls in every layout.
+
+| Caller of the worked example | Linked target | Contract |
+|---|---|---|
+| INT 21h/53h dispatch and DOSINIT | Resident `$SETDPB` | Keep the original entry name and near calling convention. The temporary gateway is installed before DOSINIT builds the first DPBs. |
+| FAT media-change handling | `BuildDPB` in DOSCODE | Direct near call. DS:SI addresses the caller's BPB and ES:BP its DPB. The routine preserves DS and ES:BP and needs no DOS stack segment. |
+
+To repeat the move:
+
+1. Inventory public interrupt entries, direct calls (including boot), fall-through entries and callers already in DOSCODE. Record register, flag and stack contracts. Add an interface test and run it against the unchanged kernel.
+2. Keep the original resident name for external callers. In the owning module, put the implementation under an operation name in DOSCODE. Keep its near return. For this move `$SETDPB` names the gateway and `BuildDPB` names the body. Both belong to [MISC](dos/misc.asm).
+3. Declare the resident entry with `DosCodeEntry`. Bind its vector and body in the module's zero-terminated entry list and register that list once in `DosCodeModules`. Check the gateway's register contract when choosing an unused selector. Here selector 54 uses the existing path that passes the original BP to the service.
+4. Replace each movable caller's resident callback with a near call to the body. Keep resident and boot callers on the original entry. Rebuild MSDOS.SYS and IO.SYS so SYSINIT uses the new linked offsets. Verify the dispatch slot, vector/body pair and actual call destinations in the linked binary.
+5. Boot the same rebuilt kernel in all six placement scenarios. Exercise the public API, the internal caller and early boot. Review the linked result, run full regression and compare the largest executable block on identical configurations.
+
+For `$SETDPB`, the [placement probe](../test/hmasvc.asm) passes a BPB and DPB in different segments, checks the DPB for a 16-bit sector count and uses a count above 65,535 to check the 32-bit path. The 159-byte body is byte-identical to the original. On matched PCE boots with `DOS=HIGH,UMB`, 20 buffers, 20 files and LASTDRIVE=E, the largest executable block increased from 624,880 to 625,024 B (+144 B). All six placements and all 57 full-regression jobs passed.
+
+The next MISC candidate is a shared 242-byte block. `$CREATE_PROCESS_DATA_BLOCK` and `$Dup_PDB` are public through INT 21h/26h and /55h. `SETMEM` is a kernel-only entry into the same block. Trace PSP construction, handle inheritance and the early boot stack together before moving it. MSCODE's four identified helpers total 248 B gross. MSCTRLC's 34-byte INT 24h error helper shares the error-lookup path with MSCODE.
+
 ## Linked modules and dependencies
 
 The module name is the object filename in the LINK response file. Each row lists the INCLUDE directives in the top-level assembly source and the other objects that supply its external code or data references in this build. Conditional INCLUDE directives appear even when disabled. The object dependencies come from MASM fixup records resolved against the defining objects' public symbols. A reference can be a call, pointer, dispatch-table entry or shared variable. Runtime calls through interrupt vectors and installed drivers require a separate interface review.
@@ -161,9 +202,9 @@ The module name is the object filename in the LINK response file. Each row lists
 
 **PROC example.** `proc.asm` directly includes `dosseg.asm`, `dossym.inc`, `devsym.inc` and `exec.asm`. In turn, `exec.asm` includes `ea.inc` and `version.inc`. `dosseg.asm` declares the shared segments and DOSGROUP. `exec.asm` emits code and data into those segments as part of PROC. Both are assembly-time dependencies. At link time, for example, PROC's `DosCallbackPtr` reference resolves to MISC and its near call to `AllocateBlock` resolves to ALLOC.
 
-Estimates use the current MASM object segment lengths and public-symbol offsets in `msdos.map`. “Up to” gives the module’s resident CODE size before allowing for gateways and callbacks. A named subset counts only those routine bodies. The net conventional-memory gain requires a before/after boot with the same configuration. For scale, TIME keeps 65 B resident for five gateways. The current build has 28,938 B in DOSCODE.
+Estimates use the current MASM object segment lengths and public-symbol offsets in `msdos.map`. “Up to” gives the module’s resident CODE size before allowing for gateways and callbacks. A named subset counts only those routine bodies. The net conventional-memory gain requires a before/after boot with the same configuration. For scale, TIME keeps 65 B resident for five gateways. The current build has 29,093 B in DOSCODE.
 
-MISC has another 159 B in `$SETDPB` alone, excluding gateways. NIBDOS has 0 B to move under this model.
+NIBDOS has 0 B to move under this model.
 
 | Module (.obj) | Direct source includes | Direct links to other modules | HMA review |
 |---|---|---|---|
@@ -200,7 +241,7 @@ MISC has another 159 B in `$SETDPB` alone, excluding gateways. NIBDOS has 0 B to
 | LOCK | dosseg.asm, dossym.inc, devsym.inc, lock.inc | CONST2, MISC, MISC2, MSCODE, MSCTRLC, MSDATA, NIBDOS, UTIL | DOSCODE, Whole Module Relocatable. SHARE adapters remain resident. |
 | MACRO | dosseg.asm, dossym.inc, devsym.inc | CONST2, MISC, MSCODE, MSDATA, MSDISP, NIBDOS | DOSCODE, Whole Module Relocatable. Multiplex entry adapters and redirector calls stay resident. |
 | MACRO2 | dosseg.asm, dossym.inc, devsym.inc | CONST2, CRIT, DIR2, FAT, FCB, MACRO, MISC, MISC2, MSCODE, MSDATA, NIBDOS, SEARCH | DOSCODE, Whole Module Relocatable |
-| MISC | dosseg.asm, dossym.inc, devsym.inc, bugtyp.asm | ABORT, ALLOC, BUF, CLOSE, CONST2, CPMIO, CPMIO2, CREATE, CRIT, DELETE, DEV, DINFO, DIR, DIR2, DIRCALL, DISK, DISK2, DISK3, DUP, FAT, FCB, FCBIO, FCBIO2, FILE, FINFO, HANDLE, IOCTL, ISEARCH, LOCK, MACRO, MACRO2, MISC2, MKNODE, MSCODE, MSDATA, MSDISP, MSTABLE, NIBDOS, OPEN, PATH, PROC, RENAME, ROM, SEARCH, SHARE, SRVCALL, UTIL | Partially relocatable. Owns the module entry list, resident dispatch stub, near-placement callback and DOSCODE far-return stub. FCBLOAD handles A20 and far gateway frames. |
+| MISC | dosseg.asm, dossym.inc, devsym.inc, bugtyp.asm | ABORT, ALLOC, BUF, CLOSE, CONST2, CPMIO, CPMIO2, CREATE, CRIT, DELETE, DEV, DINFO, DIR, DIR2, DIRCALL, DISK, DISK2, DISK3, DUP, FAT, FCB, FCBIO, FCBIO2, FILE, FINFO, HANDLE, IOCTL, ISEARCH, LOCK, MACRO, MACRO2, MISC2, MKNODE, MSCODE, MSDATA, MSDISP, MSTABLE, NIBDOS, OPEN, PATH, PROC, RENAME, ROM, SEARCH, SHARE, SRVCALL, UTIL | Partially relocatable. `BuildDPB` runs in DOSCODE. The shared PSP construction block is 242 B gross. Owns the module entry list, resident dispatch stub, near-placement callback and DOSCODE far-return stub. FCBLOAD handles A20 and far gateway frames. |
 | MISC2 | dosseg.asm, dossym.inc, fastseek.inc, fastxxxx.inc, bugtyp.asm | CONST2, FCB, FILE, HANDLE, IOCTL, MISC, MSDATA, MSTABLE, NIBDOS | Partially relocatable. String helpers and network predicates use DOSCODE. Dispatch and external entry code remain resident. |
 | MKNODE | dosseg.asm, fastopen.inc, dossym.inc, devsym.inc | BUF, CONST2, CRIT, DELETE, DEV, DIR, DIR2, DISK, FAT, MISC, MSDATA, MSTABLE, ROM, SHARE, TIME | DOSCODE, Whole Module Relocatable |
 | MSCODE | mssw.asm, ms_code.asm | BUF, CONST2, CRIT, DELETE, DISK2, MACRO, MISC, MISC2, MSDATA, MSDISP, MSTABLE | 248 B in `GETBP`, the two extended-error lookups and `RW32_CONVERT` (659 B in CODE). Retain interrupt entry, stack switching and return paths. |

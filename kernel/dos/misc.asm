@@ -313,6 +313,7 @@ DosCodeEnd LABEL BYTE
         EXTRN SrvCallEntries:WORD,Misc2Entries:WORD
         PUBLIC DosCodeModules
 DosCodeModules LABEL WORD
+        DW OFFSET DOSGROUP:MiscEntries
         DW OFFSET DOSGROUP:GetsetEntries
         DW OFFSET DOSGROUP:ParseEntries
         DW OFFSET DOSGROUP:TimeEntries
@@ -358,6 +359,9 @@ DosCodeModules LABEL WORD
         DW OFFSET DOSGROUP:CpmioEntries
         DW OFFSET DOSGROUP:Cpmio2Entries
         DW 0
+MiscEntries LABEL WORD
+        DW OFFSET DOSGROUP:$SETDPB_VECTOR, OFFSET DOSGROUP:BuildDPB
+        DW 0
 DOSEND ENDS
 
 CODE SEGMENT BYTE PUBLIC 'CODE'
@@ -369,11 +373,16 @@ CODE SEGMENT BYTE PUBLIC 'CODE'
         return
 EndProc DosMultiplex
 
+        DosCodeEntry $SETDPB,54
+CODE ENDS
+
+DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
+        ASSUME CS:DOSCODE,SS:NOTHING
 BREAK <$SetDPB - Create a valid DPB from a user-specified BPB>
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
 ;	     C	A  V  E  A  T	  P  R	O  G  R  A  M  M  E  R		   ;
 ;									   ;
-	procedure   $SETDPB,NEAR
+	procedure   BuildDPB,NEAR
 ASSUME	DS:NOTHING,ES:NOTHING
 
 ; Inputs:
@@ -470,7 +479,11 @@ setend:
 					; begining of FAT
 	MOV	ES:[BP.dpb_free_cnt],-1 ; current count is invalid.
 	return
-EndProc $SETDPB
+EndProc BuildDPB
+DOSCODE ENDS
+
+CODE SEGMENT BYTE PUBLIC 'CODE'
+        ASSUME CS:DOSGROUP,SS:DOSGROUP
 ;									   ;
 ;	     C	A  V  E  A  T	  P  R	O  G  R  A  M  M  E  R		   ;
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;

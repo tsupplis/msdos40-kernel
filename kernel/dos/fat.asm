@@ -788,7 +788,7 @@ ASSUME	DS:NOTHING
 	LDS	SI,[CALLBPB]
 ASSUME	DS:NOTHING
 	MOV	ES:[BP].DPB_next_free,0 ; recycle scanning pointer
-	CallResident $SETDPB
+	invoke	BuildDPB
 	LDS	DI,[CALLXAD]		; Get back buffer pointer
 	MOV	AL,BYTE PTR ES:[BP.dpb_FAT_count]
 	MOV	[DI.buf_wrtcnt-BUFINSIZ],AL   ;>32mb				;AN000;
