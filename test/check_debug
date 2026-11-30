@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Check raw binary DEBUG loads and writes on disposable DOS floppies."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory() as work:
+    folder = Path(work)
+    boot = folder / "boot.img"
+    disk = folder / "full.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    subprocess.run(["mcopy", "-o", "-i", boot, root / "commands/debug/debug.com",
+                    "::DEBUG.COM"], check=True)
+    subprocess.run(["mformat", "-C", "-f", "1440", "-c", "1", "-i", disk, "::"], check=True)
+
+    def put(image, name, data):
+        source = folder / name
+        source.write_bytes(data)
+        subprocess.run(["mcopy", "-o", "-i", image, source, "::"], check=True)
+
+    original = b"original file data\r\n"
+    for name in ["keep.bin", "fits.bin", "trim.bin", "zero.bin"]:
+        put(disk, name, original)
+    payload = bytes(range(256)) * 257
+    put(disk, "source.bin", payload)
+    put(disk, "large.bin", original)
+    put(disk, "count.bin", original)
+    put(disk, "readonly.bin", original)
+    subprocess.run(["mattrib", "-i", disk, "+r", "::readonly.bin"], check=True)
+    # The DOS hook selects a failure by the size returned by the real seek.
+    read_sizes = [0x2010, 0x2011, 0x2012, 0x12013, 0x2014]
+    for mode, size in enumerate(read_sizes):
+        put(disk, f"read{mode}.bin", bytes(size))
+    listing = subprocess.check_output(["mdir", "-i", disk, "::"], env=dict(os.environ, LC_ALL="C"))
+    free = re.search(rb"([\d ,]+) bytes free", listing).group(1)
+    put(disk, "filler.bin", bytes(int(re.sub(rb"\D", b"", free))))
+
+    def script(name, lines):
+        put(boot, name, ("\r\n".join([*lines, "q", ""])).encode())
+
+    script("grow.scr", ["n b:\\keep.bin", "e 100 58", "rcx", "201", "w"])
+    script("fits.scr", ["f 100 2ff 41", "rcx", "200", "w"])
+    script("new.scr", ["n b:\\new.bin", "rcx", "1", "w"])
+    script("trim.scr", ["e 100 42", "rcx", "1", "w"])
+    script("zero.scr", ["rcx", "0", "w"])
+    script("large.scr", ["n b:\\large.bin", "w"])
+    script("sink.scr", ["n nul", "rcx", "3", "w"])
+    # Exceed the default 20-handle limit, then load and save a known file.
+    script("handles.scr", [r"n b:\filler.bin", *(["l"] * 24), r"n b:\keep.bin", "l",
+                           r"n a:\loaded.bin", "w"])
+    def boot_batch(commands):
+        batch = ["@echo off", "mode com1:9600,n,8,1", "ctty com1", *commands, "done"]
+        put(boot, "autoexec.bat", ("\r\n".join(batch) + "\r\n").encode())
+        serial = folder / "serial.log"
+        guest = subprocess.run(["qemu-system-i386", "-accel", "tcg", "-cpu", "486", "-m", "16",
+                                "-display", "none", "-monitor", "none", "-serial", f"file:{serial}",
+                                "-no-reboot", "-device", "isa-debug-exit,iobase=0xf4,iosize=4",
+                                "-boot", "a", "-drive", f"if=floppy,index=0,format=raw,file={boot}",
+                                "-drive", f"if=floppy,index=1,format=raw,file={disk}"], timeout=45)
+        output = serial.read_bytes()
+        assert guest.returncode == 33, output
+        return output
+
+    put(boot, "done.com", bytes.fromhex("ba f4 00 b8 10 00 ef f4"))  # Exit QEMU with status 33
+    script("limit.scr", ["d ds:0 l 4"])
+    probe = boot_batch(["debug <limit.scr"])
+    psp = re.search(rb":0000  CD 20 ([0-9A-F]{2}) ([0-9A-F]{2})", probe)
+    assert psp, probe
+    limit = int(psp[2] + psp[1], 16)
+    # KEEP.BIN ends exactly at the limit. The out-of-range probe uses an empty
+    # file, so even a loader that misses the boundary cannot store any bytes.
+    segment = f"{limit - 4:04X}"
+    offset = f"{64 - len(original):X}"
+    script("edge.scr", ["n b:\\keep.bin", f"l {segment}:{offset}", "n b:\\edge.bin",
+                        f"w {segment}:{offset}", "n b:\\zero.bin", f"l {segment}:41",
+                        "n b:\\trim.bin", f"l {limit:04X}:0"])
+    script("count.scr", ["n b:\\count.bin", "e 100 42", "rbx", "8000", "rcx", "1", "w",
+                         "n b:\\countnew.bin", "rbx", "ffff", "w"])
+    batch = ["debug <grow.scr",
+             "debug b:\\fits.bin <fits.scr", "debug <new.scr", "debug b:\\trim.bin <trim.scr",
+             "debug b:\\zero.bin <zero.scr", "debug b:\\readonly.bin <trim.scr",
+             "debug <sink.scr", "debug <handles.scr", "del b:\\filler.bin", "debug b:\\source.bin <large.scr",
+             "debug <edge.scr", "debug <count.scr"]
+    hook = folder / "dbgrderr.com"
+    subprocess.run(["nasm", "-f", "bin", root / "test/dbgrderr.asm", "-o", hook], check=True)
+    put(boot, hook.name, hook.read_bytes())
+    batch.append("dbgrderr")
+    for mode in range(len(read_sizes)):
+        name = f"read{mode}"
+        script(name + ".scr", ["rbx", "1", "rcx", "1234", "n b:\\" + name + ".bin", "l", "r"])
+        batch.extend([f"echo CASE{mode}", f"debug <{name}.scr >b:\\{name}.log"])
+    batch.append("echo ENDCASES")
+    script("regs.scr", ["r"])
+    batch.append(r"debug b:\read2.bin <regs.scr >b:\startup.log")
+    script("empty.scr", ["rbx", "1", "rcx", "1234", "n b:\\zero.bin", "l", "r"])
+    batch.append(r"debug <empty.scr >b:\empty.log")
+    output = boot_batch(batch)
+    for name, expected in [("keep.bin", original), ("fits.bin", b"A" * 512),
+                           ("trim.bin", b"B"), ("zero.bin", b""), ("readonly.bin", original),
+                           ("large.bin", payload), ("edge.bin", original), ("count.bin", b"B"),
+                           ("countnew.bin", b"B")]:
+        actual = subprocess.check_output(["mtype", "-i", disk, "::" + name])
+        assert actual == expected, name
+    assert output.count(b"Insufficient space on disk") == 2, output
+    rejected = output.count(b"Insufficient memory")
+    assert rejected == 2 + 24, f"Expected 26 size rejections, observed {rejected}"
+    assert subprocess.check_output(["mtype", "-i", boot, "::loaded.bin"]) == original
+    expected_reads = [(0, b"Seek error"), (0, b"Seek error"), (32, b"Read fault error"),
+                      (0xfff0 + 32, b"Out of input"), (read_sizes[4], b"")]
+    for mode, (loaded, diagnostic) in enumerate(expected_reads):
+        result = subprocess.check_output(["mtype", "-i", disk, f"::read{mode}.log"])
+        registers = f"BX={loaded >> 16:04X}  CX={loaded & 0xffff:04X}".encode()
+        assert registers in result, (mode, registers, result)
+        console = output.split(f"CASE{mode}\r\n".encode(), 1)[1]
+        console = re.split(rb"(?:CASE\d|ENDCASES)\r\n", console, maxsplit=1)[0]
+        assert console.strip() == diagnostic, (mode, console)
+    after_cases = output.split(b"ENDCASES\r\n", 1)[1]
+    assert after_cases.strip() == b"Read fault error", after_cases
+    for log, registers in [("startup", b"BX=0000  CX=0020"), ("empty", b"BX=0000  CX=0000")]:
+        result = subprocess.check_output(["mtype", "-i", disk, f"::{log}.log"])
+        assert registers in result, (log, result)
+    entries = subprocess.check_output(["mdir", "-b", "-i", disk, "::"]).lower()
+    assert b"::/new.bin" not in entries.splitlines(), entries
+print("PASS DEBUG binary load bounds and errors, transferred byte counts and disk-full writes")

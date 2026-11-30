@@ -199,11 +199,14 @@ DATE         Display or set the date.
 DEBUG        Inspect and modify memory and run machine-code programs.
 
  DEBUG [filename [arguments]]
+ DEBUG /?
 
    filename        Program or file to debug.
-   arguments       Program arguments.
+   arguments       Passed to the named program, including switches such as /?.
+   /?              Display this help topic when used alone.
 
- At the DEBUG prompt, type ? for a command list.
+ Type DEBUG by itself to open the debugger prompt. At the prompt, type ?
+ for a list of debugger commands.
 DEL          Delete one or more files.
 
  DEL [drive:][path]filename [/P] [/Q]

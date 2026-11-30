@@ -438,6 +438,15 @@ nambad_ptr label word			;an000;"Invalid drive specification",0
 	dw	00			;an000;no keyboard buffer
 
 
+	PUBLIC	LOADERR_PTR
+loaderr_ptr label word			; Raw binary load error
+	dw	0			; DOS error number set by BINLOAD or RDWR
+	db	Ext_Err_Class
+	dw	stderr
+	dw	0,0			; No substitutions
+	db	no_input
+	dw	0
+
 notfnd_ptr label word			;an000;"File not found",0
 	dw	0002			;an000;message number
 	db	Ext_Err_Class		;an000;extended error
