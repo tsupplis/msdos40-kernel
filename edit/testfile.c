@@ -98,6 +98,15 @@ static void clipboardFailures(void)
     fail_alloc = 0;
     need(replaceBlock(s, clipboard->text.rows, clipboard->text.count), "paste after failure");
     need(editorSave(), "save restored file");
+
+    /* Evict the cut from Undo. The clipboard still owns its text. */
+    E.ay = E.cy = E.ax = 0;
+    E.cx = E.marked = 1;
+    need(applyEdit(24, selected()), "cut first byte");
+    for (n = 0; n < UNDO_DEPTH; ++n)
+        need(applyEdit('x', selected()), "advance undo history");
+    need(applyEdit(22, selected()) && E.row[0].chars[UNDO_DEPTH] == 'f',
+         "paste after cut undo entry expired");
 }
 
 static void diskText(const char *text)
@@ -180,17 +189,17 @@ static void undoFailures(void)
 static void wrappedColumns(void)
 {
     erow *r = E.row;
-    need(displayColumn(r, r->size) == 1024, "initial columns");
-    E.cx = 256;
+    need(displayColumn(0, r->size) == 1024, "initial columns");
+    E.cx = 512;
     need(applyEdit(9, selected()), "insert tab at checkpoint");
-    need(displayColumn(r, r->size) == 1032 && byteAtColumn(r, 260) == 256 &&
-         byteAtColumn(r, 264) == 257, "updated tab expansion");
-    need(undoEdit() && displayColumn(E.row, E.row[0].size) == 1024,
+    need(displayColumn(0, r->size) == 1032 && byteAtColumn(0, 516L) == 512 &&
+         byteAtColumn(0, 520L) == 513, "updated tab expansion");
+    need(undoEdit() && displayColumn(0, E.row[0].size) == 1024,
          "restore columns after undo");
     need(replaceAll("aa", "\t", NULL), "replace with tabs");
-    need(displayColumn(E.row, E.row[0].size) == 4096 && byteAtColumn(E.row, 2049) == 256,
+    need(displayColumn(0, E.row[0].size) == 4096 && byteAtColumn(0, 2049L) == 256,
          "replacement columns");
-    need(undoEdit() && displayColumn(E.row, E.row[0].size) == 1024,
+    need(undoEdit() && displayColumn(0, E.row[0].size) == 1024,
          "restore columns after undo replace");
 }
 

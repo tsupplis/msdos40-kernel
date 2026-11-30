@@ -359,18 +359,25 @@ static long nextColumn(long col, char c)
     return c == '\t' ? (col | 7L) + 1 : col + 1;
 }
 
-/* Index only the active line. A checkpoint every 256 bytes bounds repeated
- * tab expansion during cursor movement without allocating per document row. */
-#define COL_STEP 256
-static long checkpoints[MAX_LINE / COL_STEP + 1];
-static int indexed_line, indexed_blocks;
+/* Keep column checkpoints for the caret line and for a different line at
+ * the viewport edge. Both tables together occupy 512 bytes on DOS. */
+#define COL_STEP 512
+typedef struct {
+    int line, blocks;
+    long columns[MAX_LINE / COL_STEP + 1];
+} column_index;
+static column_index layout[2];
 
 static void changedFrom(int line, int byte)
 {
-    if (line < indexed_line)
-        indexed_blocks = 0;
-    else if (line == indexed_line && byte / COL_STEP < indexed_blocks)
-        indexed_blocks = byte / COL_STEP;
+    int i;
+    for (i = 0; i < 2; ++i) {
+        column_index *idx = &layout[i];
+        if (line < idx->line)
+            idx->blocks = 0;
+        else if (line == idx->line && byte / COL_STEP < idx->blocks)
+            idx->blocks = byte / COL_STEP;
+    }
 }
 
 static long advanceColumns(const char *text, int count, long col)
@@ -385,44 +392,46 @@ static long advanceColumns(const char *text, int count, long col)
     return col + count;
 }
 
-static int indexPrefix(const erow *r, int bytes)
+static const long *indexPrefix(int line, int blocks)
 {
-    int blocks = bytes / COL_STEP;
-    if (!blocks || r != &E.row[E.cy])
-        return 0;
-    if (indexed_line != E.cy) {
-        indexed_line = E.cy;
-        indexed_blocks = 0;
+    column_index *idx = &layout[line == E.cy];
+    if (blocks && idx->line != line) {
+        idx->line = line;
+        idx->blocks = 0;
     }
-    while (indexed_blocks < blocks) {
-        int n = indexed_blocks;
-        checkpoints[n + 1] = advanceColumns(r->chars + n * COL_STEP, COL_STEP, checkpoints[n]);
-        ++indexed_blocks;
+    while (idx->blocks < blocks) {
+        int n = idx->blocks;
+        idx->columns[n + 1] = advanceColumns(E.row[line].chars + n * COL_STEP,
+                                             COL_STEP, idx->columns[n]);
+        ++idx->blocks;
     }
-    return blocks;
+    return idx->columns;
 }
 
-static long displayColumn(const erow *r, int bytes)
+static long displayColumn(int line, int bytes)
 {
-    int block = indexPrefix(r, bytes);
+    int block = bytes / COL_STEP;
     int offset = block * COL_STEP;
-    return advanceColumns(r->chars + offset, bytes - offset, checkpoints[block]);
+    const long *cols = indexPrefix(line, block);
+    return advanceColumns(E.row[line].chars + offset, bytes - offset, cols[block]);
 }
 
-static int byteAtColumn(const erow *r, long target)
+static int byteAtColumn(int line, long target)
 {
+    const erow *r = &E.row[line];
     int limit = target < r->size ? (int)target : r->size;
-    int lo = 0, hi = indexPrefix(r, limit), i;
+    int lo = 0, hi = limit / COL_STEP, i;
+    const long *cols = indexPrefix(line, hi);
     long col, next;
     while (lo < hi) {
         int mid = (lo + hi + 1) / 2;
-        if (checkpoints[mid] <= target)
+        if (cols[mid] <= target)
             lo = mid;
         else
             hi = mid - 1;
     }
     i = lo * COL_STEP;
-    col = checkpoints[lo];
+    col = cols[lo];
     if (!memchr(r->chars + i, '\t', limit - i)) {
         long byte = i + (target - col);
         return byte < limit ? (int)byte : limit;
@@ -446,7 +455,7 @@ static int endCursor(int line)
 static int lastPart(int line)
 {
     erow *r = &E.row[line];
-    long cols = displayColumn(r, r->size);
+    long cols = displayColumn(line, r->size);
     return (int)((cols && !endCursor(line) ? cols - 1 : cols) / E.width);
 }
 
@@ -476,7 +485,7 @@ static screen_row shiftRows(screen_row pos, int count)
 
 static void moveVertical(int rows)
 {
-    long col = displayColumn(&E.row[E.cy], E.cx);
+    long col = displayColumn(E.cy, E.cx);
     screen_row pos, dest;
     pos.line = E.cy;
     pos.part = (int)(col / E.width);
@@ -485,7 +494,7 @@ static void moveVertical(int rows)
     dest = shiftRows(pos, rows);
     if (dest.line != pos.line || dest.part != pos.part) {
         E.cy = dest.line;
-        E.cx = byteAtColumn(&E.row[E.cy], (long)dest.part * E.width + E.goal - 1);
+        E.cx = byteAtColumn(E.cy, (long)dest.part * E.width + E.goal - 1);
     }
 }
 
@@ -765,7 +774,7 @@ static int undoEdit(void)
     rows = u->removed ? u->removed->text.rows : &empty_row;
     count = u->removed ? u->removed->text.count : 1;
     if (u->changes) {
-        indexed_blocks = 0;
+        changedFrom(0, 0);
         swapChanges(u->changes);
         freeChanges(u->changes);
     } else if (!replaceBlock(u->range, rows, count))
@@ -866,7 +875,7 @@ static int before(screen_row a, screen_row b)
 static void editorRefreshScreen(void)
 {
     char line[81], status[100];
-    long cursor = displayColumn(&E.row[E.cy], E.cx);
+    long cursor = displayColumn(E.cy, E.cx);
     screen_row caret, earliest, pos;
     selection s;
     int i, y, n, first, last, start, end, cursor_row = 0;
@@ -884,7 +893,7 @@ static void editorRefreshScreen(void)
         E.top.part = lastPart(E.top.line);
 
     pos = E.top;
-    i = byteAtColumn(&E.row[pos.line], (long)pos.part * E.width);
+    i = byteAtColumn(pos.line, (long)pos.part * E.width);
     for (y = 0; y < E.height; ++y) {
         n = first = last = 0;
         if (pos.line == E.numrows)
@@ -1220,7 +1229,7 @@ static int replaceAll(char *from, char *to, unsigned char *fold)
         }
     }
     if (u.changes) {
-        indexed_blocks = 0;
+        changedFrom(0, 0);
         swapChanges(u.changes);
         rememberEdit(&u);
         E.marked = 0;
@@ -1299,7 +1308,7 @@ static void openDocument(void)
         strcpy(E.message, "Cannot load complete text file.");
         return;
     }
-    indexed_blocks = 0;
+    changedFrom(0, 0);
     E.height = old.height;
     E.width = old.width;
     freeRows(&old);
