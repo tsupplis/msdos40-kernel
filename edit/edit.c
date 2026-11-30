@@ -49,11 +49,17 @@ typedef struct {
     unsigned char eol; /* 0 at EOF, 1 for LF, 2 for CRLF */
 } erow;
 
+/* One physical screen row within a logical file line. */
+typedef struct {
+    int line, part;
+} screen_row;
+
 typedef struct {
     erow *row;
-    int numrows, cap, cx, cy, top, height, width, dirty, eofmark;
+    int numrows, cap, cx, cy, height, width, dirty, eofmark;
     int matchlen, marked, ax, ay;
-    long left;
+    screen_row top;
+    int goal; /* one-based preferred screen column for vertical movement */
     file_stamp saved, observed;
     int confirm_save, needs_crlf;
     char filename[FS_NAME];
@@ -344,6 +350,85 @@ static int editorDelete(void)
     return 1;
 }
 
+static long nextColumn(long col, char c)
+{
+    return c == '\t' ? (col | 7L) + 1 : col + 1;
+}
+
+/* Convert between stored byte offsets and tab-expanded display columns. */
+static long displayColumn(const erow *r, int bytes)
+{
+    long col = 0;
+    int i;
+    if (!memchr(r->chars, '\t', bytes))
+        return bytes;
+    for (i = 0; i < bytes; ++i)
+        col = nextColumn(col, r->chars[i]);
+    return col;
+}
+
+static int byteAtColumn(const erow *r, long target)
+{
+    int i, limit = target < r->size ? (int)target : r->size;
+    long col = 0, next;
+    if (!memchr(r->chars, '\t', limit))
+        return limit;
+    for (i = 0; i < limit; ++i) {
+        next = nextColumn(col, r->chars[i]);
+        if (next > target)
+            break;
+        col = next;
+    }
+    return i;
+}
+
+/* Include the insertion point after the last byte, even at an exact wrap.
+ * Jump over whole lines so a search near EOF need only measure one screen. */
+static int lastPart(int line)
+{
+    erow *r = &E.row[line];
+    return (int)(displayColumn(r, r->size) / E.width);
+}
+
+static screen_row shiftRows(screen_row pos, int count)
+{
+    while (count < -pos.part && pos.line > 0) {
+        count += pos.part + 1;
+        pos.part = lastPart(--pos.line);
+    }
+    while (count > 0) {
+        int remaining = lastPart(pos.line) - pos.part;
+        if (count <= remaining)
+            break;
+        if (pos.line == E.numrows - 1) {
+            count = remaining;
+            break;
+        }
+        count -= remaining + 1;
+        ++pos.line;
+        pos.part = 0;
+    }
+    pos.part += count;
+    if (pos.part < 0)
+        pos.part = 0;
+    return pos;
+}
+
+static void moveVertical(int rows)
+{
+    long col = displayColumn(&E.row[E.cy], E.cx);
+    screen_row pos, dest;
+    pos.line = E.cy;
+    pos.part = (int)(col / E.width);
+    if (!E.goal)
+        E.goal = (int)(col % E.width) + 1;
+    dest = shiftRows(pos, rows);
+    if (dest.line != pos.line || dest.part != pos.part) {
+        E.cy = dest.line;
+        E.cx = byteAtColumn(&E.row[E.cy], (long)dest.part * E.width + E.goal - 1);
+    }
+}
+
 static void editorMoveCursor(int key)
 {
     switch (key) {
@@ -368,22 +453,16 @@ static void editorMoveCursor(int key)
         }
         break;
     case ARROW_UP:
-        if (E.cy)
-            E.cy--;
+        moveVertical(-1);
         break;
     case ARROW_DOWN:
-        if (E.cy + 1 < E.numrows)
-            E.cy++;
+        moveVertical(1);
         break;
     case PAGE_UP:
-        E.cy -= E.height;
-        if (E.cy < 0)
-            E.cy = 0;
+        moveVertical(-E.height);
         break;
     case PAGE_DOWN:
-        E.cy += E.height;
-        if (E.cy >= E.numrows)
-            E.cy = E.numrows - 1;
+        moveVertical(E.height);
         break;
     }
     if (E.cx > E.row[E.cy].size)
@@ -684,81 +763,74 @@ static int applyEdit(int key, selection s)
     return 1;
 }
 
-static long nextColumn(long col, char c)
+static int before(screen_row a, screen_row b)
 {
-    return c == '\t' ? (col | 7L) + 1 : col + 1;
+    return a.line < b.line || (a.line == b.line && a.part < b.part);
 }
 
 static void editorRefreshScreen(void)
 {
     char line[81], status[100];
-    long cursor = 0, col, next;
-    int i, y, n, first, last;
+    long cursor = displayColumn(&E.row[E.cy], E.cx);
+    screen_row caret, earliest, pos;
     selection s;
-    int start, end, ry;
-    erow *r = &E.row[E.cy];
+    int i, y, n, first, last, start, end, cursor_row = 0;
+    erow *r;
+
     s = selected();
-    cursor = E.cx;
-    if (memchr(r->chars, '\t', E.cx)) {
-        cursor = 0;
-        for (i = 0; i < E.cx; ++i)
-            cursor = nextColumn(cursor, r->chars[i]);
-    }
-    if (cursor < E.left)
-        E.left = cursor;
-    if (cursor >= E.left + E.width)
-        E.left = cursor - E.width + 1;
-    if (E.cy < E.top)
-        E.top = E.cy;
-    if (E.cy >= E.top + E.height)
-        E.top = E.cy - E.height + 1;
-    for (y = 0; y < E.height; y++) {
+    caret.line = E.cy;
+    caret.part = (int)(cursor / E.width);
+    earliest = shiftRows(caret, 1 - E.height);
+    if (before(caret, E.top))
+        E.top = caret;
+    else if (before(E.top, earliest))
+        E.top = earliest;
+    else if (E.top.part && E.top.part > lastPart(E.top.line))
+        E.top.part = lastPart(E.top.line);
+
+    pos = E.top;
+    i = byteAtColumn(&E.row[pos.line], (long)pos.part * E.width);
+    for (y = 0; y < E.height; ++y) {
         n = first = last = 0;
-        if (y + E.top >= E.numrows)
+        if (pos.line == E.numrows)
             line[n++] = '~';
         else {
-            ry = y + E.top;
-            r = &E.row[ry];
-            start = ry == s.y ? s.x : 0;
-            end = ry == s.endy ? s.endx : r->size;
-            if (ry < s.y || ry > s.endy)
+            if (pos.line == caret.line && pos.part == caret.part)
+                cursor_row = y;
+            r = &E.row[pos.line];
+            start = pos.line == s.y ? s.x : 0;
+            end = pos.line == s.endy ? s.endx : r->size;
+            if (pos.line < s.y || pos.line > s.endy)
                 end = 0;
-            if (ry == E.cy && E.matchlen) {
+            if (pos.line == E.cy && E.matchlen) {
                 start = E.cx;
                 end = start + E.matchlen;
             }
-            col = 0;
-            i = 0;
-            if (E.left) {
-                /* Without tabs, hidden display columns map directly to bytes. */
-                int prefix = E.left < r->size ? (int)E.left : r->size;
-                if (!memchr(r->chars, '\t', prefix)) {
-                    i = prefix;
-                    col = prefix;
-                }
-            }
-            for (; i < r->size && n < E.width; i++) {
-                next = nextColumn(col, r->chars[i]);
+            /* Both supported widths are multiples of the eight-column tab
+             * stop. A tab therefore ends at or before the next wrap. */
+            for (; i < r->size && n < E.width; ++i) {
+                unsigned char c = r->chars[i];
                 if (i == start)
                     first = n;
-                if (next <= E.left) {
-                    col = next;
-                    continue;
-                }
-                while (col < next && n < E.width) {
-                    if (col >= E.left)
-                        line[n++] = (char)(r->chars[i] == '\t'               ? ' '
-                                           : (unsigned char)r->chars[i] < 32 ? '?'
-                                                                             : r->chars[i]);
-                    col++;
-                }
+                if (c == '\t') {
+                    int spaces = 8 - (n & 7);
+                    memset(line + n, ' ', spaces);
+                    n += spaces;
+                } else
+                    line[n++] = (char)(c < 32 ? '?' : c);
                 if (i >= start && i < end)
                     last = n;
             }
-            if (ry >= s.y && ry < s.endy && i == r->size && col >= E.left && n < E.width) {
-                if (start == r->size)
-                    first = n;
-                last = E.width;
+            if (n == E.width)
+                ++pos.part;
+            else {
+                if (pos.line >= s.y && pos.line < s.endy) {
+                    if (start == r->size)
+                        first = n;
+                    last = E.width;
+                }
+                ++pos.line;
+                pos.part = i = 0;
             }
         }
         screenLine(y, line, n, 7, first, last);
@@ -767,7 +839,7 @@ static void editorRefreshScreen(void)
             E.dirty ? " *" : "", E.cy + 1, E.numrows, cursor + 1);
     screenLine(E.height, status, strlen(status), 0x70, 0, 0);
     screenLine(E.height + 1, E.message, strlen(E.message), 7, 0, 0);
-    screenCursor(E.cy - E.top, (int)(cursor - E.left));
+    screenCursor(cursor_row, (int)(cursor % E.width));
 }
 
 /* All lines fit the 40-column display. The caller redraws its own view. */
@@ -775,10 +847,10 @@ static void editorHelp(void)
 {
     static const char *lines[] = {"EDIT Help",
                                   "Saves use DOS (CRLF) line endings.",
-                                  "Arrows          Move cursor",
+                                  "Up / Down       Move one display row",
                                   "Home / End      Start / end of line",
                                   "PgUp / PgDn     Move one screen",
-                                  "Enter           Split line",
+                                  "Lines wrap on screen. Enter splits.",
                                   "Backspace / Del Delete left / at cursor",
                                   "",
                                   "Shift+movement  Extend selection",
@@ -906,9 +978,9 @@ static void editorFind(int folded)
 {
     char query[PROMPT_LIMIT + 1];
     int len = 0, x = E.cx, y = E.cy, row, col, step, c;
-    long left = E.left;
-    int top = E.top;
+    screen_row top;
     unsigned char fold[256];
+    top = E.top;
     if (folded)
         caseTable(fold);
     query[0] = 0;
@@ -956,7 +1028,6 @@ static void editorFind(int folded)
     if (c != 13 || !E.matchlen) {
         E.cx = x;
         E.cy = y;
-        E.left = left;
         E.top = top;
     }
     E.matchlen = 0;
@@ -1170,12 +1241,16 @@ static int saveAs(void)
 
 static void editorLoop(void)
 {
-    int c, confirm = 0, ok, i, was_dirty;
+    int c, movement, confirm = 0, ok, i, was_dirty;
     selection s;
     strcpy(E.message, "F1 Help  Ctrl-S Save  Ctrl-F Find  Ctrl-Q Quit");
     for (;;) {
         editorRefreshScreen();
         c = editorReadKey();
+        movement = c & ~SELECT_KEY;
+        if (movement != ARROW_UP && movement != ARROW_DOWN &&
+            movement != PAGE_UP && movement != PAGE_DOWN)
+            E.goal = 0;
         if (c != 19)
             E.confirm_save = 0;
         if (c == 17) {

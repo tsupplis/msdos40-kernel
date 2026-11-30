@@ -6,6 +6,10 @@ for keyboard input and the active text display. No ANSI.SYS is required.
 Press F1 while editing or searching for keyboard help. Esc or F1 returns
 to the same position and selection. Run `EDIT /?` or `HELP EDIT` for command-line usage.
 
+Long lines wrap at the screen edge. Up and Down move by display row, and Home
+and End go to the ends of the file line. Saving preserves the line breaks
+you entered.
+
 Hold Shift with arrows, Home, End, PgUp or PgDn to select text. Ctrl-C copies,
 Ctrl-X cuts and Ctrl-V pastes. The clipboard lasts until EDIT exits.
 Ctrl-Z undoes the last edit, up to five edits back. Each typed character,
@@ -52,7 +56,7 @@ determine the usable document size.
 | Measurement | Largest complete load | First refused |
 |---|---:|---:|
 | emu2, file-test build, 78 bytes plus CRLF per line | 450,480 bytes | 450,560 bytes |
-| emu2, file-test build, 1,022 bytes plus CRLF per line | 580,608 bytes | 581,632 bytes |
+| emu2, file-test build, 1,022 bytes plus CRLF per line | 579,584 bytes | 580,608 bytes |
 
 The production executable also passed an interactive edit, find and save
 of a 144,025-byte file under DOS 4.01N in a 640 KiB PCE machine.

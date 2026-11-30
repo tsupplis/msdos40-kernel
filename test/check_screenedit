@@ -34,12 +34,12 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
     run("mattrib", "-i", "b.img", "+r", "::LOCKED.TXT")
     (folder / "fill.bin").write_bytes(bytes(960000))
     run("mcopy", "-i", "b.img", "fill.bin", "::FILL.BIN")
-    (folder / "auto.bat").write_bytes(b"@echo off\r\nprompt Q$G\r\nedit B:\\source.txt\r\nedit B:\\full.txt\r\nedit B:\\locked.txt\r\nedit B:\\new.txt\r\nmode co40\r\nedit B:\\narrow.txt\r\nmode co80\r\nb:\r\na:\\edit\r\necho DONE\r\n")
+    (folder / "auto.bat").write_bytes(b"@echo off\r\nprompt Q$G\r\nedit B:\\source.txt\r\nedit B:\\full.txt\r\nedit B:\\locked.txt\r\nedit B:\\new.txt\r\nmode co40\r\nedit B:\\narrow.txt\r\nedit B:\\wide\r\nmode co80\r\nb:\r\na:\\edit\r\necho DONE\r\n")
     run("mcopy", "-o", "-i", image, "auto.bat", "::AUTOEXEC.BAT")
     (folder / "unix").write_bytes(b"one one\none\r\nlast\x1a")
     (folder / "bad").write_bytes(b"binary\0")
     (folder / "wide").write_bytes(b"a"*160 + b"Z\r\n\t" + b"b"*78 + b"Q\r\n" +
-                                  b"a"*80 + b"\tR")
+                                  b"a"*80 + b"\tR\r\n" + b"p"*2400)
     for name in ("unix", "bad", "wide"):
         run("mcopy", "-i", "b.img", name, "::" + name)
     write_config(folder)
@@ -289,6 +289,12 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             key("+Ctrl z -Ctrl")
             expect("Undone.", anywhere=True)
             key("+Ctrl q -Ctrl")
+            expect("EDIT B:\\wide", anywhere=True)
+            key("Down")
+            expect("Col 41", anywhere=True)
+            cells = (folder / "screen.bin").read_bytes()[::2]
+            assert cells[:160] == b"a"*160 and cells[160:162] == b"Z "
+            key("+Ctrl q -Ctrl")
             expect("[Untitled]", anywhere=True)
             type_text("draft")
             key("+Ctrl s -Ctrl")
@@ -354,12 +360,32 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             expect("EDIT wide", anywhere=True)
             key("+ShiftLeft End -ShiftLeft")
             attrs = expect("Col 162", anywhere=True)
-            # Leftmost display column is 82 (zero-based). Row 2 has a tab
-            # before the viewport, and row 3 has one straddling its edge.
+            # Highlighting and tab stops follow the text onto continuation rows.
             cells = (folder / "screen.bin").read_bytes()[::2]
-            assert cells[:80] == b"a"*78 + b"Z "
-            assert attrs[:79] == bytes([0x70])*79 and attrs[79] == 7
-            assert cells[80:85] == b"bbbbQ" and cells[160:167] == b"      R"
+            assert cells[:162] == b"a"*160 + b"Z "
+            assert attrs[:161] == bytes([0x70])*161 and attrs[161] == 7
+            assert cells[240:320] == b" "*8 + b"b"*72
+            assert cells[320:327] == b"bbbbbbQ" and cells[480:489] == b"        R"
+            key("Up")
+            expect("Ln 1/4 Col 82", anywhere=True)
+            key("Down")
+            expect("Ln 1/4 Col 162", anywhere=True)
+            key("Down")  # Column 2 falls inside the leading tab.
+            expect("Ln 2/4 Col 1", anywhere=True)
+            key("Down")
+            expect("Ln 2/4 Col 82", anywhere=True)
+            key("PageDown")
+            expect("Ln 4/4 Col 1602", anywhere=True)
+            key("End")
+            expect("Ln 4/4 Col 2401", anywhere=True)
+            key("x")
+            key("+Ctrl z -Ctrl")
+            expect("Undone.", anywhere=True)
+            key("+Ctrl +ShiftLeft s -ShiftLeft -Ctrl")
+            expect("Save as:", anywhere=True)
+            type_text("wrapped")
+            key("Return")
+            expect("Saved.", anywhere=True)
             key("+Ctrl q -Ctrl")
             expect("Q>")
         finally:
@@ -372,6 +398,8 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                     proc.wait()
     data = subprocess.check_output(["mtype", "-i", folder / "b.img", "::SOURCE.TXT"])
     assert data == sample.replace(b"needle\n", b"needle\r\n").replace(b"world", b"worlx").replace(b"needle", b"needle1")
+    assert subprocess.check_output(["mtype", "-i", folder / "b.img", "::WRAPPED"]) == (folder / "wide").read_bytes()
+    print("PASS 40/80-column wrapping, visual movement, selection and byte-exact save")
     for name in ("UNIX", "DRAFT"):
         assert subprocess.check_output(["mtype", "-i", folder / "b.img", "::" + name]) == b"one one\r\none\r\nlast\x1a"
     print("PASS untitled, Open, Save As, occurrence navigation and DOS line endings")
