@@ -65,6 +65,34 @@ if debug
 include bugtyp.asm
 endif
 
+        EXTRN FCB_SELECTED:NEAR
+        DosCodeEntry CompareStringEntry,228
+        DosCodeEntry CopyStringEntry,229
+        DosCodeEntry StrLen,230
+        DosCodeEntry DStrLen,231
+
+; INT 2Fh leaves SS, DS:SI and ES:DI with the application. Pass DOSGROUP
+; in BX for the country tables, preserving the caller's BX and result flags.
+procedure StrCmp,NEAR
+        PUSH    BX
+        MOV     BX,CS
+        CALL    CompareStringEntry
+        POP     BX
+        RET
+EndProc StrCmp
+
+procedure StrCpy,NEAR
+        PUSH    BX
+        MOV     BX,CS
+        CALL    CopyStringEntry
+        POP     BX
+        RET
+EndProc StrCpy
+CODE ENDS
+
+DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
+        ASSUME CS:DOSCODE,SS:NOTHING,DS:NOTHING,ES:NOTHING
+
 Break <STRCMP - compare two ASCIZ strings DS:SI to ES:DI>
 
 ;
@@ -74,13 +102,24 @@ Break <STRCMP - compare two ASCIZ strings DS:SI to ES:DI>
 ;   Outputs:	Z if strings same, NZ if different
 ;   Registers modified: NONE
 
-Procedure   StrCmp,NEAR
-	ASSUME	CS:DOSGroup,SS:DOSGroup,DS:NOTHING,ES:NOTHING
+Procedure   ComparePathStrings,NEAR
+        PUSH    BX
+        MOV     BX,SS
+        CALL    CompareStringsInGroup
+        POP     BX
+        RET
+EndProc ComparePathStrings
+
+Procedure   CompareStringsInGroup,NEAR
+	ASSUME	CS:DOSCODE,SS:NOTHING,DS:NOTHING,ES:NOTHING
 	SaveReg <SI,DI,AX>
 Cmplp:
 	LODSB
  IF  DBCS				;AN000;
-	invoke	testkanj		;AN000;; 2/13/KK
+	PUSH    DS
+        MOV     DS,BX
+        invoke  IsLeadByteInGroup
+        POP     DS
 	jz	notkanj1		;AN000;; 2/13/KK
 	dec	si			;AN000;; Do source again 2/13/KK
 	cmpsb				;AN000;; First byte	 2/13/KK
@@ -91,13 +130,11 @@ Cmplp:
 	jmp	short Tend		;AN000;
 notkanj1:				;AN000;; 2/13/KK
  ENDIF					;AN000;
-	CALL	uCase			; convert to upper case
-	Invoke	PathChrCmp		; convert / to \
+        CALL    NormalizePathChar
 	MOV	AH,AL
 	MOV	AL,ES:[DI]
 	INC	DI
-	CALL	uCase			; convert to upper case
-	Invoke	PathChrCmp		; convert / to \
+        CALL    NormalizePathChar
 	CMP	AH,AL
 	JNZ	PopRet			; Strings dif
 Tend:
@@ -106,7 +143,7 @@ Tend:
 PopRet:
 	RestoreReg  <AX,DI,SI>
 	return
-EndProc StrCmp
+EndProc CompareStringsInGroup
 
 Break <STRCPY - copy ASCIZ string from DS:SI to ES:DI>
 
@@ -121,13 +158,24 @@ Break <STRCPY - copy ASCIZ string from DS:SI to ES:DI>
 ;		DS:SI point byte after nul byte at end of source string
 ;   Registers modified: SI,DI
 
-Procedure   StrCpy,NEAR
-	ASSUME	CS:DOSGroup,SS:DOSGroup,DS:NOTHING,ES:NOTHING
+Procedure   CopyPathString,NEAR
+        PUSH    BX
+        MOV     BX,SS
+        CALL    CopyStringInGroup
+        POP     BX
+        RET
+EndProc CopyPathString
+
+Procedure   CopyStringInGroup,NEAR
+	ASSUME	CS:DOSCODE,SS:NOTHING,DS:NOTHING,ES:NOTHING
 	SaveReg <AX>
 CPYLoop:
 	LODSB
  IF  DBCS			;AN000;
-	invoke	testkanj	;AN000;; 2/13/KK
+	PUSH    DS
+        MOV     DS,BX
+        invoke  IsLeadByteInGroup
+        POP     DS
 	jz	notkanj2	;AN000;; 2/13/KK
 	STOSB			;AN000;; 2/13/KK
 	LODSB			;AN000;; 2/13/KK
@@ -136,18 +184,17 @@ CPYLoop:
 
 notkanj2:			;AN000;; 2/13/KK
  ENDIF				;AN000;
-	CALL	uCase			; convert to upper case
-	Invoke	PathChrCmp		; convert / to \
+        CALL    NormalizePathChar
 	STOSB
 Tend2:
 	OR	AL,AL
 	JNZ	CPYLoop
 	RestoreReg  <AX>
 	return
-EndProc StrCpy
+EndProc CopyStringInGroup
 
 Procedure   FStrCpy,NEAR
-	ASSUME	CS:DOSGroup,SS:DOSGroup,DS:NOTHING,ES:NOTHING
+	ASSUME	CS:DOSCODE,SS:NOTHING,DS:NOTHING,ES:NOTHING
 	SaveReg <AX>
 FCPYLoop:
 	LODSB
@@ -158,23 +205,14 @@ FCPYLoop:
 	return
 EndProc FStrCpy
 
-;
-; Upper case the letter in AL.	Most chars are non lowercase.
-;
-Procedure   uCase,NEAR
-;	CMP	AL,'a'
-;	JAE	Maybe
-;	return
-;Maybe:
-;	CMP	AL,'z'
-;	JA	CaseRet
-;	ADD	AL,'A'-'a'
-;CaseRet:
-;;; 10/31/86 let's do file upper case for all DOS file names
-	invoke	GetLet2
-;;; 10/31/86 let's do file upper case for all DOS file names
-	return
-EndProc uCase
+; BX addresses DOSGROUP while DS:SI and ES:DI address the strings.
+NormalizePathChar PROC NEAR
+        PUSH    DS
+        MOV     DS,BX
+        invoke  UpperFileChar
+        POP     DS
+        transfer ComparePathSeparator
+NormalizePathChar ENDP
 
 Break <StrLen - compute length of string ES:DI>
 
@@ -184,8 +222,8 @@ Break <StrLen - compute length of string ES:DI>
 ;   Outputs:	CX is size of string INCLUDING the NUL
 ;   Registers modified: CX
 
-Procedure   StrLen,NEAR
-	ASSUME	CS:DOSGroup,SS:DOSGroup,DS:NOTHING,ES:NOTHING
+Procedure   StringLength,NEAR
+	ASSUME	CS:DOSCODE,SS:NOTHING,DS:NOTHING,ES:NOTHING
 	PUSH	DI
 	PUSH	AX
 	MOV	CX,-1
@@ -195,19 +233,19 @@ Procedure   StrLen,NEAR
 	POP	AX
 	POP	DI
 	return
-EndProc StrLen
+EndProc StringLength
 
 ;
 ;   DStrLen  - Compute length of string DS:SI
 ;   Inputs:	DS:SI - pointer to string
 ;   Outputs:	CX is size of string INCLUDING the NUL
 ;   Registers modified: CX
-Procedure   DStrLen,NEAR
+Procedure   SourceStringLength,NEAR
 	CALL	XCHGP
-	CALL	StrLen
+	CALL	StringLength
 	CALL	XCHGP
 	return
-EndProc DStrLen
+EndProc SourceStringLength
 
 Break	<XCHGP - exchange source and destination pointers>
 
@@ -217,6 +255,11 @@ Procedure XCHGP,NEAR
 	XCHG	SI,DI
 	return
 EndProc XCHGP
+
+DOSCODE ENDS
+
+CODE SEGMENT BYTE PUBLIC 'CODE'
+        ASSUME CS:DOSGROUP,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
 
 Break	<Idle - wait for a specified amount of time>
 
@@ -231,7 +274,7 @@ Break	<Idle - wait for a specified amount of time>
 Procedure   Idle,NEAR
 	ASSUME	CS:DOSGroup,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
 	TEST	fSharing,-1
-	retnz
+	JNZ	IdleDone
 	SaveReg <CX>
 	MOV	CX,RetryLoop
 	JCXZ	Idle3
@@ -241,6 +284,7 @@ Idle2:	LOOP	Idle2
 	POP	CX
 	LOOP	Idle1
 Idle3:	RestoreReg  <CX>
+IdleDone:
 	return
 EndProc Idle
 
@@ -292,6 +336,11 @@ TableError:
 	RET	6			; clean off Index, Table and RetAddr
 EndProc TableDispatch
 
+CODE ENDS
+
+DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
+        ASSUME CS:DOSCODE,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
+
 Break	<TestNet - determine if a CDS is for the network>
 
 ;
@@ -305,8 +354,8 @@ Break	<TestNet - determine if a CDS is for the network>
 ;   Registers modified: none.
 
 Procedure   TestNet,NEAR
-	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
-	LES	DI,ThisCDS
+	ASSUME	CS:DOSCODE,DS:NOTHING,ES:NOTHING,SS:DOSGROUP
+	LES	DI,SS:[ThisCDS]
 	CMP	DI,-1
 	JZ	CMCRet			; UNC? carry is clear
 	TEST	ES:[DI].curdir_flags,curdir_isnet
@@ -330,10 +379,15 @@ Break	<IsSFTNet - see if an sft is for the network>
 ;   Registers modified: none.
 
 Procedure   IsSFTNet,NEAR
-	ASSUME	CS:DOSGroup,DS:NOTHING,ES:NOTHING,SS:NOTHING
+	ASSUME	CS:DOSCODE,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	TEST	ES:[DI].sf_flags,sf_isnet
 	return
 EndProc IsSFTNet
+
+DOSCODE ENDS
+
+CODE SEGMENT BYTE PUBLIC 'CODE'
+        ASSUME CS:DOSGROUP,SS:NOTHING,DS:NOTHING,ES:NOTHING
 
 Break	<FastInit - Initialize FastTable entries >
 
@@ -639,4 +693,13 @@ EndProc Fake_version		       ;AN006;;MS.
 
 
 CODE	ENDS
+DOSEND SEGMENT BYTE PUBLIC 'DOSEND'
+        PUBLIC Misc2Entries
+Misc2Entries LABEL WORD
+        DW OFFSET DOSGROUP:CompareStringEntry_VECTOR, OFFSET DOSGROUP:CompareStringsInGroup
+        DW OFFSET DOSGROUP:CopyStringEntry_VECTOR, OFFSET DOSGROUP:CopyStringInGroup
+        DW OFFSET DOSGROUP:StrLen_VECTOR, OFFSET DOSGROUP:StringLength
+        DW OFFSET DOSGROUP:DStrLen_VECTOR, OFFSET DOSGROUP:SourceStringLength
+        DW 0
+DOSEND ENDS
     END

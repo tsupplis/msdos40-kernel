@@ -178,7 +178,7 @@ ENDIF
 READ_NO_MODE:
 	invoke	SETUP
 	JCXZ	NoIORet 		; no bytes to read - fast return
-	CallResident IsSFTNet
+	invoke  IsSFTNet
 	JZ	LOCAL_READ
 
 ;	invoke	OWN_SHARE		;AN000;;IFS. IFS owns share ?
@@ -489,7 +489,7 @@ Check_FCB_RO:
 	JNZ	BadMode 		; Can't write to Read_Only files via FCB
 WRITE_NO_MODE:
 	invoke	SETUP
-	CallResident IsSFTNet
+	invoke  IsSFTNet
 	JZ	LOCAL_WRITE
 
 ;	invoke	OWN_SHARE		;AN000;;IFS. IFS owns share ?

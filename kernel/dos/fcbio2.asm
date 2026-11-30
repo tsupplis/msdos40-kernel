@@ -523,7 +523,7 @@ DeadFCB:
 	CallResident FCB_Ret_Err
         RET
 FCBOK:
-	CallResident IsSFTNet		       ;AN007;F.C. >32mb  Non Fat file?
+	invoke  IsSFTNet		       ;AN007;F.C. >32mb  Non Fat file?
 	JNZ	FCBOK2			       ;AN007;F.C. >32mb  yes
 	invoke	CheckShare		       ;AN000;F.C. >32mb  share around?
 	JNZ	FCBOK2			       ;AN000;F.C. >32mb  yes

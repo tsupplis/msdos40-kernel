@@ -174,13 +174,13 @@ clook:
 ; ES:DI point to directory entry
 ; DS:SI point to unpacked name
 ;
-	CallResident XCHGP
+	invoke  XCHGP
 ;
 ; ES:DI point to unpacked name
 ; DS:SI point to directory entry
 ;
 	invoke CompareDirectoryName
-	CallResident XCHGP
+	invoke  XCHGP
 	RestoreReg  <SI,DI>
 	JZ	CLOSE_GO		; Name OK
 Bye:	MOV	DI,SI

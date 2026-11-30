@@ -79,7 +79,7 @@ CODE ENDS
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
         ASSUME CS:DOSCODE,SS:DOSGROUP
 	procedure   MakeDirectory,NEAR
-        CallResident TestNet
+        invoke  TestNet
         JNC LOCAL_MKDIR
         MOV AX,(multNET SHL 8) OR 3
         CallResident DosMultiplex
@@ -229,7 +229,7 @@ BREAK <ChangeDirectory -- Verify a directory>
 ; DS preserved, Others destroyed
 
 	procedure   ChangeDirectory,NEAR
-        CallResident TestNet
+        invoke  TestNet
         JNC LOCAL_CHDIR
         MOV AX,(multNET SHL 8) OR 5
         CallResident DosMultiplex
@@ -292,7 +292,7 @@ BREAK <DOS_RmDir -- Remove a directory>
 ; DS preserved, Others destroyed
 
 	procedure   RemoveDirectory,NEAR
-        CallResident TestNet
+        invoke  TestNet
         JNC LOCAL_RMDIR
         MOV AX,(multNET SHL 8) OR 1
         CallResident DosMultiplex

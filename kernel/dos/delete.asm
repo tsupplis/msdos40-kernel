@@ -145,7 +145,7 @@ fileDeleted = 10h
 	DOSAssume   SS,<DS>,"DOS_Delete"
 	ASSUME	ES:NOTHING
 
-	CallResident TestNet
+	invoke  TestNet
 	JNC	LOCAL_DELETE
 ;	invoke	OWN_SHARE2		       ;IFS. IFS owns share ?		;AN000;
 ;	JZ	ifsshare		       ;IFS. yes			;AN000;
@@ -423,7 +423,7 @@ ASSUME	ES:DOSGROUP
 	MOV	DS,WORD PTR [CURBUF+2]	; DS:SI -> entry (FCB style name)
 	MOV	BX,DI		; Set backup limit for skipback
 	ADD	BX,2		; Skip over d: to point to leading '\'
-	CallResident StrLen		; CX is length of ES:DI including NUL
+	invoke  StringLength		; CX is length of ES:DI including NUL
 	DEC	CX		; Don't include nul in count
 	ADD	DI,CX		; Point to NUL at end of string
 	invoke	PreviousPathComponent	; Back up one element

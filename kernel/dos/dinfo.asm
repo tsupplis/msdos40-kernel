@@ -74,7 +74,7 @@ Break	<GetDiskInfo -- Get Disk Drive Information>
 	DOSAssume   SS,<DS>,"GetDiskInfo"
 	ASSUME	ES:NOTHING
 
-	CallResident TestNet
+	invoke  TestNet
 	JNC	LOCAL_INFO
 IF NOT Installed
 	transfer NET_DISK_INFO

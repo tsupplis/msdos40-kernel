@@ -1003,7 +1003,7 @@ DoSplice:
 	XOR	DL,DL
 	XCHG	DL,NoSetDir
 	Context ES
-	CallResident FStrcpy
+	invoke  FStrCpy
 	MOV	SI,Temp
 	Context DS
 	invoke SplicePath
@@ -1025,7 +1025,7 @@ DoSplice:
 	JNZ	DoChdir
 	MOV	DI,Temp
 	MOV	wfp_Start,DI		;	wfp_start = d;
-	CallResident FStrcpy 		;	strcpy (d, ThisCDS->Text);
+	invoke  FStrCpy 		;	strcpy (d, ThisCDS->Text);
 DoChdir:
 	Context DS
 	SaveReg <<WORD PTR SAttrib>,BP> ;	c = DOSChDir ();

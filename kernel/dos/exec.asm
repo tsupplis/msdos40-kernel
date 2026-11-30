@@ -173,7 +173,7 @@ exec_check_2:
 	MOV	execNameL,DX
 	MOV	execNameH,DS
 	MOV	SI,DX			; move pointer to convenient place
-	CallResident	DStrLen
+	invoke  SourceStringLength
 	MOV	ExecNameLen,CX		; save length
 
 	XOR	AL,AL			; open for reading

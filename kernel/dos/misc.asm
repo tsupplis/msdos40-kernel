@@ -310,13 +310,14 @@ DosCodeEnd LABEL BYTE
         EXTRN FcbIoEntries:WORD,FcbIo2Entries:WORD
         EXTRN GetsetEntries:WORD,ParseEntries:WORD,TimeEntries:WORD,DevEntries:WORD,PathEntries:WORD,HandleEntries:WORD
         EXTRN IoctlEntries:WORD,MacroEntries:WORD,DeleteEntries:WORD,LockEntries:WORD,ShareEntries:WORD,UtilEntries:WORD
-        EXTRN SrvCallEntries:WORD
+        EXTRN SrvCallEntries:WORD,Misc2Entries:WORD
         PUBLIC DosCodeModules
 DosCodeModules LABEL WORD
         DW OFFSET DOSGROUP:GetsetEntries
         DW OFFSET DOSGROUP:ParseEntries
         DW OFFSET DOSGROUP:TimeEntries
         DW OFFSET DOSGROUP:DevEntries
+        DW OFFSET DOSGROUP:Misc2Entries
         DW OFFSET DOSGROUP:SrvCallEntries
         DW OFFSET DOSGROUP:UtilEntries
         DW OFFSET DOSGROUP:ShareEntries

@@ -438,7 +438,7 @@ DOSTable    LABEL   WORD
         Short_addr  idle                ;   16      empty slot
         Short_addr  StrCpy              ;   17  StrCpy
         Short_addr  StrLen              ;   18  StrLen
-        Short_addr  Ucase               ;   19  Ucase
+        Short_addr  GetLet2               ;   19  Ucase
         Short_addr  POINTCOMP           ;   20  POINTCOMP
         Short_addr  CHECKFLUSH          ;   21  CHECKFLUSH
         Short_addr  SFFromSFN           ;   22  SFFromSFN

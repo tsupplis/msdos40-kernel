@@ -416,7 +416,7 @@ UNCCpy: LODSB				; get a byte
 notkanj1:				;AN000;
 ;----------------------------- End of DBCS 2/23/KK
  ENDIF					;AN000;
-	CallResident UCase			;AN000;; convert the char
+	invoke  UpperDosFileChar			;AN000;; convert the char
 	OR	AL,AL
 	JZ	UNCTerm 		; end of string.  All done.
 	Invoke	ComparePathSeparator		; is it a path char?
@@ -504,7 +504,7 @@ CheckPath:
 	CALL	TextFromDrive
 	MOV	AL,'/'                  ; path sep.
 	STOSB
-	CallResident StrCpy			; move remainder of string
+	invoke  CopyPathString			; move remainder of string
 	CLC				; everything OK.
 	Context DS			; remainder of OK stuff
 	return
@@ -557,7 +557,7 @@ Notkanjf:				;AN000;
 
 ;------------------------ End of DBCS 2/13/KK
  ELSE					;AN000;
-	CallResident FStrCpy 		; copy string.	ES:DI point to end
+	invoke  FStrCpy 		; copy string.	ES:DI point to end
 	DEC	DI			; point to NUL byte
  ENDIF					;AN000;
 ;
@@ -1020,14 +1020,14 @@ DoPack: 				;	    }
 	SaveReg <DI>
 	Invoke	PackSearchName		;	PackSearchName (Name1, temp);
 	RestoreReg  <DI>
-	CallResident StrLen			;	if (strlen(temp)+d > bp)
+	invoke  StringLength			;	if (strlen(temp)+d > bp)
 	DEC	CX
 	ADD	CX,CopyDoff
 	CMP	CX,CopyBP
 	JAE	CopyBad 		;	    return (-1);
 	MOV	SI,DI			;	strcpy (d, temp);
 	LES	DI,CopyD
-	CallResident FStrCpy
+	invoke  FStrCpy
 GoodRet:				;	}
 	CLC
 	JMP	SHORT CopyEnd		;   return 0;
@@ -1043,7 +1043,7 @@ CopyEnd:
 	RestoreReg  <BP,DI,ES,SI,DS>
 	LAHF
 	ADD	SP,14			; reclaim temp buffer
-	CallResident Strlen
+	invoke  StringLength
 	DEC	CX
 	SAHF
 	return
@@ -1109,7 +1109,7 @@ NoPoke:
 	MOV	AL,"\"
 	STOSB
 SpliceCopy:				;		strcpy (src, p);
-	CallResident FStrCpy
+	invoke  FStrCpy
 	ADD	SP,4			; throw away saved stuff
 	OR	CL,1			; signal SplicePath done.
 	JMP	SHORT DoSet		;		return;
@@ -1159,7 +1159,7 @@ TransOK:
 	MOV	SI,OFFSET DOSGroup:OpenBuf
 	Context DS
 GotText:
-	CallResident FStrCpy
+	invoke  FStrCpy
 	CallResident SYS_Ret_OK
         RET
 EndProc CanonicalizeUserPath
@@ -1236,7 +1236,7 @@ Break	<PathPref - see if one path is a prefix of another>
 
 Procedure   PathPref,NEAR
         ASSUME SS:DOSGROUP
-	CallResident DStrLen 		; get length
+	invoke  SourceStringLength 		; get length
 	DEC	CX			; do not include nul byte
  IF  DBCS				;AN000;
 ;----------------------- Start of DBCS 2/13/KK

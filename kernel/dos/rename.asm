@@ -101,7 +101,7 @@ DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
 	DOSAssume   SS,<DS>,"DOS_Rename"
 	ASSUME	ES:NOTHING
 
-	CallResident TestNet
+	invoke  TestNet
 	JNC	LOCAL_RENAME
 ;	invoke	OWN_SHARE2		       ;IFS.  IFS owns share ?		;AN000;
 ;	JZ	ifsshare		       ;IFS.  yes			;AN000;

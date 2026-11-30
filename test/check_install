@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Install each release floppy with SELECT, then boot its hard disk with DOS high."""
+"""Install from the 1.44 MB system floppy with SELECT, then boot the hard disk with DOS high."""
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -133,6 +134,8 @@ def install(image, folder):
     print(f"PASS {image.name} SELECT install, hard-disk boot, DOS=HIGH and HELP", flush=True)
 
 
-for edition in ("dist", "full"):
-    with tempfile.TemporaryDirectory() as tmp:
-        install(root / f"media/msdos40_{edition}.img", Path(tmp))
+image = Path(os.environ.get("IMG", root / "media/msdos40-1440.img"))
+work = root / "test/work"
+work.mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=work) as tmp:
+    install(image, Path(tmp))

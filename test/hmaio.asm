@@ -1,4 +1,8 @@
 ; Run on scratch media. Fill B: to exercise the DOS short-write contract.
+DEST    SEGMENT PARA PUBLIC 'DATA'
+PathCopy DB 4 DUP (0FFh)
+DEST    ENDS
+
 CODE    SEGMENT PARA PUBLIC 'CODE'
         ASSUME  CS:CODE,DS:CODE
 Check   MACRO   condition
@@ -693,6 +697,7 @@ CallbackA20 DB  0
 ; These INT 2Fh interfaces also run on an application's stack.
 CheckMultiplex:
         CALL    CheckDeviceName
+        CALL    CheckPathStrings
         MOV     AX,'q'                  ; INT 2Fh uppercase on the caller's stack
         PUSH    AX
         MOV     AX,1213h
@@ -749,6 +754,60 @@ CheckMultiplex:
         CMP     BYTE PTR MockBuffer+4,0FFh
         Check   JE
         RET
+; The multiplex string services receive application pointers and an application
+; stack. 81h requires the DOS file uppercase table even on the US code page.
+CheckPathStrings:
+        PUSH    ES
+        MOV     AX,SEG PathCopy
+        MOV     ES,AX
+        ASSUME  ES:DEST
+        MOV     SI,OFFSET PathSource
+        MOV     DI,OFFSET PathCopy
+        MOV     AX,1211h
+        PUSH    AX
+        INT     2Fh
+        POP     AX
+        MOV     AX,ES
+        MOV     DX,SEG PathCopy
+        CMP     AX,DX
+        Check   JE
+        CMP     SI,OFFSET PathSource+4
+        Check   JE
+        CMP     DI,OFFSET PathCopy+4
+        Check   JE
+        CMP     WORD PTR ES:PathCopy,5C41h
+        Check   JE
+        CMP     WORD PTR ES:PathCopy+2,009Ah
+        Check   JE
+        MOV     SI,OFFSET PathSource
+        MOV     DI,OFFSET PathCopy
+        MOV     AX,121Eh
+        PUSH    AX
+        INT     2Fh
+        POP     AX
+        Check   JE
+        INC     SI
+        PUSH    AX
+        INT     2Fh
+        POP     AX
+        Check   JNE
+        MOV     AX,1225h                ; DS:SI now points to three bytes
+        PUSH    AX
+        INT     2Fh
+        POP     AX
+        CMP     CX,3
+        Check   JE
+        MOV     AX,1212h                ; ES:DI still points to four bytes
+        PUSH    AX
+        INT     2Fh
+        POP     AX
+        CMP     CX,4
+        Check   JE
+        POP     ES
+        ASSUME  ES:NOTHING
+        RET
+PathSource DB 'a/',81h,0
+
  ; INT 2Fh/1223h receives DOSGROUP in DS and ES on the application's stack.
 CheckDeviceName:
         PUSH    DS

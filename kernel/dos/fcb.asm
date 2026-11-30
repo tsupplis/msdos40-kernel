@@ -56,9 +56,6 @@ include doscntry.inc			;AN000; 	2/12/KK
         DosCodeEntry UpperFileEntry,173
         DosCodeEntry UpperTableEntry,174
         DosCodeEntry PathChrCmp,175
- IF DBCS
-        DosCodeEntry TestKanj,176
- ENDIF
  ; Table pointers are DOSGROUP offsets. INT 2Fh/1213h retains the caller's SS.
         procedure GetLet2,NEAR
         PUSH    DS
@@ -375,6 +372,7 @@ ENDIF
 ; DOS 3.3 modification for file char upper case.    F.C. 5/29/86
 	procedure   ReadFileChar,NEAR
 	LODSB
+  entry UpperDosFileChar
         PUSH    DS
         PUSH    SS
         POP     DS
@@ -500,6 +498,12 @@ EndProc ComparePathSeparator
 ;  Register:  All registers are unchanged except FL
 ;
 procedure   IsLeadByte,NEAR							;AN000;
+        PUSH    DS
+        Context DS
+        CALL    IsLeadByteInGroup
+        POP     DS
+        RET
+  entry IsLeadByteInGroup
 	call	Chk_DBCS							;AN000;
 	jc	TK_DBCS 							;AN000;
 	cmp	AL,AL		; set ZF					;AN000;
@@ -516,7 +520,6 @@ Chk_DBCS	PROC								;AN000;
 	PUSH	DS								;AN000;
 	PUSH	SI								;AN000;
 	PUSH	BX								;AN000;
-	Context DS								;AN000;
 	MOV	BX,offset DOSGROUP:COUNTRY_CDPG.ccSetDBCS			;AN000;
 	LDS	SI,[BX+1]		; set EV address to DS:SI		;AN000;
 	ADD	SI,2			; Skip length				;AN000;
@@ -550,9 +553,6 @@ FcbEntriesTable LABEL WORD
         DW OFFSET DOSGROUP:UpperFileEntry_VECTOR, OFFSET DOSGROUP:UpperFileChar
         DW OFFSET DOSGROUP:UpperTableEntry_VECTOR, OFFSET DOSGROUP:UpperTableChar
         DW OFFSET DOSGROUP:PathChrCmp_VECTOR, OFFSET DOSGROUP:ComparePathSeparator
- IF DBCS
-        DW OFFSET DOSGROUP:TestKanj_VECTOR, OFFSET DOSGROUP:IsLeadByte
- ENDIF
         DW 0
 DOSEND ENDS
     END

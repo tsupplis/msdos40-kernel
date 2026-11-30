@@ -92,7 +92,7 @@ DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
 	DOSAssume   SS,<DS>,"GetFileInformation"
 	ASSUME	ES:NOTHING
 
-	CallResident TestNet
+	invoke  TestNet
 	JNC	Local_Info
 ;	invoke	OWN_SHARE2		       ;IFS. IFS owns share ?		;AN000;
 ;	JZ	ifsshare		       ;IFS. yes			;AN000;
@@ -219,7 +219,7 @@ BAD_ACC:
 	return
 
 set_look:
-	CallResident TestNet
+	invoke  TestNet
 	JNC	Local_Set
 
 IF NOT Installed

@@ -68,7 +68,7 @@ BREAK <DuplicateCurrentSft -- DUP SFT across network>
         RET
 DuplicateSft:
 	Assert	ISSFT,<ES,DI>,"DOSDup"
-	CallResident IsSFTNet,DS
+	invoke  IsSFTNet
 	JNZ	DO_INC
 	invoke  OpenDeviceSft
 DO_INC:

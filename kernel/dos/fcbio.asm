@@ -432,7 +432,7 @@ Procedure   SaveFCBInfo,NEAR
 	ASSUME	CS:DOSCODE,DS:NOTHING,ES:NOTHING,SS:DOSGroup
 	LES	DI,ThisSFT
 	Assert	ISSFT,<ES,DI>,"SaveFCBInfo"
-	CallResident IsSFTNet
+	invoke  IsSFTNet
 	JZ	SaveLocal		; if not network then save local info
 ;
 ;----- In net support -----
@@ -897,7 +897,7 @@ RegenCopyName2:
 notkanj9:				;AN000;
  ENDIF					;AN000;
 
-	CallResident UCase
+	invoke  UpperDosFileChar
 StuffChar2:
 	STOSB
 	LOOP	RegenCopyName2
@@ -968,7 +968,7 @@ RegenCopyName:
 notkanj1:
 	ENDIF				;AN000;
 
-	CallResident UCase
+	invoke  UpperDosFileChar
 StuffChar:
 	STOSB
 	LOOP	RegenCopyName

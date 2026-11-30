@@ -175,7 +175,7 @@ rmlset:
 	xor	al,al			; al = 0 , ie drive a:
 rmloop: invoke LookupDriveCds		; Get curdir for drive in al
 	jc	rmcont			; If error, exit loop & cont normally
-	CallResident StrCmp			; Are the 2 paths the same?
+	invoke  ComparePathStrings			; Are the 2 paths the same?
 	jz	rmerr			; Yes, report error.
 	inc	al			; No, inc al to next drive number
 	jmp	rmloop			; Go check next drive.
@@ -302,7 +302,7 @@ setdirclus:
 	MOV	ES:[DI].curdir_id,CX
 	LES	DI,ThisCDS		; get logical CDS
 SkipRecency:
-	CallResident FStrCpy
+	invoke  FStrCpy
 	XOR	AL,AL
 	jmp	PathSuccess
 EndProc SetCurrentDirectory
@@ -373,7 +373,7 @@ PrepareDirectoryPath ENDP
   entry Check_PathLen2
 	Context <DS>
 	SaveReg <CX>
-	CallResident DStrLen
+	invoke  SourceStringLength
 	CMP	CX,DirStrLen
 	RestoreReg  <CX>
 	ret

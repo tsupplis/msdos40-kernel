@@ -450,7 +450,7 @@ epjc2:	JC	ChModErr		; get old error
 rnloop: 				   ;AN000;
 	invoke LookupDriveCds		   ;AN000;;MS.
 	JC	dorn			   ;AN000;;MS.	end of CDS
-	CallResident StrCmp			   ;AN000;;MS.	current dir ?
+	invoke  ComparePathStrings			   ;AN000;;MS.	current dir ?
 	JZ	rnerr			   ;AN000;;MS.	yes
 	INC	AL			   ;AN000;;MS.	next
 	JMP	rnloop			   ;AN000;;MS.
