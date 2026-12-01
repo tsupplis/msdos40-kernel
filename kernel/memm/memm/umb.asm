@@ -15,11 +15,10 @@
 	public	umb_requested, umb_kb, umb_physical
 	public	umb_first_seg, umb_span_kb
 
-UMB_END		equ	0e000h		; leave E000-FFFF system firmware alone
 WINDOW_PARAS	equ	0400h		; one 16 KiB LIM window
 PAGE_PARAS	equ	P_SIZE / 16
 UMB_PAGE_COUNT	equ	(UMB_END-UMB_FIRST) / PAGE_PARAS
-UMB_WINDOW	equ	1		; neither PAGE_MAPPABLE nor PAGE_NOT_MAPPABLE
+UMB_RANGE_INDEX	equ	UMB_FIRST / PAGE_PARAS
 UNAVAILABLE	equ	0ffh
 
 _DATA	segment
@@ -163,17 +162,16 @@ R_CODE	ends
 
 LAST	segment
 	assume	cs:LAST, ds:DGROUP, es:nothing
-	extrn	mappable_segs:byte
+	extrn	mappable_segs:byte, range_flags:byte
 umb_kb		dw	0
 umb_physical	dd	0
-umb_first_seg	dw	0		; first selected window, in scan order
-umb_span_kb	dw	0		; distance through last window, including gaps
+umb_first_seg	dw	0		; first selected page, in scan order
+umb_span_kb	dw	0		; distance through last page, including gaps
 
 ; Entry: ES:BX = installed XMS entry, DS = DGROUP. CF set if UMBs cannot
 ; be provided safely. Do not steal windows from an existing UMB provider.
-; A candidate must pass the ROM/RAM/exclusion scan, lie outside the chosen
-; four-window frame (RAM only), and read entirely as FF or 00 (empty bus or ROM
-; padding). Reject mixed contents even without an option-ROM signature.
+; The hardware and I/X scan qualified individual pages. Remove the EMS
+; frame (RAM only) and withhold each selected page's whole window from LIM.
 ; Uses AX, BX, CX, DX, SI, DI, ES.
 PlanUmb	proc	near
 	push	ds
@@ -191,50 +189,42 @@ PlanUmb	proc	near
 	jnz	pu_failed
 	cmp	bl,80h			; only "not implemented" leaves us ownership
 	jne	pu_failed
-	cld
 	mov	bx,UMB_FIRST
-	mov	si,UMB_FIRST / WINDOW_PARAS
+	xor	si,si
 pu_scan:
-	cmp	cs:mappable_segs[si],PAGE_MAPPABLE
-	jne	pu_next
+	test	cs:range_flags[si+UMB_RANGE_INDEX],UMB_AVAILABLE
+	jz	pu_next
 	cmp	[umb_requested],UMB_NOEMS
-	je	pu_check_window
+	je	pu_select
 	mov	ax,bx
 	sub	ax,[PF_Base]
 	cmp	ax,4 * WINDOW_PARAS
-	jb	pu_next
-pu_check_window:
-	mov	es,bx
-	xor	di,di
-	mov	ax,es:[di]
-	test	ax,ax
-	jz	pu_check_fill
-	cmp	ax,0ffffh
-	jne	pu_next
-pu_check_fill:
-	mov	cx,WINDOW_PARAS * 8	; words in one 16 KiB window
-	repe	scasw
-	jne	pu_next
-	mov	cs:mappable_segs[si],UMB_WINDOW
+	jae	pu_select
+	and	cs:range_flags[si+UMB_RANGE_INDEX],NOT UMB_AVAILABLE
+	jmp	short pu_next
+pu_select:
+	mov	di,bx
+	shr	di,10
+	mov	cs:mappable_segs[di],PAGE_NOT_MAPPABLE
 	cmp	[umb_requested],UMB_NOEMS
-	jne	pu_count		; RAM packs its backing windows consecutively
+	jne	pu_count		; RAM packs its backing pages consecutively
 	cmp	cs:[umb_kb],0
 	jne	pu_grow
 	mov	cs:[umb_first_seg],bx
 pu_grow:
 	mov	ax,bx
 	sub	ax,cs:[umb_first_seg]
-	add	ax,WINDOW_PARAS
+	add	ax,PAGE_PARAS
 	shr	ax,6			; paragraphs to KiB
 	mov	cs:[umb_span_kb],ax
 pu_count:
-	add	cs:[umb_kb],16
+	add	cs:[umb_kb],P_SIZE / 1024
 pu_next:
 	inc	si
-	add	bx,WINDOW_PARAS
+	add	bx,PAGE_PARAS
 	cmp	bx,UMB_END
 	jb	pu_scan
-	cmp	cs:[umb_kb],1		; CF set if no window survived
+	cmp	cs:[umb_kb],1		; CF set if no page survived
 	ret
 pu_failed:
 	stc
@@ -256,13 +246,10 @@ MapUmb	proc	near
 	mov	eax,cs:[umb_physical]
 	or	al,P_AVAIL
 	mov	di,(UMB_FIRST / PAGE_PARAS) * 4
-	mov	si,UMB_FIRST / WINDOW_PARAS
 	xor	bx,bx			; index in resident grant map
-mu_window:
-	mov	cx,WINDOW_PARAS / PAGE_PARAS
 mu_page:
-	cmp	cs:mappable_segs[si],UMB_WINDOW
-	jne	mu_next
+	test	cs:range_flags[bx+UMB_RANGE_INDEX],UMB_AVAILABLE
+	jz	mu_next
 	mov	es:[di],eax
 	mov	umb_pages[bx],0
 	jmp	short mu_advance
@@ -274,10 +261,8 @@ mu_advance:
 mu_cursor:
 	add	di,4
 	inc	bx
-	loop	mu_page
-	inc	si
 	cmp	bx,UMB_PAGE_COUNT
-	jb	mu_window
+	jb	mu_page
 	pop	ds
 	assume	ds:DGROUP
 	popad

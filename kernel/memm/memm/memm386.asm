@@ -101,18 +101,13 @@
 ;    RAM in the EMM addressing range and chooses a 64K slot of memory
 ;    for the page frame which apparently does not confict with existing
 ;    memory.  The user may override the 386 EMM driver's choice by
-;    specifying the beginning address with the Mx argument.  If the
-;    user specifies a page frame base address which conflicts with an
-;    option ROM or RAM, MEMM displays a warning message and uses the
-;    specified page frame base address.
+;    specifying the beginning address with the Mx argument. A frame that
+;    conflicts with hardware, an exclusion or a reserved UMB is refused.
 ;
 ;    The following options are possible:
 ;			Page Frame Base Address
-;		M1 => 0C0000 Hex
-;		M2 => 0C4000 Hex
-;		M3 => 0C8000 Hex
-;		M4 => 0CC000 Hex
-;		M5 => 0D0000 Hex
+;		M0 => 0C0000 Hex, increasing by 4000h bytes per index,
+;		through M8 => 0E0000 Hex.
 ;
 ;    [ ON | OFF | AUTO ]
 ;

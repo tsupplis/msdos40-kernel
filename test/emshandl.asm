@@ -45,6 +45,26 @@ opened:
     int 67h
     cmp ax,0040h
     jne bad
+%ifdef CHECK_RANGES
+    push ds
+    pop es
+    mov di,windows
+    mov ax,5800h
+    int 67h
+    test ah,ah
+    jnz bad
+    cmp cx,4
+    jb bad
+    mov si,windows
+.window:
+    lodsw
+    add si,2
+    cmp ax,0a000h               ; legacy X:4000-9FFF removes conventional LIM windows
+    jb bad
+    cmp ax,0cc00h               ; even a single excluded 4 KiB page invalidates the window
+    je bad
+    loop .window
+%endif
     mov ah,42h
     int 67h
     test ah,ah
@@ -164,6 +184,9 @@ name db 'MEMMTEST'
 received times 8 db 0
 free_pages dw 0
 handle dw 0
+%ifdef CHECK_RANGES
+windows times 64 dd 0
+%endif
 %ifdef PRIOR_UMB
 xms dd 0
 %endif

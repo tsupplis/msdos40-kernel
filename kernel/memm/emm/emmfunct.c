@@ -420,12 +420,14 @@ GetUnallocatedPageCount()
  * allocates the requested number of pages, creates
  * a handle table entry and returns a handle to the
  * allocated pages.
- *	calls AllocateRawPages
+ *	shares its allocator with AllocateRawPages
  *
  *  05/09/88  ISP   updated for MEMM.  Only handle value returned, not handle
  *		    value with high byte as not of handle value. call to get
  *		    pages also updated to remove handle parameter.
  */
+static void allocate_pages();
+
 AllocatePages()
 {
 #define	n_pages	((unsigned)regp->hregs.x.rbx)
@@ -439,7 +441,7 @@ AllocatePages()
 		return;
 	}
 
-	AllocateRawPages() ;
+	allocate_pages();
 }
 #undef	n_pages
 
@@ -455,6 +457,16 @@ AllocatePages()
  * CREATED : 08/08/88 PLC
  */
 AllocateRawPages()
+{
+	if (regp->hregs.h.ral > 1) {
+		setAH(INVALID_SUBFUNCTION);
+		return;
+	}
+	allocate_pages();
+}
+
+static void
+allocate_pages()
 {
 #define	n_pages	((unsigned)regp->hregs.x.rbx)
 	register unsigned handle;	/* handle table index */

@@ -336,13 +336,19 @@ EMM386.SYS   Provide expanded memory and optional upper memory on a 386.
 
  Load an XMS manager such as HIMEM.SYS before EMM386.SYS.
 
- DEVICE=EMM386.SYS [size] [Mx] [RAM | NOEMS] [X:start-end]
+ DEVICE=EMM386.SYS [size] [Mx] [RAM | NOEMS] [I=mmmm-nnnn] [X=mmmm-nnnn]
 
    size            Expanded memory size in KB.
    Mx              Select the page-frame mapping.
    RAM             Provide UMBs alongside EMS. Use DOS=UMB for DOS placement.
    NOEMS           Provide only UMBs. No EMS pool or page frame is reserved.
-   X:start-end     Exclude an inclusive range of hexadecimal segments.
+   I=mmmm-nnnn     Include safe pages. With RAM, reserve them for UMBs.
+   X=mmmm-nnnn     Exclude pages from EMS and UMBs. X always wins over I.
+
+   Both endpoints are hex segments A000-FFFF, inclusive, rounded down to
+   4 KB pages. Ranges may be repeated. Legacy X:start-end is also accepted.
+   I never overrides video, BIOS, detected ROM or RAM. An Mx frame that
+   overlaps excluded or reserved memory prevents installation.
 ERASE        Delete one or more files.
 
  ERASE [drive:][path]filename [/P] [/Q]

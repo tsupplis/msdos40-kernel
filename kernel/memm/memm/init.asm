@@ -183,7 +183,7 @@ LAST	segment
 	extrn	DeallocMem:near 	; deallocate hi/extended memory routine
 
 	extrn	find_phys_pages:near	; find the mappable pages in 0-1M range
-	extrn	exclude_segments:near	; exclude segments within a range
+	extrn	range_flags:byte
 	extrn	estb_mach_state:near	; establish machine environment
 
 LAST	ends
@@ -708,8 +708,8 @@ jmp_PF:
 jmp_Hx:
 	jmp	chk_Hx
 ;
-jmp_Xs:
-	jmp	chk_Xs
+jmp_range:
+	jmp	chk_range
 
 ploop1:
 	mov	si,offset DGROUP:arg_str; ds:si = storage for argument
@@ -717,6 +717,8 @@ ploop1:
 	call	get_token_far		; get next token
 	or	cx,cx			; q: anything there?
 	jz	jmp_def 		; n: go set default values
+	cmp	cx,max_arg_len		; get_token returns the untruncated length
+	ja	inv_parm
 	lodsb				; y: get 1st char
 	cmp	al,'n'
 	jne	check_ram
@@ -742,8 +744,10 @@ not_ram:
 	je	jmp_PF			;   maybe: go validate it
 	cmp	al,'h'			; q: Himem enable /disable?
 	je	jmp_Hx			;   maybe: go validate it
-	cmp	al,'x'			; q: Exclude segment parameter
-	je	jmp_Xs			;   maybe: go validate it
+	cmp	al,'x'
+	je	jmp_range
+	cmp	al,'i'
+	je	jmp_range
 ;	 cmp	 al,'o' 		 ; q: ON/OFF?
 ;	 je	 jmp_onf		 ;   maybe: go validate it
 ;	 cmp	 al,'a' 		 ; q: AUTO?
@@ -862,16 +866,61 @@ inv_prm:
 	jmp	ploop1			; get next parameter
 ;
 ;
-; check for exclusion of segments.  this parameter is specfied thusly:
-;
-;	X:nnnn-mmmm where nnnn is lo segment and mmmm is hi segment of range to
-;		    be excluded from being mappable.
-;
-; more than one of these may be specified.
-;
-chk_Xs:
-	call	handle_Xswitch
-	jc	inv_parm
+; I=mmmm-nnnn, X=mmmm-nnnn or legacy X:mmmm-nnnn. Validate both
+; endpoints before recording any page. Separate bits make order immaterial.
+chk_range:
+	mov	dl,RANGE_INCLUDE
+	cmp	al,'i'
+	je	range_equals
+	mov	dl,RANGE_EXCLUDE
+	cmp	byte ptr [si],':'
+	je	range_start
+range_equals:
+	cmp	byte ptr [si],'='
+	jne	inv_prm
+	cmp	cx,11
+	jne	inv_prm
+	cmp	byte ptr [si+5],'-'
+	jne	inv_prm
+range_start:
+	mov	dh,[si]
+	inc	si
+	sub	cx,2
+	jb	inv_prm
+	mov	bp,cx
+	call	htoi
+	sub	bp,cx
+	dec	bp
+	cmp	bp,3			; 1..4 hex digits for the legacy X: spelling
+	ja	inv_prm
+	cmp	cx,2			; '-' and 1..4 more hex digits
+	jb	inv_prm
+	cmp	cx,5
+	ja	inv_prm
+	cmp	dh,':'			; X: also accepts conventional LIM segments
+	je	range_end
+	cmp	ax,RANGE_FIRST
+	jb	inv_prm
+range_end:
+	mov	bx,ax
+	lodsb
+	cmp	al,'-'
+	jne	inv_prm
+	dec	cx
+	call	htoi
+	or	cx,cx
+	jnz	inv_prm
+	cmp	ax,bx
+	jb	inv_prm
+	shr	ax,8
+	shr	bx,8
+	sub	ax,bx
+	mov	cx,ax
+	inc	cx			; both 4 KiB pages are inclusive
+range_mark:
+	or	cs:range_flags[bx],dl
+	inc	bx
+	loop	range_mark
 	jmp	ploop1
 ;
 ;
@@ -989,55 +1038,6 @@ kill_end	label	word		; End of messages that kill driver
 MAX_MSG 	equ	(this byte - msg_tbl)/2 ; # of messages to display
 KILL_MSG	equ	(this byte - kill_end)/2; nonfatal entries following kill_end
 ;
-
-page
-;******************************************************************************
-; handle_Xswitch - processes the X switch to make some segments non-mappable  ;
-;									      ;
-; entry: ds:di string with X switch parameters in form "X:nnnn-mmmm"	      ;
-;	 cx is length of string
-;									      ;
-; exit:  CY set if invalid parameter					      ;
-;	 CY clear if parameter processed				      ;
-;	    and non-mappable segments excluded				      ;
-;									      ;
-; uses: flags,ax,cx,si							      ;
-;									      ;
-; author: ISP 8/24/88					      ;
-;									      ;
-;*****************************************************************************;
-handle_XSwitch	proc	near
-;
-	cmp	cx,5	    ; must have atleast 5 symbols
-	jb	error_Xs    ;
-;
-	lodsb		    ; get the next letter ":"
-	sub	cx,2	    ;
-;
-	cmp	al,":"	    ; is it ":"
-	jne	error_Xs    ; if not it is a bad parameter
-;
-	call	htoi	    ; convert hex to integer
-	jcxz	error_Xs    ; if we have run out we have a bad parameter
-;
-	mov	bx,ax	    ; save in bx the start segment to be excluded
-;
-	lodsb		    ; get the next letter
-	dec	cx	    ;
-	jcxz	error_Xs
-	cmp	al,"-"	    ; is it the letter "-"
-	jnz	error_Xs    ;
-;
-	call	htoi	    ; convert hex to mappable
-	call	exclude_segments
-
-	clc		    ; set success and
-	ret		    ; return
-error_Xs:
-	stc		    ; set error and
-	ret		    ; return
-;
-handle_XSwitch	endp
 
 ;-----------------------------------------------------------------------;
 ; htoi									;

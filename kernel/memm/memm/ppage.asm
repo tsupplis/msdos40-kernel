@@ -41,6 +41,7 @@
 ;******************************************************************************
 
 	public	mappable_segs
+	public	range_flags
 	public	Map_tbl
 	public	max_PF
 	public	find_phys_pages
@@ -119,6 +120,7 @@ LAST	segment
 ;
 mappable_segs	label	byte
 		db	TOT_PHYS_PAGES dup(PAGE_MAPPABLE)  ;
+range_flags	db	100h dup(0)	; init only, indexed by segment >> 8
 ;
 ;	table for PF base addresses
 ;
@@ -150,8 +152,7 @@ max_PF		equ	(this byte - Map_tbl)
 ;******************************************************************************
 find_phys_pages proc	near
 ;
-; start out with all the pages initialised to be mappable except those excluded
-; by explicit instruction of the command line.
+; Start with the hardware map; command-line includes must never reopen it.
 ;
 
 ;
@@ -175,6 +176,7 @@ find_phys_pages proc	near
 	call	rom_srch		; this searches for option rom's and
 					; removes the segments of these from
 					; being mappable
+	call	apply_ranges
 ;
 ; then find the page frame from the information of mappable segs from C000-E000
 ; and the user specified page frame (if any).
@@ -189,6 +191,83 @@ fp_done:
 	ret
 ;
 find_phys_pages endp
+
+; Resolve the 4 KiB UMB map before choosing a 64 KiB EMS frame. Keep the
+; original empty-bus check across the window, without reading excluded
+; pages to determine eligibility for UMBs.
+apply_ranges proc near
+	pusha
+	push	es
+	cld
+	xor	bx,bx			; segment
+	xor	bp,bp			; 16 KiB LIM window
+	xor	si,si			; corresponding index in range_flags
+ar_window:
+	xor	dx,dx
+	cmp	cs:mappable_segs[bp],PAGE_MAPPABLE
+	jne	ar_next_window
+	cmp	[umb_requested],0
+	je	ar_pages
+	cmp	bx,UMB_FIRST
+	jb	ar_pages
+	cmp	bx,UMB_END
+	jae	ar_pages
+	mov	es,bx
+	xor	di,di
+	push	si
+ar_test_page:
+	test	cs:range_flags[si],RANGE_EXCLUDE
+	jz	ar_test_fill
+	add	di,1000h
+	jmp	short ar_test_next
+ar_test_fill:
+	test	dl,dl			; subsequent pages must match the first fill
+	jnz	ar_fill
+	mov	ax,es:[di]
+	test	ax,ax
+	jz	ar_fill
+	cmp	ax,0ffffh
+	jne	ar_mixed
+ar_fill:
+	mov	cx,0800h		; 4 KiB, in words
+	repe	scasw
+	jne	ar_mixed
+	mov	dl,UMB_AVAILABLE
+ar_test_next:
+	inc	si
+	test	si,3
+	jnz	ar_test_page
+	jmp	short ar_tested
+ar_mixed:
+	xor	dl,dl
+ar_tested:
+	pop	si
+ar_pages:
+	mov	cx,4
+ar_page:
+	test	cs:range_flags[si],RANGE_EXCLUDE
+	jnz	ar_no_lim
+	or	cs:range_flags[si],dl
+	test	dl,dl			; only a safe UMB inclusion reserves a window
+	jz	ar_next_page
+	test	cs:range_flags[si],RANGE_INCLUDE
+	jz	ar_next_page
+ar_no_lim:
+	mov	cs:mappable_segs[bp],PAGE_NOT_MAPPABLE
+ar_next_page:
+	inc	si
+	loop	ar_page
+	jmp	short ar_advance
+ar_next_window:
+	add	si,4
+ar_advance:
+	inc	bp
+	add	bx,0400h
+	jnc	ar_window		; stop after FC00-FFFF
+	pop	es
+	popa
+	ret
+apply_ranges endp
 
     page
 ;******************************************************************************
@@ -305,28 +384,10 @@ no_PF_warn:
 ;
 def_cont2:
 	mov	bx,[PF_Base]		; get the offset they specified
-	mov	ax,bx			; ax = bx
-	shr	ax,1			; back to 0..8
-	mov	cx,0400h		; length of PF segments
-	mul	cx			; addr = 0c000h + (Mx-1)*400h
-	add	ax,0c000h
-	mov	[PF_Base],ax		; save it
-
-	cmp	cs:Map_tbl[bx],0ffffh	; Is this any good?
-	jne	pf_xit			; probably
-	or	[msg_flag],PF_WARN_MSG	; probably not
-;
-; we need to ensure that the pages corresponding to the page frame are forced
-; into being mappable. this is necessary because we accept the user's discretio
-; in forcing a page frame in a certain area.
-;
-	mov	si,ax			; segment
-	shr	si,10			; phys page#
-	mov	cx,4
-force_PF_pages:
-	mov	cs:mappable_segs[si],PAGE_MAPPABLE
-	inc	si
-	loop	force_PF_pages
+	mov	ax,cs:Map_tbl[bx]
+	cmp	ax,0ffffh
+	je	no_PF_warn		; Mx cannot resurrect an occupied or excluded page
+	mov	[PF_Base],ax
 
 pf_xit:
 	pop	si

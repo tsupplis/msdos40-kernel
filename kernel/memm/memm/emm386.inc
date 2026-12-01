@@ -32,6 +32,11 @@ endif
 UMB_RAM		equ	1		; EMS plus upper memory
 UMB_NOEMS	equ	2		; upper memory only, no LIM frame or device
 UMB_FIRST	equ	0c000h		; lowest segment considered for UMB mapping
+UMB_END		equ	0e000h		; exclusive limit for UMBs
+RANGE_FIRST	equ	0a000h		; first segment accepted by I= and X=
+RANGE_INCLUDE	equ	1
+RANGE_EXCLUDE	equ	2
+UMB_AVAILABLE	equ	4		; safe page, after applying hardware and I/X policy
 
 ;
 ;   Message Flag Equates

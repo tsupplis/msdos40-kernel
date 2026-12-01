@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -14,15 +15,17 @@ from hmaprobe import install_probe
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback",
                                      "umb", "umbhigh", "umbnone", "umbprior", "noems", "noemshigh",
-                                     "ramhma", "noemshma"),
+                                     "ramhma", "noemshma", "ramrange", "noemsrange", "raminclude",
+                                     "emsonlyrange", "framex", "lim40", "memems"),
                     nargs="?", default="active")
 case = parser.parse_args().mode
 switches = "/x /l" if case == "low" else "/x"
-refusal = case in ("noxms", "rollback", "umbnone", "umbprior")
+refusal = case in ("noxms", "rollback", "umbnone", "umbprior", "framex")
+range_test = case in ("ramrange", "noemsrange")
 hma = case in ("ramhma", "noemshma")
-noems = case in ("noems", "noemshigh", "noemshma")
+noems = case in ("noems", "noemshigh", "noemshma", "noemsrange")
 high = case in ("umbhigh", "noemshigh") or hma
-umb = case == "umb" or high or noems
+umb = case in ("umb", "raminclude") or high or noems or range_test
 if not shutil.which("qemu-system-i386"):
     print(f"SKIP EMM386 BUFFERS {switches}: qemu-system-i386 not found")
     raise SystemExit(77)
@@ -36,6 +39,8 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     binaries = [root / "kernel/dos/msdos.sys", root / "kernel/bios/io.sys",
                 root / "kernel/memm/memm/emm386.sys"]
     drivers = []
+    if case in ("memems", "noems"):
+        binaries.append(root / "commands/mem/mem.exe")
     if case != "noxms":
         binaries.append(root / "kernel/himem/himem.sys")
         drivers.append("device=himem.sys")
@@ -52,6 +57,8 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     subprocess.run(["nasm", "-f", "bin", "-DBufEmsMode=0x" + mode, root / "test/emsread.asm",
                     "-o", folder / "emsread.com"], check=True)
     xms_flags = ["-DNO_PROVIDER"] if case == "noxms" else []
+    if case == "emsonlyrange":
+        xms_flags.append("-DCHECK_RANGES")
     if case == "umbprior":
         xms_flags.append("-DPRIOR_UMB")
     subprocess.run(["nasm", *xms_flags, "-f", "bin", root / "test/emshandl.asm",
@@ -74,22 +81,37 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     umb_check = []
     if umb:
         flags = ["-DDOS_UMB"] if high else []
+        if case == "raminclude":
+            flags.append("-DEXPECT_FRAME=0xd000")
         if noems:
             flags.append("-DNOEMS")
             flags.append("-DBufEmsMode=0x" + mode)
-        subprocess.run(["nasm", *flags, "-f", "bin", root / "test/emsumb.asm",
-                        "-o", folder / "emsumb.com"], check=True)
-        subprocess.run(["mcopy", "-o", "-i", boot, folder / "emsumb.com", "::"], check=True)
-        umb_check = ["loadhigh emsumb" if high else "emsumb",
+        probe = "emsrange" if range_test else "emsumb"
+        subprocess.run(["nasm", *flags, "-f", "bin", root / f"test/{probe}.asm",
+                        "-o", folder / f"{probe}.com"], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, folder / f"{probe}.com", "::"], check=True)
+        umb_check = ["loadhigh emsumb" if high else probe,
                      "if errorlevel 1 goto umbbad"]
     # Five 16 KiB windows remain: four for the frame, one for RAM.
     options = " RAM X:C000-CBFF" if umb or case in ("umbprior", "umbnone") else " ON"
     if case == "umbnone":
         options += " X:DC00-DFFF"  # exclude only the spare window
+    if case == "raminclude":
+        options += " I=CCF1-CCF1"  # without I, the first available frame starts at CC00
     if noems:
         options = " NOEMS X:C000-CBFF"
         if high:
             options += " X:D400-EFFF"  # no four consecutive windows for an EMS frame
+    if range_test:
+        ranges = ("I=CCF1-CD20", "X=CD70-CD99")
+        if noems:
+            ranges = ranges[::-1]
+        options = (" NOEMS X=D000-DFFF" if noems else " RAM") + " " + " ".join(ranges)
+        options += " X:C400-CBFF I=B800-C3FF I=F000-FFFF X=CC00-CC00F"
+    if case == "framex":
+        options = " RAM M4 X:D101-D102"  # one excluded page inside the forced frame
+    if case == "emsonlyrange":
+        options = " X:4000-9FFF I=CC00-CDFF X=CD70-CD99"
     if high or case == "noems":
         flags = ["-DWATCH_EMS"] if case == "noems" else []
         subprocess.run(["nasm", *flags, "-f", "bin", root / "test/xmshold.asm",
@@ -117,6 +139,26 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     batch = ["@echo off", "ctty com1", *held_check, "emshandl", "if errorlevel 3 goto providerbad",
              "if errorlevel 2 goto absent",
              "if errorlevel 1 goto handlebad"]
+    if case == "lim40":
+        probe = folder / "lim40.com"
+        subprocess.run(["nasm", "-f", "bin", root / "test/lim40.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        batch += ["lim40", "if errorlevel 1 goto limbad"]
+    if case == "memems":
+        probe = folder / "memems.com"
+        subprocess.run(["nasm", "-f", "bin", root / "test/memems.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        for state, command in (("before", None), ("held", "a"), ("after", "r")):
+            batch += [f"echo MEM sample: {state}"]
+            if command:
+                batch += [f"memems {command}", "if errorlevel 1 goto membad"]
+            batch += [f"memems s >b:\\{state}.bin", "if errorlevel 1 goto membad",
+                      f"mem >b:\\{state}.txt", "if errorlevel 1 goto membad"]
+            if state == "held":
+                batch += ["mem /c >b:\\class.txt", "if errorlevel 1 goto membad",
+                          "mem /debug >b:\\detail.txt", "if errorlevel 1 goto membad"]
+    if case == "noems":
+        umb_check += ["mem >b:\\absent.txt", "if errorlevel 1 goto membad"]
     if noems:
         batch += ["echo FAILED: NOEMS published EMS", "goto end", ":absent", *umb_check,
                   "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad", "echo EMS PASS"]
@@ -127,6 +169,8 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
                   "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad",
                   *held_check, "echo EMS PASS", "goto end", ":absent", "echo FAILED: EMS absent"]
     batch += ["goto end", ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
+              ":limbad", "echo FAILED: LIM 4.0 API", "goto end",
+              ":membad", "echo FAILED: MEM report or EMS allocation", "goto end",
               ":handlebad", "echo FAILED: EMS page or handle check", "goto end",
               ":heldbad", "echo FAILED: XMS ownership or data", "goto end",
               ":hmabad", "echo FAILED: HMA ownership", "goto end",
@@ -158,6 +202,49 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
             guest.terminate()
     if case == "held" and output.count(b"XMS DATA OK\r\n") != 2:
         raise SystemExit("Missing held-block checks before or after EMS use")
+    if case == "lim40":
+        if b"LIM 4.0 API OK\r\n" not in output:
+            raise SystemExit(f"LIM probe did not complete; serial: {output!r}")
+        print("LIM 4.0 API OK")
+    if case in ("memems", "noems"):
+        def result_file(name):
+            return subprocess.check_output(["mtype", "-i", data, "::" + name])
+
+        if case == "noems":
+            summary = result_file("absent.txt")
+            if b"Memory Type" not in summary or b"Expanded (EMS)" in summary:
+                raise SystemExit(f"Unexpected MEM report in NOEMS: {summary!r}")
+            print("MEM: no EMS pool in NOEMS mode")
+        else:
+            samples = []
+            for state in ("before", "held", "after"):
+                free, total = struct.unpack("<HH", result_file(state + ".bin"))
+                summary = result_file(state + ".txt").decode("cp437").splitlines()
+                if state == "held":
+                    samples_held_rows = [line for line in summary if "Expanded (EMS)" in line]
+                for label, pages in (("Total", total), ("Free", free)):
+                    expected = f"{pages * 16:,}K ({pages * 16384:,} bytes)"
+                    rows = [line.split(")", 1)[1].strip() for line in summary
+                            if line.startswith(f"{label} Expanded (EMS)")]
+                    if rows != [expected]:
+                        raise SystemExit(f"MEM {state}: expected {label} {expected}; got {rows!r}")
+                samples.append((total, free))
+                print(f"MEM {state}: total {total * 16}K, free {free * 16}K, "
+                      f"used {(total - free) * 16}K (calculated)")
+            total, free = samples[0]
+            if samples != [(total, free), (total, free - 3), (total, free)]:
+                raise SystemExit(f"Unexpected EMS page counts: {samples}")
+            for command, name in (("MEM", "held.txt"), ("MEM /C", "class.txt"),
+                                  ("MEM /DEBUG", "detail.txt")):
+                report = result_file(name).decode("cp437").replace("\r\n", "\n")
+                if not all(row in report.splitlines() for row in samples_held_rows):
+                    raise SystemExit(f"{command}: EMS totals differ from MEM")
+                print(f"\nA:\\>{command}\n{report}")
+            detail = report
+            named = [line for line in detail.splitlines() if "MEMPROBE" in line]
+            if len(named) != 1 or not re.fullmatch(r"\s*[0-9A-Fa-f]+\s+MEMPROBE\s+00[Cc]000\s*", named[0]):
+                raise SystemExit(f"MEM /DEBUG: expected named 48 KiB allocation; got {named!r}")
+            print("MEM /DEBUG:", named[0].strip())
     if hma:
         if b"LAYOUT PASS\r\n" not in output:
             raise SystemExit(f"DOS HMA residency not confirmed; serial: {output!r}")
@@ -167,7 +254,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
             raise SystemExit("Missing guest HMA ownership check")
         print("DOS retained the HMA" if hma else "Client claimed and released the free HMA")
     if umb:
-        marker = ("DEVICEHIGH and LOADHIGH segments OK" if high
+        marker = ("I/X page ranges OK" if range_test else "DEVICEHIGH and LOADHIGH segments OK" if high
                   else "NOEMS 80 KiB UMB OK" if noems
                   else "XMS UMB grants and EMS isolation OK")
         if marker.encode() + b"\r\n" not in output:

@@ -263,6 +263,15 @@ Set_EMM_GDT	MACRO	handle
 	call	SetDescInfoResident		; set GDT entry
 	ENDM
 
+; A direct LIM transfer bypasses the outer IRET. The monitor entered with
+; IF clear; use the caller's IF from below the driver's far return address.
+Copy_client_IF MACRO target
+	mov	ax,es:[di+8]
+	and	ax,0200h
+	and	word ptr target, NOT 0200h
+	or	word ptr target, ax
+	ENDM
+
 ;***********************************************
 ;
 ; Set_Byte_Gran - set granularity of GDT entry to byte
@@ -1264,6 +1273,11 @@ _AlterMapAndJump    PROC    NEAR
 	; Stack frame structure)
 	;
 	mov	edi, dword ptr [bp.rFS+2+VTFO.VMTF_ESP]	; clients's ESP
+	mov	ax, word ptr [bp.rFS+2+VTFO.VMTF_SS]
+	xor	dx,dx
+	Set_EMM_GDT	EMM2_GSEL
+	mov	es,bx
+	Copy_client_IF	<[bp.rFS+2+VTFO.VMTF_EFLAGS]>
 	add	edi, 5 * 2				; "pop" 5 words
 	mov	dword ptr [bp.rFS+2+VTFO.VMTF_ESP], edi	; save it
 	;
@@ -1355,6 +1369,7 @@ _AlterMapAndCall    PROC    NEAR
 	pop	es				; ES:DI <-- client's SS
 	pop	cx				; CX <-- Client's stack Segment
 
+	Copy_client_IF	<[bp.PFlag]>
 	pop	dx
 	pop	ax
 	;
@@ -1908,11 +1923,14 @@ mem_no_overlap:
 	or	ah, ah
 	jnz	mem_error_exit
 
+	test	al, Overlap_Flag	    ; EDX is a distance only for same-handle overlap
+	jz	mem_setup
 	or	edx, edx		    ; delayed test for exact move/xchg
 	je	mem_valid_overlap	    ; WEIRD!!! -- Move to same place!
 ;
 ; initialize loop
 ;
+mem_setup:
 	push	ds
 	pop	gs
 	mov	bx, si			    ; GS:BX <-- move/exchange structure

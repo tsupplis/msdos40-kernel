@@ -54,6 +54,7 @@ commands/select/select.hlp
 # Inputs copied by the PCE launcher, not DOS build products
 !/pceconfig.sys
 !/pce/pcehimem.sys
+!/pce/pceemm.sys
 !/pce/pcemchk.com
 
 # System files & editor temps

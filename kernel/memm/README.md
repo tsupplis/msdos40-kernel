@@ -8,7 +8,7 @@ DEVICE=C:\DOS\EMM386.SYS 1024
 BUFFERS=64 /X
 ```
 
-The driver selects a page frame automatically unless an `M` option specifies its location. `X:start-end` excludes an inclusive range of hexadecimal segments.
+The driver selects a 64 KiB EMS page frame automatically unless an `M` option specifies its location. An explicit frame must be usable in full; the driver refuses installation rather than overriding an exclusion or hardware reservation.
 
 ## Using upper memory
 
@@ -24,9 +24,15 @@ Use `DOS=HIGH,UMB` instead to place the DOS kernel in the HMA as well. With eith
 
 Use `DEVICE=C:\DOS\EMM386.SYS NOEMS` instead if applications do not need expanded memory. `NOEMS` provides UMBs without reserving a 64 KiB frame or allocating EMS pages. It takes precedence over `RAM`, an EMS size or a frame selection. The monitor leaves INT 67h unchanged and does not publish the `EMMXXXX0` device. `DEVICEHIGH` and `LOADHIGH` still work with `DOS=UMB`; `BUFFERS /X` cannot use EMS in this mode.
 
-The [UMB service](memm/umb.asm) considers 16 KiB windows at segments C000–DFFF. It skips exclusions, regions the existing ROM/RAM scan found occupied, and the EMS frame if present. It only maps a remaining window if it reads entirely as `00` or entirely as `FF`. Use `X:` to keep hardware-specific address ranges out of the scan. Reserved UMB windows are not advertised as LIM mappable pages.
+### Include and exclude ranges
 
-XMS function `10h` grants contiguous blocks rounded up to 4 KiB; `11h` releases a grant by its original segment. Other XMS functions go to the previous manager. If no eligible window remains, or a previous manager already handles UMBs, both `RAM` and `NOEMS` refuse installation and leave DOS and the previous manager running. Omit both options for EMS alone.
+`I=mmmm-nnnn` and `X=mmmm-nnnn` take four-digit hexadecimal segments from `A000` to `FFFF`. Both endpoints are inclusive and round **down** to a 4 KiB page boundary. For example, `I=CCF1-CD20 X=CD70-CD99` requests pages `CC00` and `CD00`, then excludes `CD00`. Reversing the switches has the same effect: `X` always wins. Other usable pages remain eligible. The original `X:start-end` spelling also works, including its conventional-memory exclusions for LIM.
+
+The [UMB service](memm/umb.asm) uses safe pages at segments `C000`–`DFFF`. `I` cannot override video, BIOS, detected adapter ROM or occupied RAM. The remaining non-excluded contents of each candidate 16 KiB window must be uniformly `00` or uniformly `FF`. With `RAM`, an explicit safe inclusion reserves the page for UMBs before the EMS frame is chosen. With `NOEMS`, all safe non-excluded pages are already UMB candidates. With neither mode, `I` does not enable UMBs or force occupied memory into EMS.
+
+An excluded or UMB-reserved 4 KiB page makes its whole 16 KiB LIM window unavailable to EMS. The other safe pages in that window can still be granted as UMBs.
+
+XMS function `10h` grants contiguous blocks rounded up to 4 KiB; `11h` releases a grant by its original segment. Other XMS functions go to the previous manager. If no eligible page remains, or a previous manager already handles UMBs, both `RAM` and `NOEMS` refuse installation and leave DOS and the previous manager running. Omit both options for EMS alone.
 
 ## Compatibility and memory ownership
 
@@ -34,11 +40,11 @@ The [allocator](memm/allocmem.asm) requests one contiguous XMS block: aligned EM
 
 If no XMS manager is installed, or the backing cannot be obtained or addressed, DOS continues without EMM386. Failed installation releases any acquired lock and block. There is no fallback to claiming memory through the BIOS.
 
-In `NOEMS`, the XMS request is the span from the first to the last eligible window (including any intervening holes), plus 128 KiB for DMA alignment and the monitor workspace. Only eligible windows are mapped. Preserving the low 17 bits of their addresses lets the virtual DMA handler translate UMB transfers without introducing a physical 64/128 KiB boundary crossing.
+In `NOEMS`, the XMS request is the span from the first to the last eligible page (including any intervening holes), plus 128 KiB for DMA alignment and the monitor workspace. Only eligible pages are mapped. Preserving the low 17 bits of their addresses lets the virtual DMA handler translate UMB transfers without introducing a physical 64/128 KiB boundary crossing.
 
 The [DOS 5.0 compatibility project](https://github.com/tsupplis/msdos40-kernel/issues/22) extends the existing monitor, not the DOS kernel:
 
-- **Compatibility:** the [EMS dispatcher](emm/emmdisp.asm) covers 40h–5Dh and reports version 4.0. That is not proof of full LIM compliance or support for the VCPI DEh services. Runtime configuration, memory overhead, VCPI clients and Windows interoperability require separate checks.
+- **LIM 4.0:** the [public API probe](../../test/lim40.asm) exercises the existing [dispatcher](emm/emmdisp.asm) through INT 67h. The regression boots check allocation and accounting, named handles, single and multiple mappings, full and partial map save/restore, map-and-jump/call, cross-page move/exchange, and OS/E access control. `49h`/`4Ah` return unsupported rather than emulating hardware registers; the driver advertises volatile handles only and no dedicated DMA register sets. These are source-based functional checks, not independent certification of every subfunction, memory layout or error path. VCPI (`DEh`) and Windows clients are outside this audit.
 
 ## Regression
 
@@ -56,5 +62,10 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `noems` | On the same layout as `umb`, the largest grant grows from 16 to 80 KiB. Check the original INT 67h vector, no EMS device or EMS buffer cache, bounded XMS use after a second install attempt, and a BIOS floppy read into a granted UMB. |
 | `noemshigh` | Only 32 KiB remains eligible, too little for an EMS frame. Verify both the loaded program and the resident driver interrupt handler are inside that range. |
 | `ramhma`, `noemshma` | With `DOS=HIGH,UMB`, the DOS gateway points into the HMA and both high loads land in UMBs. A second HMA request through the installed XMS entry fails with `91h` (already allocated). With DOS low, `umbhigh` and `noemshigh` instead verify that a client can claim, release and reclaim the HMA. |
+| `ramrange`, `noemsrange` | [Probe](../../test/emsrange.asm) obtains exactly 4 KiB at `CC00` and 8 KiB at `CE00`, separated by the excluded `CD00` page. Opposite switch orders give the same grants; video and ROM inclusions and an overlength exclusion add or remove no pages. |
+| `raminclude`, `framex` | An explicit inclusion alone moves the automatic frame from `CC00` to `D000`; an explicit frame overlapping an exclusion refuses installation. |
+| `emsonlyrange` | LIM function `58h` advertises neither the conventional windows removed by legacy `X:` nor the upper window containing one excluded page. |
+| `lim40` | Checks returned registers, distinct mapped page contents, saved contexts, target/return mappings and interrupt state across `55h`/`56h`, a five-byte move/exchange spanning 16 KiB, and resource counts after release. Then runs the normal DOS EMS disk workload. |
+| `memems` | Compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation; `MEM /C` and `MEM /DEBUG` agree, and the latter lists the handle. The `noems` boot checks that no EMS pool is printed. |
 
-All thirteen EMM386 boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). Separately, [check_himem](../../test/check_himem) attempts to load EMM386 on the PCE XT after PCEHIMEM. The 8086 cannot run the monitor: EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.
+These EMM386 boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). Separately, [check_himem](../../test/check_himem) attempts to load EMM386 on the PCE XT after PCEHIMEM. The 8086 cannot run the monitor: EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.

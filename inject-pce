@@ -5,5 +5,6 @@ if [ ! -f "$1" ];then
     exit 1
 fi
 mcopy -i "$1" -o `dirname $0`/pce/pcehimem.sys ::PCEHIMEM.SYS
+mcopy -i "$1" -o `dirname $0`/pce/pceemm.sys ::PCEEMM.SYS
 mcopy -i "$1" -o `dirname $0`/pce/pcemchk.com ::PCEMCHK.COM
 mcopy -i "$1" -o `dirname $0`/pceconfig.sys ::CONFIG.SYS

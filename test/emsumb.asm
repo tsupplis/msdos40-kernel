@@ -9,6 +9,10 @@ org 100h
     test ah,ah
     jnz failed
     mov [frame],bx
+%ifdef EXPECT_FRAME
+    cmp bx,EXPECT_FRAME
+    jne failed
+%endif
 %endif
 %ifdef DOS_UMB
     mov ax,cs
