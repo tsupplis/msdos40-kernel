@@ -7,6 +7,10 @@ import subprocess
 import tempfile
 import time
 
+if not shutil.which("qemu-system-i386"):
+    print("SKIP memory disk drivers: qemu-system-i386 not found")
+    raise SystemExit(77)
+
 root = Path(__file__).resolve().parents[1]
 image = Path(os.environ.get("IMG", root / "media/msdos40-1440.img"))
 native = "device=himem.sys"
@@ -76,6 +80,9 @@ with tempfile.TemporaryDirectory() as tmp:
         if subprocess.check_output(["mtype", "-i", image, "::" + driver + ".sys"]) != (
                 root / "kernel" / driver / (driver + ".sys")).read_bytes():
             raise SystemExit(f"{image}: stale {driver}.sys")
+    if subprocess.check_output(["mtype", "-i", image, "::EMM386.SYS"]) != (
+            root / "kernel/memm/memm/emm386.sys").read_bytes():
+        raise SystemExit(f"{image}: stale emm386.sys")
     subprocess.run(["nasm", "-f", "bin", root / "test/cacheio.asm", "-o", folder / "cacheio.com"],
                    check=True)
     subprocess.run(["nasm", "-f", "bin", root / "test/xmshold.asm", "-o", folder / "xmshold.sys"], check=True)
@@ -85,17 +92,17 @@ with tempfile.TemporaryDirectory() as tmp:
     for args in (
             ("SMARTDRV XMS", [native, smart], "x", True),
             ("SMARTDRV with DOS high", ["dos=high", native, smart], "x", True),
-            ("SMARTDRV EMS", [ems, smart + " /A"], "e", True),
+            ("SMARTDRV EMS", [native, ems, smart + " /A"], "e", True),
             ("SMARTDRV without XMS", [smart], "n", True),
             ("SMARTDRV with only UMBs", [umb, smart], "n", True),
             ("SMARTDRV /A without EMS", [native, smart + " /A"], "n", True),
             ("SMARTDRV without IDE", [native, hold, smart], "n", False, 0),
             ("RAMDRIVE XMS", ["dos=high", native, hold, ram + " /E"], "p", False, 1),
             ("RAMDRIVE conventional", [ram], "p", False),
-            ("RAMDRIVE EMS", [ems, ram + " /A"], "p", False),
+            ("RAMDRIVE EMS", [native, ems, ram + " /A"], "p", False),
             ("VDISK XMS", ["dos=high", native, hold, vd + " /E:1"], "p", False, 1),
             ("VDISK conventional", [vd], "p", False),
-            ("VDISK /X without a reserved EMS page", [ems, vd + " /X"], "r", False),
+            ("VDISK /X without a reserved EMS page", [native, ems, vd + " /X"], "r", False),
             ("VDISK /E without XMS", [vd + " /E"], "r", False),
             ("SMARTDRV after both RAM disks", [native, hold, ram + " /E", vd + " /E:8", smart], "t", True, 3),
             ("RAMDRIVE /E without XMS", [ram + " /E"], "r", False)):

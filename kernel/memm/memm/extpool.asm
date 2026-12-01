@@ -73,7 +73,7 @@
 LAST   SEGMENT
 
 ext_start   dw	    0000h	    ; start of the pool of extended memory
-	    dw	    0010h	    ; 24 bit address
+	    dw	    0
 
 ext_size    dw	    0		    ; size
 	    dw	    0		    ;
@@ -93,8 +93,8 @@ assume	cs:LAST, DS:DGROUP, ES:DGROUP
 ;*** Pool Initialise *** Give this memory manager the memory it is to play    ;
 ;			 with.						      ;
 ;									      ;
-;   INPUTS:  AX = start offset of the extended memory in K		      ;
-;	     CX = size of the memory					      ;
+;   INPUTS:  EAX = physical base inside the locked XMS block		      ;
+;	     CX = relocation workspace size in KiB			      ;
 ;									      ;
 ;   OUTPUTS: None							      ;
 ;									      ;
@@ -106,31 +106,12 @@ assume	cs:LAST, DS:DGROUP, ES:DGROUP
 
 Pool_Initialise     proc    near
 ;
-	push	dx
-	push	cx
-	push	ax
-;
-	push	cx		     ; save size of memory
-	xor	dx,dx
-	mov	cx,1024
-	mul	cx	    ; dx:ax size in bytes offset from 1M
-;
-	add	ax,cs:[ext_start]    ; add it to 1M
-	adc	dx,cs:[ext_start+2]  ;
-;
-	mov	cs:[ext_start],ax    ;
-	mov	cs:[ext_start+2],dx  ;
-;
-	pop	ax		    ; get size into ax
-	xor	dx,dx		    ;
-	mul	cx
-;
-	mov	cs:[ext_size],ax
-	mov	cs:[ext_size+2],dx
-;
-	pop	ax
-	pop	cx
-	pop	dx
+	mov	dword ptr cs:[ext_start],eax
+	push	eax
+	movzx	eax,cx
+	shl	eax,10
+	mov	dword ptr cs:[ext_size],eax
+	pop	eax
 ;
 	ret
 ;

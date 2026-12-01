@@ -63,6 +63,8 @@
 	public	InvMRA
 	public	Adj_Size
 	public	InsfMem
+	public	NoXms
+	public	XmsReleaseError
 	public	Incorrect_DOS
 	public	Incorrect_PRT
 	public	Already_Inst
@@ -142,6 +144,8 @@ PFWarning	db	"WARNING - "
 		db	BEL
 		db	"$"
 
+NoXms		db	"EMM386 not installed - load HIMEM.SYS first.",CR,LF,"$"
+XmsReleaseError	db	"EMM386 could not release its XMS block.",CR,LF,"$"
 InsfMem 	db	"EMM386 not installed - insufficient memory.",CR,LF
 		db	BEL
 		db	CR,LF

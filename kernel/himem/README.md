@@ -122,12 +122,8 @@ After reservation, HIMEM reports zero through that BIOS call.
 | --- | --- |
 | RAMDRIVE /E and VDISK /E | Load an XMS manager first. Each instance allocates its own block. Conventional mode needs no manager. RAMDRIVE /A uses EMS. VDISK /X requires a DOS-reserved EMS page. |
 | SMARTDRV | An IDE cache uses XMS by default or EMS with /A. The track buffer stays in conventional memory and fits within one physical 64 KiB DMA page. |
-| EMM386 256 | With HIMEM first, EMM386 installed, DOS loaded high and XMS moves passed. With EMM386 first, HIMEM's processor test rejected the 486. With the pool already claimed, EMM386 reported insufficient memory. |
+| EMM386 | Load HIMEM first. EMM386 allocates and locks its EMS and monitor backing through XMS, including when a previous client has already claimed the pool. Without an XMS manager EMM386 declines to install. |
 | XMAEM and XMA2EMS | XMAEM sizes its backing memory through INT 15h/88h. XMA2EMS has an XMA adapter path and can reduce the BIOS memory report. The test machine lacked a supported system unit and adapter, so neither installed. |
 
-On the simulated 386, `EMM386.SYS 256 ON` allocated, mapped, wrote and
-read back two distinct EMS pages, both alone and after HIMEM. Adding
-`XMSHOLD.SYS` between the drivers claimed 8 KiB. XMS still reported
-free memory, INT 15h/88h reported zero and EMM386 did not install.
-The XMS-backed allocator in issue #22 must cover both the EMS pages and
-the memory that EMM386 reserves for its own relocated code and tables.
+See the [EMM386 regression cases](../memm/README.md#regression) for held-block
+integrity, EMS mapping and failed-install cleanup.

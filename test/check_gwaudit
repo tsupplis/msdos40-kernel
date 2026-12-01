@@ -322,6 +322,8 @@ def pce_group(ids, folder, image, data):
     if 46 in ids and ids.index(46) + 1 < len(ids):
         starts.append(ids.index(46) + 1)
     commands = ["b:", "date 01-03-2001"]
+    if set(requested) == grouped | command_inputs.keys():
+        commands.insert(0, "REM @seconds 45")
     serial = bool({233, 395, 396, 397}.intersection(ids))
     if serial:
         commands.append("ctty con")  # Release COM1 while BASIC configures the UART.

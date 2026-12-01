@@ -9,6 +9,10 @@ import subprocess
 import tempfile
 import time
 
+if not shutil.which("qemu-system-i386"):
+    print("SKIP SELECT installation: qemu-system-i386 not found")
+    raise SystemExit(77)
+
 root = Path(__file__).resolve().parents[1]
 sectors = 32 * 16 * 63
 first_sector = 63

@@ -16,7 +16,7 @@
 # A:\CR.TXT holds empty lines, to be used as input (< A:\CR.TXT) for "press any key" prompts.
 # Limits: only DOS-handle output is captured; BIOS or direct-screen output and key input
 # bypass CTTY, so interactive programs (select, fdisk menus) cannot be driven this way.
-# Needs: pce-ibmpc, mtools, and the test PCE configuration.
+# PCE is required; QEMU-only checks are skipped when qemu-system-i386 is absent.
 
 set -e
 cd "$(dirname "$0")/.."
@@ -43,6 +43,9 @@ case "${1:-}" in
     if "$@" >"$PCE_TEST_WORK/output" 2>&1; then
       touch "$PCE_TEST_WORK/passed"
       printf "[runner] PASS %s\n" "$job"
+    elif [ "$?" -eq 77 ]; then
+      touch "$PCE_TEST_WORK/skipped"
+      printf "[runner] SKIP %s\n" "$job"
     else
       printf "[runner] FAIL %s\n" "$job" >&2
       exit 1
@@ -54,6 +57,7 @@ case "${1:-}" in
     # Schedule the independent disk layouts first; reboots within one layout
     # share its disk and must observe the previous boot's writes.
     set -- check_screenedit check_gwbasic.ega check_gwbasic.vga check_exe2bin check_chkdsk check_harddisks.fastopen check_install check_himem check_memdisk check_bootmenu.selection check_hma.high check_hma.near check_hma.far check_hma.umb check_hma.upperfallback check_hma.fragmented check_ems.active check_ems.low check_placement.tables check_dir32.near check_dir32.high check_fat16.high check_fat16.near \
+      check_ems.held check_ems.noxms check_ems.rollback \
       check_fat16.far check_fat16.umb check_harddisks.one check_harddisks.two check_harddisks.four check_harddisks.gap \
       check_harddisks.extended check_harddisks.logical check_harddisks.limit check_harddisks.chains check_harddisks.primaries check_harddisks.mixed check_harddisks.format check_harddisks.fdisk check_ifs.low check_ifs.high check_edit.high check_edit.near check_edit.far $(list_cases)
     status=0
@@ -61,7 +65,7 @@ case "${1:-}" in
     for job do
       echo "##### $job"
       if [ -f "$suite/$job/output" ]; then cat "$suite/$job/output"; fi
-      if [ -f "$suite/$job/passed" ]; then
+      if [ -f "$suite/$job/passed" ] || [ -f "$suite/$job/skipped" ]; then
         rm -rf "$suite/$job"
       else
         echo "[runner] FAILED $job; files in $suite/$job" >&2

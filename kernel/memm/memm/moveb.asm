@@ -377,13 +377,6 @@ I15_Old 	dd	0		; old Int 15h handler
 MB_Flag 	db	0		; non-zero => do move block in ring 0
 Exit_Flags	dw	0		; flags for int15 exit
 ;
-ext_mem_size	dw	0		; we are using new int 15 allocation
-					; scheme now whereby we have to lower
-					; the size reported by int 15 function
-					; 88h to grab some memory for ourself
-					; The extended memory allocate routine
-					; in allocmem.asm fills in the approp.
-					; size here.
 
 	page
 ;*************************************************************************
@@ -392,8 +385,7 @@ ext_mem_size	dw	0		; we are using new int 15 allocation
 ;	    This function patches the real mode IDT for MEMM.	If it is
 ;	entered for a move block, this code sets a flag to tell MEMM to
 ;	pick up the move block, then i15_Entry lets MEMM do it.  Otherwise
-;	MEMM jumps to the previous code. For function 88h it reports the
-;	the new size of extended memory.
+;	MEMM chains to the previous handler, including for BIOS memory sizing.
 ;
 ;	ENTRY	Real/Virtual mode
 ;		see int15h entry parameters in ROM spec
@@ -410,16 +402,7 @@ ext_mem_size	dw	0		; we are using new int 15 allocation
 ;		if error:
 ;			NZ and CY in client's flags
 ;
-;	88h:	Real/Virtual mode
-;		AX = Size of extended memory in KB
-;
-;
 ;	USES	AX, FLAGS -> CLD.
-;
-; NOTE:**ISP This routine was modified to implement the new INT15 allocation
-;	     scheme whereby MEMM by lowering the size of extended memory could
-;	     grab the difference between the old size and the new size reported
-;	     for itself.
 ;*************************************************************************
 i15_flags	equ	6
 i15_cs		equ	4
@@ -431,20 +414,8 @@ i15_Entry	proc	near
 	cli				;  in case of pushf/call far
 	pushf				; save entry flags
 ;
-;  Check to see if it is the extended memory size request
-;
-	cmp	ah,88h			;Q: extended memory size request?
-	jne	chk_blk_move		;  N: go to check for move block call
-; 	
-;  Implement int15 allocation scheme by reporting a lowered value of extended
-;  memory.
-	popf
-	mov	ax,cs:[ext_mem_size]	; report new extended memory size
-	iret				;
-;
 ;  Checking for move block call
 ;
-chk_blk_move:
 	cmp	ah,87h			;Q: move block call ?
 	jne	i15_jmpf		;  N: jmp to old code
 	push	ds
@@ -482,52 +453,4 @@ i15_Entry	endp
 R_CODE	ends
 
 
-LAST	SEGMENT
-;
-    ASSUME  CS:LAST
-;
-public	set_ext
-;
-;*************************************************************************
-;	set_ext  - to fill up size of extended memory reported by int 15
-;
-;	This function fills up the size of extended memory reported by the
-;	int 15 real/virtual mode patch.
-;
-;	ENTRY	Real Mode
-;		bx=size of extended memory in Kb
-;
-;	EXIT	None.  R_CODE:ext_mem_size filled.
-;
-;	USES	None.
-;
-;	WRITTEN 7/25/88 ISP
-;
-;*************************************************************************
-
-set_ext     proc    near
-;
-    ASSUME  DS:NOTHING,ES:NOTHING
-
-    push    ax
-    push    ds
-;
-    mov     ax,seg R_CODE
-    mov     ds,ax
-;
-    ASSUME  DS:R_CODE
-;
-    mov     [ext_mem_size],bx
-;
-    pop     ds
-    pop     ax
-;
-    ASSUME  DS:NOTHING
-;
-    ret
-;
-set_ext     endp
-;
-
-LAST ENDS
 	end

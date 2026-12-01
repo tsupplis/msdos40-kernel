@@ -22,7 +22,44 @@ counter: mov ax,[cs:reads]
         iret
 query:  les bx,[cs:xms]
         mov ax,[cs:free_kb]
+%ifdef CHECK_DATA
+        mov dx,[cs:held]
+        mov cx,[cs:bios_kb]
+%endif
+%ifdef HIGH_LOCK
+        mov si,[cs:injections]
+%endif
         iret
+%ifdef CHECK_DATA
+held dw 0
+bios_kb dw 0
+%endif
+%ifdef HIGH_LOCK
+; Test-only XMS entry: perform the real lock, but report a base below
+; 16 MiB whose EMS extent would cross the monitor's address limit.
+; Cleanup must therefore unlock AND free a real HIMEM allocation.
+old2f dd 0
+injections dw 0
+multiplex:
+        cmp ax,4310h
+        jne .chain
+        push cs
+        pop es
+        mov bx,high_lock
+        iret
+.chain: jmp far [cs:old2f]
+high_lock:
+        cmp ah,0ch
+        jne .chain
+        call far [cs:xms]
+        cmp ax,1
+        jne .done
+        mov dx,00ffh
+        xor bx,bx
+        inc word [cs:injections]
+.done:  retf
+.chain: jmp far [cs:xms]
+%endif
 strategy:
         mov [cs:request],bx
         mov [cs:request+2],es
@@ -53,6 +90,20 @@ entry:  push ax
         call far [xms]
         cmp ax,1
         jne .bad
+%ifdef CHECK_DATA
+        mov [held],dx
+        mov [dest_handle],dx
+        mov [source_seg],cs
+        mov si,move_packet
+        mov ah,0bh
+        call far [xms]
+        cmp ax,1
+        jne .bad
+        mov ah,88h
+        int 15h
+        jc .bad
+        mov [bios_kb],ax
+%endif
         mov ah,08h
         call far [xms]
         mov [free_kb],dx
@@ -69,6 +120,15 @@ entry:  push ax
         mov ax,2560h
         mov dx,query
         int 21h
+%ifdef HIGH_LOCK
+        mov ax,352fh
+        int 21h
+        mov [old2f],bx
+        mov [old2f+2],es
+        mov dx,multiplex
+        mov ax,252fh
+        int 21h
+%endif
         jmp short .done
 .bad:   mov al,22h
         out 0f4h,al
@@ -79,3 +139,15 @@ entry:  push ax
         pop ax
         retf
 resident_end:
+%ifdef CHECK_DATA
+; Initialization-only source: each word identifies its offset in the held block.
+move_packet dd 8192
+        dw 0,pattern
+source_seg dw 0
+dest_handle dw 0
+        dd 0
+pattern:
+%rep 4096
+        dw ($-pattern) ^ 0xa55a
+%endrep
+%endif

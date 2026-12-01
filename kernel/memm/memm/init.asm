@@ -165,6 +165,7 @@ LAST	segment
 	extrn	InvMRA:byte
 	extrn	Adj_Size:byte
 	extrn	InsfMem:byte
+	extrn	NoXms:byte
 	extrn	Incorrect_DOS:byte
 	extrn	Incorrect_PRT:byte
 	extrn	Already_Inst:byte
@@ -918,6 +919,7 @@ msg_tbl 	label	word
 		dw	offset LAST:InsfMem	  ; Insufficient Memory
 		dw	offset LAST:Already_Inst  ; Already Installed
 		dw	offset LAST:No_PF_Avail   ; No Page Frame Space Avail
+		dw	offset LAST:NoXms
 kill_end	label	word		; End of messages that kill driver
 		dw	offset LAST:Adj_Size	; Pool Size Adjusted
 		dw	offset LAST:InvPFBA	; Page Frame Base Addr Adjusted
@@ -925,7 +927,7 @@ kill_end	label	word		; End of messages that kill driver
 		dw	offset LAST:InvParm	; Invalid Parameter msg
 		dw	offset LAST:PFWarning	; Page Frame warning message
 MAX_MSG 	equ	(this byte - msg_tbl)/2 ; # of messages to display
-KILL_MSG	equ	(this byte - kill_end)/2; 1st four will abort driver
+KILL_MSG	equ	(this byte - kill_end)/2; nonfatal entries following kill_end
 ;
 
 page

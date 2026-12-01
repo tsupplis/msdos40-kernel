@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the shipped EMM386 on a 486 and exercise active BUFFERS /X."""
+"""Exercise EMM386 installation, EMS data and XMS ownership on a QEMU 486."""
 import argparse
 import os
 from pathlib import Path
@@ -10,8 +10,14 @@ import tempfile
 import time
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("active", "low"), nargs="?", default="active")
-switches = "/x /l" if parser.parse_args().mode == "low" else "/x"
+parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback"),
+                    nargs="?", default="active")
+case = parser.parse_args().mode
+switches = "/x /l" if case == "low" else "/x"
+refusal = case in ("noxms", "rollback")
+if not shutil.which("qemu-system-i386"):
+    print(f"SKIP EMM386 BUFFERS {switches}: qemu-system-i386 not found")
+    raise SystemExit(77)
 
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
@@ -19,25 +25,57 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     boot = folder / "boot.img"
     data = folder / "data.img"
     shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
-    for binary in (root / "kernel/dos/msdos.sys", root / "kernel/bios/io.sys",
-                   root / "kernel/memm/memm/emm386.sys"):
+    binaries = [root / "kernel/dos/msdos.sys", root / "kernel/bios/io.sys",
+                root / "kernel/memm/memm/emm386.sys"]
+    drivers = []
+    if case != "noxms":
+        binaries.append(root / "kernel/himem/himem.sys")
+        drivers.append("device=himem.sys")
+    for binary in binaries:
         if subprocess.check_output(["mtype", "-i", boot, "::" + binary.name]) != binary.read_bytes():
             raise SystemExit(f"EMS test image differs from {binary}")
     mode = re.search(r"0000:([0-9A-F]+) +BUF_EMS_MODE\b",
                      (root / "kernel/dos/msdos.map").read_text())[1]
     subprocess.run(["nasm", "-f", "bin", "-DBufEmsMode=0x" + mode, root / "test/emsread.asm",
                     "-o", folder / "emsread.com"], check=True)
+    xms_flags = ["-DNO_PROVIDER"] if case == "noxms" else []
+    subprocess.run(["nasm", *xms_flags, "-f", "bin", root / "test/emshandl.asm",
+                    "-o", folder / "emshandl.com"], check=True)
     payload = bytes((i ^ (i >> 9)) & 255 for i in range(98304))
     (folder / "payload.bin").write_bytes(payload)
     subprocess.run(["mformat", "-C", "-f", "1440", "-i", data, "::"], check=True)
     subprocess.run(["mcopy", "-i", data, folder / "payload.bin", "::PAYLOAD.BIN"], check=True)
-    (folder / "config.sys").write_bytes(f"device=emm386.sys 1024 ON\r\nbuffers=64 {switches}\r\n".encode())
-    batch = ["@echo off", "ctty com1", "emsread", "if errorlevel 1 goto bad",
-             "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad",
-             "echo EMS PASS", "goto end", ":bad", "echo EMS FAILED", ":end"]
+    held_check = []
+    if case in ("held", "rollback"):
+        flags = ["-DCHECK_DATA"]
+        if case == "rollback":
+            flags.append("-DHIGH_LOCK")
+        for src, out in (("xmshold", "xmshold.sys"), ("emsheld", "emsheld.com")):
+            subprocess.run(["nasm", *flags, "-f", "bin", root / f"test/{src}.asm",
+                            "-o", folder / out], check=True)
+            subprocess.run(["mcopy", "-o", "-i", boot, folder / out, "::"], check=True)
+        drivers.append("device=xmshold.sys")
+        held_check = ["emsheld", "if errorlevel 1 goto heldbad", "echo XMS DATA OK"]
+    drivers.append("device=emm386.sys 1024 ON")
+    if not refusal:
+        drivers.append(f"buffers=64 {switches}")
+    (folder / "config.sys").write_bytes(("\r\n".join(drivers) + "\r\n").encode())
+    batch = ["@echo off", "ctty com1", *held_check, "emshandl", "if errorlevel 3 goto providerbad",
+             "if errorlevel 2 goto absent",
+             "if errorlevel 1 goto handlebad"]
+    if refusal:
+        batch += ["echo FAILED: unexpected EMS device", "goto end", ":absent", "echo EMS PASS"]
+    else:
+        batch += ["emsread", "if errorlevel 1 goto bad",
+                  "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad",
+                  *held_check, "echo EMS PASS", "goto end", ":absent", "echo FAILED: EMS absent"]
+    batch += ["goto end", ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
+              ":handlebad", "echo FAILED: EMS page or handle check", "goto end",
+              ":heldbad", "echo FAILED: XMS ownership or data", "goto end",
+              ":bad", "echo FAILED: EMS cache or disk I/O", ":end"]
     (folder / "autoexec.bat").write_bytes(("\r\n".join(batch) + "\r\n").encode())
     subprocess.run(["mcopy", "-o", "-i", boot, folder / "config.sys", folder / "autoexec.bat",
-                    folder / "emsread.com", "::"], check=True)
+                    folder / "emshandl.com", folder / "emsread.com", "::"], check=True)
     serial = folder / "serial"
     args = ["qemu-system-i386", "-machine", "pc,accel=tcg", "-cpu", "486", "-m", "8",
             "-display", "none", "-monitor", "none", "-nic", "none", "-serial", f"file:{serial}",
@@ -51,13 +89,18 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
                 output = serial.read_bytes() if serial.exists() else b""
                 if b"EMS PASS\r\n" in output:
                     break
-                if b"EMS FAILED" in output:
-                    raise SystemExit("EMS cache activation or read-error recovery failed")
+                if b"FAILED:" in output and output.endswith(b"\r\n"):
+                    raise SystemExit(output.decode("ascii", errors="replace").strip())
                 time.sleep(0.1)
             else:
                 raise SystemExit("EMS guest did not complete")
         finally:
             guest.terminate()
-    if subprocess.check_output(["mtype", "-i", data, "::RESULT.BIN"]) != payload:
+    if case == "held" and output.count(b"XMS DATA OK\r\n") != 2:
+        raise SystemExit("Missing held-block checks before or after EMS use")
+    if refusal:
+        print(f"PASS EMM386 refused installation ({case}); DOS booted")
+    elif subprocess.check_output(["mtype", "-i", data, "::RESULT.BIN"]) != payload:
         raise SystemExit("EMS copy differs after shutdown")
-    print("PASS active EMS cache, directory read error, retry and persisted copy")
+    else:
+        print(f"PASS {case}: EMS page isolation, named handle lifecycle, active cache, retry and persisted copy")

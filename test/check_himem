@@ -13,6 +13,9 @@ source = Path(os.environ.get("IMG", root / "media/msdos40-1440.img"))
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     for machine in ("xt", "at"):
+        if machine == "at" and not shutil.which("qemu-system-i386"):
+            print("SKIP HIMEM AT: qemu-system-i386 not found")
+            continue
         image = folder / (machine + ".img")
         shutil.copyfile(source, image)
         probe = folder / "xmsdisc.com"

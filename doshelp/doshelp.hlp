@@ -334,6 +334,8 @@ EDLIN        Edit a text file.
    /B              Ignore embedded Ctrl+Z characters.
 EMM386.SYS   Manage expanded memory on a 386.
 
+ Load an XMS manager such as HIMEM.SYS before EMM386.SYS.
+
  DEVICE=EMM386.SYS [size] [Mx] [ON | OFF | AUTO]
 
    size            Expanded memory size in KB.
