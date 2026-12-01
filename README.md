@@ -18,7 +18,7 @@ _**Status Summary v1.9.0**: We already have:_
 - _support for up to 8 hard drives._
 - _EGA and VGA graphics modes for the rebuilt GW-BASIC interpreter_
 
-_Some deliverate choice are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
+_Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
 _The remaining gaps are in the work:_
 - _setver_
