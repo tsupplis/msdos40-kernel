@@ -110,6 +110,32 @@ entry:  push ax
         int 15h
         jc .bad
         mov [bios_kb],ax
+        ; Claim the HMA before EMM386 and leave an offset-dependent
+        ; pattern throughout FFFF:0010..FFFF. Do not retain an A20 hold.
+        mov dx,0ffffh
+        mov ah,01h
+        call far [xms]
+        cmp ax,1
+        jne .bad
+        mov ah,05h
+        call far [xms]
+        cmp ax,1
+        jne .bad
+        push di
+        mov ax,0ffffh
+        mov es,ax
+        mov di,10h
+.fill_hma:
+        mov ax,di
+        xor ax,05aa5h
+        mov [es:di],ax
+        add di,2
+        jnz .fill_hma
+        pop di
+        mov ah,06h
+        call far [xms]
+        cmp ax,1
+        jne .bad
 %endif
         mov ah,08h
         call far [xms]

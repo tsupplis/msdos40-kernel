@@ -240,7 +240,9 @@ devicehigh=ansi.sys
 shellhigh=command.com /p /e:160
 ```
 
-¹ PCE XT with 512-byte floppy sectors. With 88 Kbytes of UMB and the HMA enabled, the example above gives a 614,448-byte largest executable (600 KiB plus 48 bytes). The launcher configuration in `pceconfig.sys` gives the same result.
+¹ PCE XT with 512-byte floppy sectors. With 88 Kbytes of UMB and the HMA enabled, the example above gives a 614,448-byte largest executable (600 KiB plus 48 bytes). The launcher configuration in [pceconfig.sys](pceconfig.sys) gives the same result.
+
+The PCE launcher copies `PCEHIMEM.SYS` and `PCEMCHK.COM` from [pce/](pce/) onto its boot image. These are [GPLv2](pce/LICENSE.md) guest utilities from [PCE-286 (source at `0f79bff3`)](https://github.com/tsupplis/pce-286/tree/0f79bff3e9cde6e0f427e5977491f6d19f72de1e/src/arch/ibmpc/pceutils), not outputs of the DOS build.
 
 For an AT with unused RAM mapped from segment `ca00` up to `e000` (exclusive), load the native drivers in this order. Substitute the range mapped on your machine.
 

@@ -9,16 +9,20 @@ import subprocess
 import tempfile
 import time
 
+from hmaprobe import install_probe
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback",
-                                     "umb", "umbhigh", "umbnone", "umbprior", "noems", "noemshigh"),
+                                     "umb", "umbhigh", "umbnone", "umbprior", "noems", "noemshigh",
+                                     "ramhma", "noemshma"),
                     nargs="?", default="active")
 case = parser.parse_args().mode
 switches = "/x /l" if case == "low" else "/x"
 refusal = case in ("noxms", "rollback", "umbnone", "umbprior")
-noems = case in ("noems", "noemshigh")
-high = case in ("umbhigh", "noemshigh")
-umb = case in ("umb", "umbhigh") or noems
+hma = case in ("ramhma", "noemshma")
+noems = case in ("noems", "noemshigh", "noemshma")
+high = case in ("umbhigh", "noemshigh") or hma
+umb = case == "umb" or high or noems
 if not shutil.which("qemu-system-i386"):
     print(f"SKIP EMM386 BUFFERS {switches}: qemu-system-i386 not found")
     raise SystemExit(77)
@@ -93,13 +97,20 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         subprocess.run(["mcopy", "-o", "-i", boot, folder / "xmshold.sys", "::"], check=True)
     if case == "noems":
         drivers.append("device=xmshold.sys")
-    size = "" if case == "noemshigh" else " 1024"
+    size = "" if noems and high else " 1024"
     drivers.append("device=emm386.sys" + size + options)
     if case == "noems":
         drivers.append("device=emm386.sys 1024")  # must not start a second monitor
     if high:
-        drivers.insert(0, "dos=umb")
+        drivers.insert(0, "dos=high,umb" if hma else "dos=umb")
         drivers.append("devicehigh=xmshold.sys")
+        probe = folder / "hmaowner.com"
+        subprocess.run(["nasm", "-f", "bin", root / "test/hmaowner.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        umb_check += ["hmaowner h" if hma else "hmaowner l", "if errorlevel 1 goto hmabad"]
+    if hma:
+        install_probe(root, folder, boot)
+        umb_check.insert(0, "hmaio h!")
     if not refusal and not (noems and high):
         drivers.append(f"buffers=64 {switches}")
     (folder / "config.sys").write_bytes(("\r\n".join(drivers) + "\r\n").encode())
@@ -118,6 +129,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     batch += ["goto end", ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
               ":handlebad", "echo FAILED: EMS page or handle check", "goto end",
               ":heldbad", "echo FAILED: XMS ownership or data", "goto end",
+              ":hmabad", "echo FAILED: HMA ownership", "goto end",
               ":umbbad", "echo FAILED: UMB service or high placement", "goto end",
               ":bad", "echo FAILED: EMS cache or disk I/O", ":end"]
     (folder / "autoexec.bat").write_bytes(("\r\n".join(batch) + "\r\n").encode())
@@ -146,6 +158,14 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
             guest.terminate()
     if case == "held" and output.count(b"XMS DATA OK\r\n") != 2:
         raise SystemExit("Missing held-block checks before or after EMS use")
+    if hma:
+        if b"LAYOUT PASS\r\n" not in output:
+            raise SystemExit(f"DOS HMA residency not confirmed; serial: {output!r}")
+        print("DOS kernel HMA residency OK")
+    if high:
+        if b"HMA ownership OK\r\n" not in output:
+            raise SystemExit("Missing guest HMA ownership check")
+        print("DOS retained the HMA" if hma else "Client claimed and released the free HMA")
     if umb:
         marker = ("DEVICEHIGH and LOADHIGH segments OK" if high
                   else "NOEMS 80 KiB UMB OK" if noems

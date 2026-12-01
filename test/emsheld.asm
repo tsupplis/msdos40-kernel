@@ -54,6 +54,37 @@ org 100h
     add bx,2
     cmp bx,8192
     jb .check
+
+    mov dx,0ffffh               ; XMSHOLD, not EMM386, still owns the HMA
+    mov ah,01h
+    call far [entry]
+    test ax,ax
+    jnz bad
+    cmp bl,91h
+    jne bad
+    mov ah,05h
+    call far [entry]
+    cmp ax,1
+    jne bad
+    mov ax,0ffffh
+    mov es,ax
+    mov bx,10h
+.check_hma:
+    mov ax,bx
+    xor ax,05aa5h
+    cmp ax,[es:bx]
+    jne .hma_done
+    add bx,2
+    jnz .check_hma
+.hma_done:
+    push bx                     ; zero only after checking every HMA word
+    mov ah,06h
+    call far [entry]
+    pop bx
+    cmp ax,1
+    jne bad
+    test bx,bx
+    jnz bad
     mov ax,4c00h
     int 21h
 bad:

@@ -51,6 +51,11 @@ commands/select/select.hlp
 !commands/append/sysmac.lib
 !media/config.sys
 
+# Inputs copied by the PCE launcher, not DOS build products
+!/pceconfig.sys
+!/pce/pcehimem.sys
+!/pce/pcemchk.com
+
 # System files & editor temps
 .DS_Store
 .idxtmp/

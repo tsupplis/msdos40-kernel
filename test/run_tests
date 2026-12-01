@@ -58,7 +58,7 @@ case "${1:-}" in
     # share its disk and must observe the previous boot's writes.
     set -- check_screenedit check_gwbasic.ega check_gwbasic.vga check_exe2bin check_chkdsk check_harddisks.fastopen check_install check_himem check_memdisk check_bootmenu.selection check_hma.high check_hma.near check_hma.far check_hma.umb check_hma.upperfallback check_hma.fragmented check_ems.active check_ems.low check_placement.tables check_dir32.near check_dir32.high check_fat16.high check_fat16.near \
       check_ems.held check_ems.noxms check_ems.rollback check_ems.umb check_ems.umbhigh check_ems.umbnone check_ems.umbprior \
-      check_ems.noems check_ems.noemshigh \
+      check_ems.noems check_ems.noemshigh check_ems.ramhma check_ems.noemshma \
       check_fat16.far check_fat16.umb check_harddisks.one check_harddisks.two check_harddisks.four check_harddisks.gap \
       check_harddisks.extended check_harddisks.logical check_harddisks.limit check_harddisks.chains check_harddisks.primaries check_harddisks.mixed check_harddisks.format check_harddisks.fdisk check_ifs.low check_ifs.high check_edit.high check_edit.near check_edit.far $(list_cases)
     status=0

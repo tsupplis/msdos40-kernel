@@ -30,15 +30,29 @@ with tempfile.TemporaryDirectory() as tmp:
             batch = folder / "xt.bat"
             subprocess.run(["mcopy", "-o", "-i", image, root / "pce/pcehimem.sys",
                             "::PCEHIMEM.SYS"], check=True)
-            for name, drivers, expected in (
-                    ("refusal", native, 16),
-                    ("PCEHIMEM", "DEVICE=PCEHIMEM.SYS", 21)):
+            owner = folder / "hmaowner.com"
+            subprocess.run(["nasm", "-f", "bin", root / "test/hmaowner.asm", "-o", owner], check=True)
+            subprocess.run(["mcopy", "-o", "-i", image, owner, "::"], check=True)
+            emm = root / "kernel/memm/memm/emm386.sys"
+            if subprocess.check_output(["mtype", "-i", image, "::EMM386.SYS"]) != emm.read_bytes():
+                raise SystemExit(f"{source} contains a different EMM386.SYS")
+            pce = "DEVICE=PCEHIMEM.SYS"
+            for name, drivers, expected, layout in (
+                    ("refusal", native, 16, None),
+                    ("PCEHIMEM", pce, 21, "l"),
+                    ("PCEHIMEM before native HIMEM and EMM386",
+                     f"DOS=HIGH,UMB\n{pce}\n{native}\nDEVICE=EMM386.SYS 1024 RAM", 21, "h")):
                 batch.write_text(f"xmsdisc\nif errorlevel {expected + 1} goto failed\n"
                                  f"if errorlevel {expected} goto passed\n"
-                                 ":failed\necho FAILED XT discovery\n:passed\n")
+                                 ":failed\necho FAILED XT discovery\n:passed\n"
+                                 "if exist EMMXXXX0 echo FAILED unexpected EMS device\n"
+                                 + (f"hmaowner {layout}\nif errorlevel 1 echo FAILED HMA ownership\n"
+                                    if layout else ""))
                 batch.with_suffix(".cfg").write_text(drivers + "\n")
                 subprocess.run([root / "test/run_tests", batch], check=True,
                                env=dict(os.environ, IMG=str(image), PCE_TEST_WORK=str(folder / "xt")))
+                if layout and b"HMA ownership OK\r\n" not in (folder / "xt/ser1.out").read_bytes():
+                    raise SystemExit(f"XT {name}: missing guest HMA ownership confirmation")
                 print(f"PASS XT {name}", flush=True)
             continue
         # The layout probe resolves addresses from the host linker maps.
