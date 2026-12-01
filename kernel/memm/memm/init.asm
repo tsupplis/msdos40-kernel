@@ -99,7 +99,7 @@ DOS3X_ADJ	equ	1		; DOS 3.x base memory adjustment
 ;
 PRINT_MSG	macro
 	push	ds
-	push	seg LAST
+	push	cs			; called in LAST, including on an 8086
 	pop	ds		; ds = LAST
 	mov	ah,PRINT_STRING
 	int	MS_DOS		; output init message
@@ -302,7 +302,7 @@ Init_MEMM386	proc	far
 ;
 	call	Inst_chk_f
 	or	ax,ax			; q: already installed?
-	jz	chk_pt			; n: go check processor type
+	jz	short chk_pt		; n: go check processor type
 	or	[msg_flag],INS_ERR_MSG	; y: error
 	jmp	IE_exit 		; quit
 ;
@@ -310,7 +310,7 @@ Init_MEMM386	proc	far
 ;
 chk_pt:
 	call	Is386			;Q: is this a 386 ?
-	jnz	inc_prc 		;  N: no, set error
+	jc	short inc_prc		;  N: no, set error
 					;  Y: check machine type
 ;
 ;  verify machine type
@@ -506,11 +506,11 @@ IE_Install:
 	mov	si,offset msg_tbl	; table of messages
 m_loop:
 	test	[msg_flag],01		; q:is this one set?
-	jz	m_inc_ptr		; n: increment table pointer
+	jz	short m_inc_ptr		; n: increment table pointer
 	mov	dx,cs:[si]		; y: display message
 	PRINT_MSG
 	cmp	cx,KILL_MSG		; q: is this one a killer?
-	jbe	m_inc_ptr		; n: continue
+	jbe	short m_inc_ptr		; n: continue
 	jmp	IE_not_installed	; y: don't install
 m_inc_ptr:
 	inc	si			; increment msg table ptr

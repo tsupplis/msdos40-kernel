@@ -309,7 +309,7 @@ Interrupt	proc		far
 	lds	bx,CS:[ReqPtr]	 		;DS:BX pts to Request Header
 	mov	al,[bx.COMMAND_CODE]		;Get the command code
 	cmp	al,TBL_LENGTH			;Check for validity
-	jae	Invalid 			;Jump if command invalid
+	jae	short Invalid			;INIT can arrive on an 8086
 	cbw					;Command to a full word
 	shl	ax,1				;Compute dispatch index
 	mov	si,OFFSET Cmd_Table		;Point to dispatch table
@@ -515,17 +515,17 @@ Inst_chk 	proc		near
 	mov	es,ax
 	ASSUME	ES:R_CODE
 
-	push	seg R_CODE
-	pop	ds			; set DS = R_CODE
+	mov	ax,seg R_CODE
+	mov	ds,ax			; CPU type not yet known
 	assume	DS:R_CODE		; update assume
 
 	xor	ax,ax			; initialize to not found
 	cld				;  strings foward
 	call	match_signature
-	je	ic_found
+	je	short ic_found
 	mov	es,bx
 	call	match_signature
-	jne	not_inst		; n: return zero
+	jne	short not_inst		; n: return zero
 ic_found:
 	inc	ax  			; y: return one
 	mov	word ptr CS:[FarLink+2],es	; set segment of far call

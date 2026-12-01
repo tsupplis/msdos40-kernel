@@ -271,7 +271,7 @@ ExtAlloc	endp
 ;******************************************************************************
 DeallocMem	proc	near
 	cmp	cs:[xms_state],NO_BLOCK
-	je	DM_done
+	je	short DM_done		; also reached on an unsupported CPU
 	push	ax
 	push	bx
 	push	dx

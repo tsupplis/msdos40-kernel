@@ -20,6 +20,8 @@ DEVICE=C:\DOS\HIMEM.SYS
 DEVICE=C:\DOS\EMM386.SYS 1024 RAM
 ```
 
+Use `DOS=HIGH,UMB` instead to place the DOS kernel in the HMA as well. With either `RAM` or `NOEMS`, HIMEM retains control of the HMA; EMM386 does not claim it for its own use.
+
 Use `DEVICE=C:\DOS\EMM386.SYS NOEMS` instead if applications do not need expanded memory. `NOEMS` provides UMBs without reserving a 64 KiB frame or allocating EMS pages. It takes precedence over `RAM`, an EMS size or a frame selection. The monitor leaves INT 67h unchanged and does not publish the `EMMXXXX0` device. `DEVICEHIGH` and `LOADHIGH` still work with `DOS=UMB`; `BUFFERS /X` cannot use EMS in this mode.
 
 The [UMB service](memm/umb.asm) considers 16 KiB windows at segments C000–DFFF. It skips exclusions, regions the existing ROM/RAM scan found occupied, and the EMS frame if present. It only maps a remaining window if it reads entirely as `00` or entirely as `FF`. Use `X:` to keep hardware-specific address ranges out of the scan. Reserved UMB windows are not advertised as LIM mappable pages.
@@ -45,13 +47,14 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | Mode | Guest assertion |
 |---|---|
 | `active`, `low` | With native HIMEM, two EMS pages mapped into the same window retain distinct data. A named handle can be found and released. DOS recovers from a read error and the copied file persists byte for byte with `BUFFERS /X` or `/X /L`. |
-| `held` | [XMSHOLD](../../test/xmshold.asm) claims and fills 8 KiB before EMM386. The [probe](../../test/emsheld.asm) checks the XMS reservation and verifies every word in the earlier block before and after the EMS workload. |
+| `held` | [XMSHOLD](../../test/xmshold.asm) claims and fills an 8 KiB XMS block and the HMA before EMM386 loads. The [probe](../../test/emsheld.asm) verifies every word of both regions and checks that another HMA request is refused before and after the EMS workload. |
 | `noxms` | No provider: DOS reaches the guest probe without an EMS device. |
-| `rollback` | A test-only XMS entry performs a real HIMEM lock but reports an extent crossing 16 MiB. DOS boots without EMS; free XMS returns to its pre-install value and the earlier block is intact. |
+| `rollback` | A test-only XMS entry performs a real HIMEM lock but reports an extent crossing 16 MiB. DOS boots without EMS; free XMS returns to its pre-install value and the earlier client's XMS and HMA data remain intact. |
 | `umb` | `RAM` with one free upper window: grants retain data across EMS remapping, do not overlap other LIM windows, reject invalid releases, and can be freed and reused as one grant. |
 | `umbhigh` | With `DOS=UMB`, the running `LOADHIGH` probe verifies its own code segment and a `DEVICEHIGH` driver's resident interrupt vector are both in upper memory. |
 | `umbnone`, `umbprior` | Excluding the spare window, or preloading another UMB provider, prevents `RAM` from installing. DOS boots; in the latter case the prior provider still grants its original block. |
 | `noems` | On the same layout as `umb`, the largest grant grows from 16 to 80 KiB. Check the original INT 67h vector, no EMS device or EMS buffer cache, bounded XMS use after a second install attempt, and a BIOS floppy read into a granted UMB. |
 | `noemshigh` | Only 32 KiB remains eligible, too little for an EMS frame. Verify both the loaded program and the resident driver interrupt handler are inside that range. |
+| `ramhma`, `noemshma` | With `DOS=HIGH,UMB`, the DOS gateway points into the HMA and both high loads land in UMBs. A second HMA request through the installed XMS entry fails with `91h` (already allocated). With DOS low, `umbhigh` and `noemshigh` instead verify that a client can claim, release and reclaim the HMA. |
 
-All eleven boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). PCE remains the prerequisite emulator for the broader suite; it cannot execute EMM386.
+All thirteen EMM386 boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). Separately, [check_himem](../../test/check_himem) attempts to load EMM386 on the PCE XT after PCEHIMEM. The 8086 cannot run the monitor: EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.

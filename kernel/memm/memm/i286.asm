@@ -282,14 +282,14 @@ Is386	proc	FAR
 	pushf
 	pop	ax			; look at what really went into flags
 	test	ax,08000h		;Q: was high bit set ?
-	jnz	IsNot386_exit		;  Y: 8086/8088
+	jnz	short IsNot386_exit	;  Y: 8086/8088
 	mov	ax,07000h		;  N: try to set the NT/IOPL bits
 	push	ax
 	popf				;      ... in the flags
 	pushf
 	pop	ax			; look at actual flags
 	test	ax,07000h		; Q: any high bits set ?
-	jz	IsNot386_exit		;   N: 80286
+	jz	short IsNot386_exit	;   N: 80286
 					;   Y: 80386
 Is386_exit:
 	popf				; restore flags
