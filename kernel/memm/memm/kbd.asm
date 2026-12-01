@@ -233,7 +233,7 @@ KeyMapTable	label	word
 
 	db	0,0			;0
 	dw	BufferFull
-	db	esc,esc 		;1
+	db	EscChar,EscChar		;1
 	dw	SpecKey
 	db	"1","!" 		;2
 	dw	Keys$2$13

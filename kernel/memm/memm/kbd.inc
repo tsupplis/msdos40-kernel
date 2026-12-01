@@ -43,7 +43,7 @@ endif
 ;
 
 
-esc		equ	1bh
+EscChar		equ	1bh
 
 
 KbData		equ	60h	; I/O Ports for keyboard
