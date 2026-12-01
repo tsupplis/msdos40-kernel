@@ -157,7 +157,7 @@ NOTKTRAN:				; 2/13/KK				;AN000;
 	CallResident FCB_Ret_OK
         RET
 
-EndProc FindFirstFCB
+EndProc FindFirstFCB,NoCheck	; alternate exits consume the saved drive
 
 ; Inputs:
 ;	DS:DX points to unopenned FCB returned by $DIR_SEARCH_FIRST

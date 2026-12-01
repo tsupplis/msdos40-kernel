@@ -364,7 +364,7 @@ Procedure   DirFromSFT,NEAR
 PopDone:
 	RestoreReg  <DI,ES>
 	return
-EndProc DirFromSFT
+EndProc DirFromSFT,NoCheck	; success and PopDone each consume the saved pointer
 
 Break	<DOS_Commit - update directory entries>
 

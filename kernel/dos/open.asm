@@ -368,7 +368,7 @@ no_fastseek:
 	CallResident LCritDisk
 
 	JMP SetOpenMode
-EndProc OpenLocal
+EndProc OpenLocal,NoCheck	; access rejection and FillSFT each restore SI,DS
 
 
 

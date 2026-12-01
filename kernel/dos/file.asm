@@ -286,7 +286,7 @@ NORERR: 						;AN000;
 ;; File Tagging DOS 4.00
 	JMP FileReturnError 	; no free, return error
 
-EndProc OpenHandle
+EndProc OpenHandle,NoCheck	; shared AccessFile exits consume the entry argument
 
 BREAK <CreateHandle - create a brand-new file>
 
@@ -311,7 +311,7 @@ ENDIF					;AN000;
 AccessSet:
 	mov	SAttrib,attr_hidden+attr_system
 	JMP	AccessFile		; use good ol' open
-EndProc CreateHandle
+EndProc CreateHandle,NoCheck	; AccessFile consumes the saved attributes
 
 BREAK <FileAttributes - change file attributes>
 ;
@@ -499,7 +499,7 @@ ENDIF					;AN000;
 	SaveReg <CX>			; Save attributes on stack
 	MOV	CX,OFFSET DOSGroup:DOS_Create_New   ; routine to call
 	JMP	AccessSet		; use good ol' open
-EndProc CreateNewHandle
+EndProc CreateNewHandle,NoCheck	; AccessSet passes the saved attributes to AccessFile
 
 Break	<HexToAsciz - convert a number to hex and store it in memory>
 

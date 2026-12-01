@@ -450,7 +450,7 @@ entry	SetRootSearch
 	MOV	WORD PTR [DIRSEC+2],0		      ;F.C. >32mb
 	CLC
 	return
-EndProc SetDirectorySearch
+EndProc SetDirectorySearch,NoCheck	; error and UNP_OK each restore SI
 DOSCODE ENDS
 DOSEND SEGMENT BYTE PUBLIC 'DOSEND'
         PUBLIC DirEntries

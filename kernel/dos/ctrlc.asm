@@ -650,7 +650,8 @@ NOSWAP2:
 	invoke	$Get_interrupt_vector	; and who to go to
 
 	POP	CX			; get ThisPDB
-	SaveReg <ES,BX> 		; save return address
+	PUSH	ES			; saved into ExitHold at reset_return
+	PUSH	BX
 
 	MOV	BX,[CurrentPDB] 	; get currentPDB
 	MOV	DS,BX

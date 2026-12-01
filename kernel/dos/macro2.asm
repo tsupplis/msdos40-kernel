@@ -1124,7 +1124,7 @@ DoSet:
 	MOV	WORD PTR ThisDPB,DI
 	MOV	WORD PTR ThisDPB+2,ES
 	return
-EndProc SplicePath
+EndProc SplicePath,NoCheck	; splice success discards the old CDS; failure restores it
 
 
 

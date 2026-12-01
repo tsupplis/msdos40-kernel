@@ -463,7 +463,7 @@ MakeEndShare:
 ; If Share_check fails, then we have an internal ERROR!!!!!
 ;
         return
-EndProc CreateNode
+EndProc CreateNode,NoCheck	; both ShareEnter outcomes unwind BX,SI,CX,AX
 
 ; Inputs:
 ;       [THISSFT] set

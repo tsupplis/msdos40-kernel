@@ -363,7 +363,7 @@ DoDiv:
 	JMP	DivDone 		;15 total=35
 ENDIF
 
-EndProc MAPCLUSTER
+EndProc MAPCLUSTER,NoCheck	; MAPRET and MAP_POP each unwind four words
 
 
 ; Count data clusters 2..dpb_max_cluster. ES:BP is the DPB, CX is its
