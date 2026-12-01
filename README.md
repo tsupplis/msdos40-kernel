@@ -10,8 +10,9 @@ This version of DOS legitimately focuses on 8088/86, 80286 and early 80386 but i
 - NuXT PC
 - Orchid 286
 
-_**Status Summary v1.8.0**: We already have:_
+_**Status Summary v1.9.0**: We already have:_
 - _native `HIMEM.SYS` for XMS 2.0 on AT-compatible 286 and later systems. and extended memory management of vdisk, ramdrive and smartdrv moved to XMS_
+- _EMM386 functionalities in line with DOS 5.0 (XMS usage, UMB, LIM 4.0, VCPI, Configurability), Early Availability_
 - _HMA,UMB support with placement configurability for a large part of DOS and installed drivers and software (Up to 615KB of free application memory)_
 - _all common commands are in line with DOS 5.0 with a few DOS 6.22 commands added._
 - _support for up to 8 hard drives._
@@ -20,7 +21,6 @@ _**Status Summary v1.8.0**: We already have:_
 _Some deliverate choice are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
 _The remaining gaps are in the work:_
-- _completion of emm386 functionalities in line with DOS 5.0_
 - _setver_
 - _more to UMB and HMA_
 
@@ -165,7 +165,7 @@ The batch comparison covers `CALL` with arguments, `ECHO` and leading `@`, `FOR 
 |---|---|
 | `ansi` | Cursor positioning and position reports use the active video page. `HELP ANSI.SYS` documents cursor control, position reporting and erase sequences. |
 | `himem` | Brand new Native XMS 2.0 on AT-compatible 286 and later systems. Manages A20, the HMA for `DOS=HIGH`, and extended-memory blocks. [MIT license](kernel/himem/LICENSE.md). |
-| [`emm386`](kernel/memm/README.md) | Provides EMS on a 386 or later with an XMS manager. `RAM` supplies EMS and UMBs; `NOEMS` supplies UMBs without reserving an EMS frame. |
+| [`emm386`](kernel/memm/README.md) | Provides EMS on a 386 or later with an XMS manager. `RAM` supplies EMS and UMBs; `NOEMS` supplies UMBs without reserving an EMS frame, VCPI. |
 | `ramdrive` | `/E` creates the RAM disk in XMS. `/A` selects EMS. |
 | `smardrv` | Uses XMS for the disk cache by default. `/A` selects EMS. |
 | `umbs` | Supplies upper memory from configured ranges of mapped RAM. Load after `HIMEM.SYS` to use XMS and UMBs together. [Public domain, Marco van.Zwetselaar](kernel/umbs/LICENSE.md), Original USE!UMBS sources are in the component source directory in full and have been adapted to MASM |
