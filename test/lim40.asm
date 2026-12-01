@@ -235,6 +235,39 @@ after_jump:
     ems 5d00h
     ems 5900h
     ems 5d02h                   ; relinquish key
+    ; Fill every remaining slot without consuming EMS pages. Exercise the
+    ; last name/handle/save-map records and then restore the caller's count.
+    ems 5402h
+    sub bx,[count]
+    jbe failed
+    mov cx,bx
+    mov bp,cx
+.fill_handles:
+    xor bx,bx
+    ems 5a00h
+    push dx
+    loop .fill_handles
+    ems 5a00h,85h
+    pop dx
+    push dx
+    mov si,last_name
+    ems 5301h
+    mov di,table
+    ems 5300h
+    mov cx,8
+    mov si,last_name
+    repe cmpsb
+    jne failed
+    ems 4700h
+    ems 4800h
+    mov cx,bp
+.free_handles:
+    pop dx
+    ems 4500h
+    loop .free_handles
+    ems 4b00h
+    cmp bx,[count]
+    jne failed
     mov dx,ok
     mov ah,09h
     int 21h
@@ -425,6 +458,7 @@ fn_hex db '0000, AH='
 status_hex db '00',13,10,'$'
 operation dw 0
 count dw 0
+last_name db 'LASTSLOT'
 free dw 0
 handle dw 0
 keeper dw 0

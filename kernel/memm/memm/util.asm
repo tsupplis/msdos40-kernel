@@ -65,7 +65,6 @@ _DATA	SEGMENT
 
 extrn	TEXT_Seg:word		; segment for _TEXT
 extrn	GDT_Seg:word		; segment for GDT
-extrn	TSS_Seg:word		; segment address of TSS
 extrn	Page_Dir:word		; 32-bit address of Page Directory Table
 
 extrn	Active_Status:byte
@@ -151,14 +150,6 @@ GoVirtual	proc	near
 ;
 ;   init VDM state variables
 ;
-	push	es
-	mov	ax,[TSS_Seg]
-	mov	es,ax			; ES -> TSS
-	call	A20_Trap_Init		; init a20 line watch
-	call	RR_Trap_Init		; init return to real watch
-	call	OEM_Trap_Init		; init any other I/O port watches
-	pop	es
-
 	mov	[Active_Status],1
 
 	call	InitDMA 		; init DMA watcher
@@ -237,8 +228,19 @@ pm1:
 	mov	ax, VDMD_GSEL
 	mov	ds, ax
 	assume	ds:DGROUP
-	mov	es, ax
-	assume	es:DGROUP
+
+; On every entry the TSS may be in XMS. Use the protected-mode alias,
+; not a real-mode segment left over from installation.
+	push	bx			; saved virtual-mode SS
+	mov	ax,TSSD_GSEL
+	mov	es,ax
+	xor	bx,bx
+	mov	eax,cr3
+	mov	dword ptr es:[bx.TSS386_CR3],eax
+	call	A20_Trap_Init
+	call	RR_Trap_Init
+	call	OEM_Trap_Init
+	pop	bx
 
 ;
 ; reset NT bit so IRET won't attempt a task switch

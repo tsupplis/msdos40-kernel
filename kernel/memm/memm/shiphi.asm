@@ -311,9 +311,14 @@ MEMREQ	    proc    near
 	sub	ax,seg PAGESEG		    ; this is the first segment of the
 					    ; region which is to be moved.
 
+ifdef NOHIMEM
+	add	ax,P_SIZE/16 + 63	    ; destination alignment, then ceil to KiB
+	shr	ax,6
+else
 	add	ax, (P_SIZE/16 -1)	     ; to round it up to next page bdry
 	shr	ax, 6			    ; find the size in K
 	add	ax,16			    ; throw in 4 more pages for safety
+endif
 	mov	cx,ax			    ; and return the size needed
 ;
 	pop	ax

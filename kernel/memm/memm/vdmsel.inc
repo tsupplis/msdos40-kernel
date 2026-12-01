@@ -97,6 +97,7 @@ OEM2_GSEL	equ	120h OR TAB_GDT 	; OEM specific selector
 OEM3_GSEL	equ	128h OR TAB_GDT 	; OEM specific selector
 USER1_GSEL	equ	130h OR TAB_GDT		; USER data structure 
 FLAT_GSEL	equ	138h OR TAB_GDT		; VCPI linear addressing
+LIMD_GSEL	equ	140h OR TAB_GDT		; private LIM data view
 
 .list	; end of VDMSEL.INC
 

@@ -31,6 +31,9 @@ endif
 EMS_PAGE_KB	equ	16
 EMS_PAGE_BYTES	equ	EMS_PAGE_KB * 1024
 ABOVE_HMA	equ	110000h		; first aligned EMS frame above the HMA
+LIM_TABLE_KB	equ	8		; two private pages, only when LIM is installed
+LIM_VIEW	equ	01100000h	; host-only DGROUP alias, beyond the OEM mapping
+LIM_TABLE_OFF	equ	0e000h		; last two pages of that view
 ; Upper-memory installation modes. Zero retains the original EMS-only path.
 UMB_RAM		equ	1		; EMS plus upper memory
 UMB_NOEMS	equ	2		; upper memory only, no LIM frame or device

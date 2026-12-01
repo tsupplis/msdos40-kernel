@@ -44,11 +44,8 @@
 ;   MEMM is ON (system in Virtual mode),  INT 67H calls transition to protected
 ;   mode and the EMM_pEntry entry point.  EMM_pEntry sets up the same stack
 ;   conditions as the generic int67_Entry dispatcher and calls the appropriate
-;   EMM function.   Some EMM functions cannot be executed in protected mode.
-;   These functions are called by reflecting the INT 67H to the real/virtual
-;   mode entry point.	EMM functions which are executed in PROTECTED mode
-;   will take less time (they don't suffer the extra time to reflect the
-;   INT 67H).
+;   EMM function. LIM services run with a private selector for the XMS
+;   tables; the real-mode vector still permits client interrupt chaining.
 ;
 ;******************************************************************************
 .lfcond
@@ -80,21 +77,6 @@
 FALSE	equ	0
 TRUE	equ	not FALSE
 
-;
-;   these EMM functions are handled in protected mode
-;
-EMM_MAP_PAGE		equ	44h	; map handle page
-EMM_RELEASE		equ	45h	; release handle and retire its mappings
-EMM_RESTORE		equ	48h	; restore page map
-EMM_GET_SET		equ	4Eh	; get/set page map
-EMM_GET_SET_PARTIAL	equ	4Fh	; get/set partial page map
-EMM_MAP_PAGE_ARRAY	equ	50h	; map handle page array
-EMM_RESIZE		equ	51h	; a shrink can retire mappings
-EMM_ALTER_MAP_JUMP	equ	55h	; alter mapping and jump
-EMM_ALTER_MAP_CALL	equ	56h	; alter mapping and call
-EMM_MOVE_XCHG_MEM	equ	57h	; move/xchg memory region
-EMM_ALTER_MAP_REG_SET	equ	5Bh	; alternate map register set
-
 EMM_HW_MALFUNCTION	equ	81h	;
 
 ;******************************************************************************
@@ -124,36 +106,12 @@ _DATA	ends
 
 _TEXT	segment
 
-extrn	int67_Entry:far		; it's far because we need CS on stack too
+extrn	dispatch_vector:word
 extrn	vcpi_vm:near
 extrn	GoVirtual:near
 extrn	ErrHndlr:near
 extrn	hw_int:near
 extrn	RRProc:near
-
-extrn	_GetStatus:near
-extrn	_GetPageFrameAddress:near
-extrn	_GetUnallocatedPageCount:near
-extrn	_AllocatePages:near
-extrn	_MapHandlePage:near
-extrn	_DeallocatePages:near
-extrn	_ReallocatePages:near
-extrn	_GetEMMVersion:near
-extrn	_SavePageMap:near
-extrn	_RestorePageMap:near
-extrn	_GetPageMappingRegisterIOArray:near
-extrn	_GetLogicalToPhysicalPageTrans:near
-extrn	_GetEMMHandleCount:near
-extrn	_GetEMMHandlePages:near
-extrn	_GetAllEMMHandlePages:near
-extrn	_GetSetPageMap:near
-
-extrn	_GetSetPartial:near
-extrn	_MapHandleArray:near
-extrn	_AlterMapAndJump:near
-extrn	_AlterMapAndCall:near
-extrn	_MoveExchangeMemory:near
-extrn	_AlternateMapRegisterSet:near
 
 _TEXT	ends
 
@@ -176,44 +134,6 @@ _DATA	ends
 _TEXT	segment
 	assume	cs:_TEXT, ds:DGROUP, es:DGROUP
 ;******************************************************************************
-;	protected mode dispatch table
-;   Release and resize run here so the allocator can retire live PTEs.
-;	MapHandlePage,RestorePageMap,GetSetPageMap,GetSetPartial,
-;	MapHandleArray,MoveExchangeMemory,AlterMapAndJump,
-;	AlterMapAndCall and AlternateMapRegisterSet are protected mode ONLY.
-;******************************************************************************
-EpE_Dispatch	label	word
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:_MapHandlePage		;44h
-	dw	offset _TEXT:_DeallocatePages		;45h
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:_RestorePageMap		;48h
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:_GetSetPageMap		;4eh
-	dw	offset _TEXT:_GetSetPartial		;4fh
-	dw	offset _TEXT:_MapHandleArray		;50h
-	dw	offset _TEXT:_ReallocatePages		;51h
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:_AlterMapAndJump		;55h
-	dw	offset _TEXT:_AlterMapAndCall		;56h
-	dw	offset _TEXT:_MoveExchangeMemory	;57h
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:_AlternateMapRegisterSet	;5bh
-	dw	offset _TEXT:EpE_Null
-	dw	offset _TEXT:EpE_Null
-
 	page
 ;******************************************************************************
 ;	EMM_pEntry - protected mode entry point for EMM function calls
@@ -227,10 +147,6 @@ EpE_Dispatch	label	word
 ;			registers as set by EMM functions
 ;		else
 ;			reflect int 67 to virtual mode EMM code
-;
-;	NOTE: *****
-;		Allocate(43h) pages and get I/O map (49h)
-;		MUST be reflected to Virtual mode.
 ;
 ;	USED:	none
 ;
@@ -284,6 +200,10 @@ vcpi_direct:
 ;
 EpE_chk_func:
 	HwTabUnlock		; unlock ROM
+	push	LIMD_GSEL
+	pop	ds
+	push	LIMD_GSEL
+	pop	es
 
 	push	[bp.VTFO+VMTF_FS]		; client FS
 	push	[bp.VTFO+VMTF_GS]		; client GS
@@ -319,7 +239,7 @@ EpE_jump:
 	xchg	ah,al		; AH = function code again
 	and	si,00FFh	; SI = function #
 	shl	si,1		; SI = table offset
-	call	CS:EpE_Dispatch[si] ; call function
+	call	CS:dispatch_vector[si]
 
 	;
 	; check to see if we need to patch CS:IP on the iretd stack frame
@@ -354,10 +274,6 @@ EpE_No_Patch:
 
 	iretd			; return to virtual mode caller
 ;
-;  Null function - do nothing (should not get to here)
-EpE_Null:
-	ret			; return after doing nothing
-;
 ; EMM error handling
 ;
 EpE_inv_exit:				; set invalid function code error
@@ -383,56 +299,9 @@ EMM_pEntry	endp
 EMM_rLINK	proc	far
 
 	;
-	;   check for protected mode ONLY function
-	;
-	cmp	ah,0deh
-	je	ErE_GoProt
-	cmp	ah,EMM_MAP_PAGE 	;Q: map handle page function ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_RELEASE
-	je	ErE_GoProt
-	cmp	ah,EMM_RESIZE
-	je	ErE_GoProt
-	cmp	ah,EMM_RESTORE		;Q: restore page map function ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_GET_SET		;Q: get/set page map function ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_GET_SET_PARTIAL	;Q: get/set partial function ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_MAP_PAGE_ARRAY	;Q: map handle page array ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_ALTER_MAP_JUMP	;Q: alter map and jump ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_ALTER_MAP_CALL	;Q: alter map and call ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_MOVE_XCHG_MEM	;Q: move/xchg memory region ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-	cmp	ah,EMM_ALTER_MAP_REG_SET;Q: alternate map register set ?
-	je	ErE_GoProt		;  Y: do it in protected mode
-					;  N: do it in real/virtual mode
-	;
-	;   here for real/virtual mode functions
-	;
-	push	fs
-	push	gs
-	push	es
-	push	ds
-	push	00		; PFlag => real mode call to EMM functions
-	push	seg DGROUP
-	pop	ds		; set DS = DGROUP
-	call	int67_Entry	;   call dispatcher
-	add	sp,2		; drop PFlag arg
-	pop	ds		; restore seg regs
-	pop	es
-	pop	gs
-	pop	fs
-	ret			; and return
-
-	;
 	;   Here if protected mode function called via real IDT
 	;	- set EMM flag and go for it...
 	;
-ErE_GoProt:
 	push	ds
 	push	seg DGROUP
 	pop	ds			; DS = DGROUP

@@ -48,7 +48,7 @@ org 100h
     sub ax,dx
     cmp ax,80
     jb failed
-    cmp ax,80+128+64            ; UMBs + DMA alignment + monitor, not 1 MiB EMS
+    cmp ax,80+128+42            ; fixed fixture: paging/TSS fit; no 8 KiB LIM reservation
     ja failed
 %endif
     mov ah,08h                  ; ordinary XMS calls still reach HIMEM

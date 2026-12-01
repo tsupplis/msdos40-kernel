@@ -145,6 +145,7 @@ GDT_ENTRY	0, 0, 0, D_DATA0		; OEM3 entry
 GDT_ENTRY	0, 0, 0, D_DATA0		; USER1 entry
 	dw	0ffffh,0
 	db	0,D_DATA0,0cfh,0		; FLAT_GSEL: base 0, limit 4 GiB
+	GDT_ENTRY 0,0,0,0			; LIMD_GSEL, absent for NOEMS
 
 	public	GDTLEN
 GDTLEN		equ	$ - gdtstart

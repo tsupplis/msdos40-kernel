@@ -18,9 +18,16 @@ org 100h
         je pce
         cmp ax,0200h
         jne other
-        cmp bx,1
+        cmp bx,0401h              ; HIMEM compatibility revision, not XMS level
         jne bad
         cmp dx,1
+        jne bad
+        mov bx,0ffffh
+        mov ax,4308h              ; works directly and through the UMB provider
+        int 2fh
+        cmp ax,4343h
+        jne bad
+        cmp bx,0101h              ; BH=no extra delay, BL=IBM AT 8042
         jne bad
         mov dx,0ffffh
         mov ah,8

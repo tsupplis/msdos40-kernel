@@ -55,6 +55,7 @@
 ;
 	include	vdmseg.inc
 	include emmdef.inc
+	include emm386.inc
 
 FALSE	equ	0
 TRUE	equ	not FALSE
@@ -104,6 +105,7 @@ extrn	CurRegSet:word
 extrn	FRS_free:byte
 
 extrn	_handle_table:word
+extrn	_save_map:word, _Handle_Name_Table:word, msg_flag:word
 extrn	_handle_count:word
 
 _DATA	ends
@@ -117,6 +119,23 @@ endif
 
 LAST	segment
 extrn	mappable_segs:byte
+extrn	CopyLimTables:near
+	public	lim_frs, lim_bytes
+lim_frs	label	byte
+	rept	FRS_COUNT
+	FRS_struc <>
+	endm
+lim_saves label byte
+	rept	HANDLE_CNT
+	SaveMap_struc <>
+	endm
+lim_handles label byte
+	rept	HANDLE_CNT
+	HandleTable_struc <>
+	endm
+lim_names dq	HANDLE_CNT dup (0)
+lim_bytes equ	$ - lim_frs
+	.errnz	(lim_bytes GT LIM_TABLE_KB*1024)
 LAST	ends
 
 _TEXT	segment
@@ -143,22 +162,6 @@ LAST	ends
 ;******************************************************************************
 ;******************************************************************************
 ;
-; Get_FRS_window - get pointer to Fast Register Set window
-;
-;	ENTRY:	Reg - points to an FRS_struc
-;
-;	EXIT:	Reg - points to FRS_window entry in the structure
-;
-;	USES:	Reg
-;
-;******************************************************************************
-Get_FRS_window	MACRO	Reg
-
-	mov	Reg, word ptr [CurRegSet]	; just offset (assume dgroup)
-	add	Reg, FRS_window			; points to FRS window entries
-	ENDM
-
-;******************************************************************************
 ;**init_PAGE_FRAME_BASE: macro to fill in the page_frame_base array.  this
 ;  array contains the selector:offset into page table. The selector is already
 ;  initialised.  So the offset of each of the physical pages into the page
@@ -580,11 +583,29 @@ EMIN_9:
 ;
 ; initialize FRS_array
 ;
-	lea	si,FRS_array		; DS:SI <-- FRS_array
-	mov	[si.FRS_alloc], 1	; mark FRS set 0 as allocated
+; The private selector mirrors the live low data with its original page
+; offset. Its last two linear pages start at a load-dependent near offset.
+	mov	ax,ds
+	shl	ax,4
+	and	ax,0fffh
+	mov	si,LIM_TABLE_OFF
+	sub	si,ax
+	cmp	si,[_emm_brk]
+	jae	EMIN_tables_fit
+	or	[msg_flag],MEM_ERR_MSG
+	jmp	EMIN_done
+EMIN_tables_fit:
+	mov	[FRS_array],si
+	mov	[CurRegSet],si
+	lea	ax,[si+(lim_saves-lim_frs)]
+	mov	[_save_map],ax
+	lea	ax,[si+(lim_handles-lim_frs)]
+	mov	[_handle_table],ax
+	lea	ax,[si+(lim_names-lim_frs)]
+	mov	[_Handle_Name_Table],ax
+	mov	word ptr cs:[lim_frs+FRS_alloc],1
 	mov	[CurRegSetn], 0		; use FRS set 0
 	mov	[FRS_free], FRS_COUNT-1	; one less FRS set
-	mov	word ptr [CurRegSet], SI; save current FRS pointer
 
 ;
 ; NOW for some Handle 0 initialisation.  We have to reclaim the pages we
@@ -622,8 +643,8 @@ EMIN_9:
     ; fix entry for handle 0 in handle table
     ;
 	mov	dx, [_emmpt_start]
-	mov	_handle_table[0],dx ; offset into emm_page array
-	mov	_handle_table[2],cx ; number of pages
+	mov	word ptr cs:[lim_handles],dx
+	mov	word ptr cs:[lim_handles+2],cx
     ;
     ; handle_count needs to be incremented to indicate that handle 0 is
     ; allocated
@@ -641,18 +662,25 @@ EMIN_9:
 ; di = pointer into FRS. bx = physical page number. si = pointer into emm_page
 ; cx = number of pages mapped.
 ;
-	mov	si,_handle_table[0] ; get pointer into emm_page
+	mov	si,word ptr cs:[lim_handles]
 	shl	si,1		    ; emm_page is a word array
 	add	si,[_emm_page]	    ;
     ;
-	GET_FRS_WINDOW	di	    ; get pointer to FRS area
+	mov	di,offset LAST:lim_frs + FRS_window
 
 	mov	bx,cs:[first_sys_ppage]
 	shl	bx,1
 	add	di,bx		    ;
     ;
+	push	es
+	push	cs
+	pop	es
 	cld
 	rep	movsw
+	pop	es
+	call	CopyLimTables
+	test	[msg_flag],MEM_ERR_MSG
+	jnz	EMIN_done
     ;
 ;
 ; the way we have allocated the pages we don't need to  update the Page table

@@ -1385,9 +1385,16 @@ _GetCRSEntry	proc near
 	mov	bx, WORD PTR Arg1
 	shl	bx, 1		                ; each FRS entry is a word
 	Get_FRS_Window	DI	                ; di = address of Current FRS
+	test	di,di
+	mov	ax,0ffffh			; NOEMS has no register set
+	jz	short GCR_done
 	add	di, bx
+	push	ds
+	push	LIMD_GSEL
+	pop	ds
 	mov	ax, word ptr [di]               ; load FRS entry
-
+	pop	ds
+GCR_done:
 	pop	di
 	pop	bp
 	ret

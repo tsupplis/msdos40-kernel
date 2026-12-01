@@ -30,7 +30,7 @@ query:  les bx,[cs:xms]
         mov dx,[cs:held]
         mov cx,[cs:bios_kb]
 %endif
-%ifdef HIGH_LOCK
+%ifdef FAIL_INSTALL
         mov si,[cs:injections]
 %endif
 %ifdef TABLE_MOVE_GDT
@@ -44,10 +44,7 @@ old67 dd 0
 held dw 0
 bios_kb dw 0
 %endif
-%ifdef HIGH_LOCK
-; Test-only XMS entry: perform the real lock, but report a base below
-; 16 MiB whose EMS extent would cross the monitor's address limit.
-; Cleanup must therefore unlock AND free a real HIMEM allocation.
+%ifdef FAIL_INSTALL
 old2f dd 0
 injections dw 0
 multiplex:
@@ -55,10 +52,19 @@ multiplex:
         jne .chain
         push cs
         pop es
-        mov bx,high_lock
+        mov bx,xms_fault
         iret
 .chain: jmp far [cs:old2f]
-high_lock:
+xms_fault:
+%ifdef FAIL_LIM_COPY
+        cmp ah,0bh              ; first XMS move after XMSHOLD installed its hook
+        jne .chain
+        inc word [cs:injections]
+        xor ax,ax
+        mov bl,0a7h
+        retf
+%else
+        ; Perform the real lock, then report an extent crossing 16 MiB.
         cmp ah,0ch
         jne .chain
         call far [cs:xms]
@@ -68,6 +74,7 @@ high_lock:
         xor bx,bx
         inc word [cs:injections]
 .done:  retf
+%endif
 .chain: jmp far [cs:xms]
 %endif
 %ifdef TABLE_MOVE_GDT
@@ -192,7 +199,7 @@ entry:  push ax
         mov ax,2560h
         mov dx,query
         int 21h
-%ifdef HIGH_LOCK
+%ifdef FAIL_INSTALL
         mov ax,352fh
         int 21h
         mov [old2f],bx

@@ -6,8 +6,8 @@ org 100h
     mov [entry],bx
     mov [entry+2],es
     mov [handle],dx
-%ifdef HIGH_LOCK
-    cmp si,1                    ; reached the real lock before refusal
+%ifdef FAIL_INSTALL
+    cmp si,1                    ; the selected XMS fault was injected
     jne bad
 %endif
 %ifdef TABLE_MOVE_GDT
@@ -32,7 +32,7 @@ org 100h
 
     mov ah,08h
     call far [entry]            ; DX = total free KiB now
-%ifdef HIGH_LOCK
+%ifdef FAIL_INSTALL
     cmp dx,[baseline]           ; HIMEM cannot free a still-locked block
     jne bad
 %else

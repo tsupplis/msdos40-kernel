@@ -90,7 +90,7 @@ found:
         inc     dx
 revision:
         mov     ax,0200h
-        mov     bx,0001h
+        mov     bx,0401h                ; HIMEM compatibility revision, not XMS level
 hma_done:
         popf
         ret

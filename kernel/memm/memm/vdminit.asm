@@ -63,6 +63,7 @@ page	58,132
 	include desc.inc
 	include instr386.inc
 	include page.inc
+	include emm386.inc
 
 FALSE		equ	0
 TRUE		equ	not FALSE
@@ -75,6 +76,7 @@ LF		equ	0ah
 _DATA	SEGMENT
 extrn	P_TABLE_CNT:abs
 extrn	ELOff:word		; offset of LL buffer
+extrn	_emm_brk:word
 _DATA	ENDS
 
 _TEXT SEGMENT
@@ -107,6 +109,7 @@ extrn	SetPageEntry:near
 extrn	MapUmb:near
 extrn	get_init_a20_state:near
 extrn	OEM_Init_Diag_Page:near
+extrn	lim_physical:dword
 LAST	ENDS
 
 ;******************************************************************************
@@ -497,6 +500,7 @@ setL_tentry:
 ; OEMPROC to modify the last page table to point at the diagnostics segment
 ;
 	call	OEM_Init_Diag_Page
+	call	InitLimView
 ;
 ; all done with page dir and table setup
 ;  set up page directory and page table selectors
@@ -522,6 +526,54 @@ setL_tentry:
 	pop	ax
 	ret
 InitPages endp
+
+; LIM's small-model C and assembly use 16-bit near pointers. Only the LIM
+; dispatcher and DMA map lookup use this selector. Real/V86 and the VCPI
+; client keep the original low DGROUP; both views share the same counters
+; and variable page lists. Nothing is mapped here for NOEMS.
+InitLimView proc near
+	cmp	cs:[lim_physical],0
+	je	ILV_done
+	pushad
+	push	es
+	mov	ax,ds
+	movzx	eax,ax
+	shl	eax,4
+	mov	dx,ax
+	and	dx,P_SIZE-1		; descriptor base offset within first page
+	and	eax,not (P_SIZE-1)
+	or	al,P_PRES or P_WRITE	; supervisor-only aliases
+	mov	cx,[_emm_brk]
+	add	cx,dx
+	add	cx,P_SIZE-1
+	shr	cx,12
+	mov	di,LIM_VIEW shr 10	; byte offset in first five page tables
+	cld
+ILV_low:
+	stosd
+	add	eax,P_SIZE
+	loop	ILV_low
+	mov	di,(LIM_VIEW + LIM_TABLE_OFF) shr 10
+	mov	eax,cs:[lim_physical]
+	or	al,P_PRES or P_WRITE
+	mov	cx,LIM_TABLE_KB/4
+ILV_high:
+	stosd
+	add	eax,P_SIZE
+	loop	ILV_high
+	mov	ax,GDT
+	mov	es,ax
+	mov	bx,LIMD_GSEL
+	mov	cx,0			; 64 KiB
+	mov	al,(LIM_VIEW shr 16) and 0ffh
+	mov	ah,D_DATA0
+	call	SetSegDesc
+	mov	byte ptr es:[bx.BASE_XHI],LIM_VIEW shr 24
+	pop	es
+	popad
+ILV_done:
+	ret
+InitLimView endp
 
 LAST	ends
 

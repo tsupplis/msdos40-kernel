@@ -33,7 +33,8 @@
 ;	physical addresses. Obtain one XMS block and keep it locked while the
 ;	driver is installed. The layout, in increasing physical addresses, is:
 ;
-;	    alignment padding | EMS pages | optional UMB pages | relocation
+;	    aligned EMS pages | optional UMB backing | LIM tables | relocation
+;	    NOEMS omits both EMS pages and LIM tables.
 ;
 ;	The XMS manager owns the HMA and the remaining extended memory.
 ;	SysAlloc accounts separately for conventional pages used by LIM 4.0.
@@ -77,6 +78,15 @@ LAST	segment
 	extrn	PlanUmb:near, umb_physical:dword
 	extrn	umb_first_seg:word, umb_span_kb:word
 	extrn	XmsReleaseError:byte
+	extrn	lim_frs:byte, lim_bytes:abs
+	public	lim_physical, CopyLimTables
+lim_physical	dd	0
+lim_move	label	byte			; XMS move descriptor, source = conventional
+		dd	lim_bytes
+		dw	0
+		dw	offset LAST:lim_frs, seg LAST
+lim_handle	dw	0
+lim_offset	dd	0
 
 ; Only failed installation needs to undo the lock. On successful installation
 ; DOS discards LAST; the physical addresses, not this bookkeeping, are resident.
@@ -156,6 +166,7 @@ xbuf_chk	proc	near
 	cmp	ax,dx			; CF = insufficient XMS, including query failure
 	ret
 xb_ems:
+	add	dx,LIM_TABLE_KB
 	add	dx,EMS_PAGE_KB		; lock address need not be page aligned
 	sub	ax,dx
 	jbe	xb_too_small
@@ -205,6 +216,7 @@ ExtAlloc	proc	near
 	mov	ax,bx
 	cmp	eax,PHYSICAL_LIMIT
 	jae	EA_failed
+	mov	cs:[lim_offset],eax	; lock base, for the block-relative XMS move
 	cmp	[umb_requested],UMB_NOEMS
 	je	EA_umb
 	add	eax,EMS_PAGE_BYTES-1
@@ -238,6 +250,14 @@ EA_umb:
 	shl	edx,10
 	add	eax,edx
 EA_workspace:
+	cmp	[umb_requested],UMB_NOEMS
+	je	EA_monitor
+	mov	cs:[lim_physical],eax	; EMS and UMB backing both end on a page
+	sub	eax,cs:[lim_offset]
+	mov	cs:[lim_offset],eax
+	mov	eax,cs:[lim_physical]
+	add	eax,LIM_TABLE_KB*1024
+EA_monitor:
 	movzx	ecx,cs:[reloc_kb]
 	mov	edx,ecx
 	shl	edx,10
@@ -252,6 +272,25 @@ EA_failed:
 	stc
 	ret
 ExtAlloc	endp
+
+; Copy the initialized LIM image before DOS discards LAST. Independent of
+; the optional BIOS move: even the low paging-table fallback uses XMS here.
+CopyLimTables proc near
+	push	ds
+	mov	ax,cs:[xms_handle]
+	mov	cs:[lim_handle],ax
+	push	cs
+	pop	ds
+	mov	si,offset LAST:lim_move
+	mov	ah,0bh
+	call	cs:[xms_entry]
+	pop	ds
+	cmp	ax,1
+	je	CLT_done
+	or	[msg_flag],MEM_ERR_MSG
+CLT_done:
+	ret
+CopyLimTables endp
 
 ;******************************************************************************
 ; DeallocMem - unwind a failed installation, in reverse acquisition order.

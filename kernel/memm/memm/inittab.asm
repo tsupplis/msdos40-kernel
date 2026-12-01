@@ -498,7 +498,7 @@ else
     ; its length
     ;
 	mov	ax,seg LAST
-	sub	ax,seg PAGESEG
+	sub	ax,[PageD_Seg]		; copy from aligned directory through TSS
 	shl	ax,4
 	mov	cx,ax
     ;
@@ -574,6 +574,23 @@ set_entries:
 	mov	ah,D_DATA0
 	mov	bx,PAGET_GSEL
 	call	SetSegDesc			; set up page table descriptor
+
+; The TSS follows the paging area. Publish its two descriptors only after
+; the whole copy succeeds; the BIOS error path still uses the original TSS.
+	mov	ax,seg TSS
+	sub	ax,[PageD_Seg]
+	movzx	eax,ax
+	shl	eax,4
+	add	eax,dword ptr [Page_Dir]
+	mov	dx,ax
+	shr	eax,16
+	mov	cx,TSSLEN
+	mov	ah,D_386TSS0
+	mov	bx,TSS_GSEL
+	call	SetSegDesc
+	mov	ah,D_DATA0
+	mov	bx,TSSD_GSEL
+	call	SetSegDesc
     ;
     ; if we succeed in shifting the page tables up the ground is clear for us
     ; to shrink the driver even more to the point where the variable emm data

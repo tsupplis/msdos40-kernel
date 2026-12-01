@@ -13,8 +13,9 @@ DEVICE=C:\DOS\HIMEM.SYS
 | Interface | Current behavior |
 | --- | --- |
 | DOS device initialization | Requires a 286 or later. Declines to install over an existing XMS provider. |
-| INT 2Fh, AX=4300h / 4310h | Reports installation and returns the far XMS entry point. Other requests chain to the previous interrupt handler. |
-| XMS 00h | Returns interface version 0200h, driver revision 0001h and DX=1 if an HMA exists. Before the first grant, this is a BIOS size estimate. |
+| INT 2Fh, AX=4300h / 4310h | Reports installation and returns the far XMS entry point. Unrecognized requests chain to the previous interrupt handler. |
+| INT 2Fh, AX=4308h | Identifies the A20 handler without changing the gate: AL=43h, BL=1 (IBM AT keyboard controller), BH=1 (no extra hardware delay). The driver polls the gate itself. |
+| XMS 00h | Returns XMS interface version 0200h in AX, HIMEM compatibility revision 0401h in BX and DX=1 if an HMA exists. Before the first grant, this is a BIOS size estimate. |
 | XMS 01h / 02h | Request or release the whole HMA. Errors include 81h for a legacy conflict, 82h for A20 failure, 90h for insufficient memory, 91h for an existing owner and 93h for release without an owner. |
 | XMS 03h / 04h | Acquire or release the global A20 hold. Repeated enables count once. Global disable returns BL=94h if the gate remains on. |
 | XMS 05h / 06h | Acquire or release a local A20 hold. Holds nest. An unmatched release, counter overflow or controller failure returns BL=82h. |

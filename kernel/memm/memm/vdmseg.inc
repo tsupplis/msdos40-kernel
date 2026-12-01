@@ -115,10 +115,6 @@ LDT		ENDS
 IDT		SEGMENT PARA USE16 COMMON
 IDT		ENDS
 
-;*	Task State Segment
-TSS		SEGMENT PARA USE16 COMMON
-TSS		ENDS
-
 ;*	Contains initialized variables and variables used at startup.
 _DATA		SEGMENT WORD USE16 PUBLIC 'DATA'
 _DATA		ENDS
@@ -148,9 +144,13 @@ _TEXT		ENDS
 VDATA		SEGMENT WORD USE16 PUBLIC 'VDATA'
 VDATA		ENDS
 
-;*	Contains initialized variables and variables used at startup.
+;*	InitTab moves the aligned page directory through the end of the TSS
+;	to locked XMS in one copy. LINK groups both by their PAGES class.
 PAGESEG 	SEGMENT PARA USE16 PUBLIC 'PAGES'
 PAGESEG 	ENDS
+
+TSS		SEGMENT PARA USE16 COMMON 'PAGES'
+TSS		ENDS
 
 ;*	Initialization code and variables.  Used for data later.
 ;	Must be last segment.

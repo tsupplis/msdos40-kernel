@@ -20,6 +20,8 @@ DEVICE=C:\DOS\HIMEM.SYS
 DEVICE=C:\DOS\EMM386.SYS 1024 RAM
 ```
 
+Load EMM386 itself with `DEVICE`, not `DEVICEHIGH`. DOS needs a UMB large enough for the entire driver file **before** it calls the driver. HIMEM alone does not provide UMBs, and EMM386 cannot use the ones it is about to create. Use `DEVICEHIGH` for drivers that follow it.
+
 Use `DOS=HIGH,UMB` instead to place the DOS kernel in the HMA as well. With either `RAM` or `NOEMS`, HIMEM retains control of the HMA; EMM386 does not claim it for its own use.
 
 Use `DEVICE=C:\DOS\EMM386.SYS NOEMS` instead if applications do not need expanded memory. `NOEMS` provides UMBs without reserving a 64 KiB frame or allocating EMS pages. It takes precedence over `RAM`, an EMS size or a frame selection. The monitor leaves INT 67h unchanged and does not publish the `EMMXXXX0` device. `DEVICEHIGH` and `LOADHIGH` still work with `DOS=UMB`; `BUFFERS /X` cannot use EMS in this mode.
@@ -36,7 +38,11 @@ XMS function `10h` grants contiguous blocks rounded up to 4 KiB; `11h` releases 
 
 ## Compatibility and memory ownership
 
-The [allocator](memm/allocmem.asm) requests one contiguous XMS block: aligned EMS pages first, optional UMB backing next, and the monitor's [relocation pool](memm/extpool.asm) last. The block stays locked while EMM386 is installed. If space is tight the allocator can reduce the EMS request to whole 16 KiB pages; it never reduces the UMB backing or monitor workspace. All three regions must be above the HMA and end at or below 16 MiB (exclusive end).
+The [allocator](memm/allocmem.asm) requests one contiguous XMS block: aligned EMS pages first, optional UMB backing next, the fixed LIM tables when EMS is enabled, and the monitor's [relocation pool](memm/extpool.asm) last. The block stays locked while EMM386 is installed. If space is tight the allocator can reduce the EMS request to whole 16 KiB pages; it never reduces the other regions. All regions must be above the HMA and end at or below 16 MiB (exclusive end).
+
+EMS-only and `RAM` use two 4 KiB XMS pages for the 255 handle records, handle names, saved maps, and 16 alternate register sets. The protected-mode LIM dispatcher and DMA lookup access them through a private data selector, not through a UMB. `NOEMS` does not reserve those pages or install the mapping. The initial table contents in the driver file are discarded after installation.
+
+The monitor moves its paging tables and 386 task-state segment (including the full 8 KiB I/O permission bitmap) into that locked block before returning unused conventional memory to DOS. If the BIOS declines the move, both remain in conventional memory. The resident size therefore depends on relocation success as well as the EMS pool size.
 
 If no XMS manager is installed, or the backing cannot be obtained or addressed, DOS continues without EMM386. Failed installation releases any acquired lock and block. There is no fallback to claiming memory through the BIOS.
 
@@ -57,6 +63,7 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `held` | [XMSHOLD](../../test/xmshold.asm) claims and fills an 8 KiB XMS block and the HMA before EMM386 loads. Before and after the EMS workload, the [probe](../../test/emsheld.asm) checks every word, verifies that a second HMA request is refused, and checks guest `ESI`, `ECX` and direction after trapped `OUTSB`/`OUTSW`, including zero-count `REP`. |
 | `noxms` | No provider: DOS reaches the guest probe without an EMS device. |
 | `rollback` | A test-only XMS entry performs a real HIMEM lock but reports an extent crossing 16 MiB. DOS boots without EMS; free XMS returns to its pre-install value and the earlier client's XMS and HMA data remain intact. |
+| `limcopyfail` | Refuse the initial XMS copy of the LIM tables. DOS must boot without EMS, recover the full pre-install free XMS, and preserve the earlier client's data. |
 | `ptfallback` | A test driver declines the BIOS move of EMM386's page tables. DOS must boot with the low tables, complete the EMS disk workload, and preserve the earlier client's XMS block and HMA. |
 | `umb` | `RAM` with one free upper window: grants retain data across EMS remapping, do not overlap other LIM windows, reject invalid releases, and can be reused as one grant. A BIOS floppy read across two 4 KiB UMB pages must match the conventional-memory read byte for byte. |
 | `umbhigh` | With `DOS=UMB`, the running `LOADHIGH` probe verifies its own code segment and a `DEVICEHIGH` driver's resident interrupt vector are both in upper memory. |
@@ -68,7 +75,7 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `raminclude`, `framex` | An explicit inclusion alone moves the automatic frame from `CC00` to `D000`; an explicit frame overlapping an exclusion refuses installation. |
 | `emsonlyrange` | LIM function `58h` advertises neither the conventional windows removed by legacy `X:` nor the upper window containing one excluded page. |
 | `lim40` | Checks registers, page contents, contexts and target/return mappings across `55h`/`56h`. Shrinking or releasing a handle must retire its mappings from live windows, alternate register sets and handle-saved contexts. `57h` checks include a cross-page transfer and conventional intervals at the page frame and the 1 MiB boundary. |
-| `memems` | Compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation; `MEM /C` and `MEM /DEBUG` agree, and the latter lists the handle. The `noems` boot checks that no EMS pool is printed. |
+| `memems` | With 1 MiB EMS, `MEM /C` must report at most 25 KiB conventional for EMM386. Compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation; `MEM /C` and `MEM /DEBUG` agree, and the latter lists the handle. The `noems` boot checks the same conventional ceiling, no EMS pool and no XMS reservation for LIM tables. |
 | `vcpi`, `vcpiram`, `novcpi` | A [VCPI client](../../test/vcpi.asm) switches to its own protected-mode environment and back twice, checks page ownership and pool recovery, and receives a relocated timer IRQ. `RAM NOVCPI VCPI` enables the interface; `RAM VCPI NOVCPI` disables it without disabling LIM. |
 
 These EMM386 boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). Separately, [check_himem](../../test/check_himem) attempts to load EMM386 on the PCE XT after PCEHIMEM. The 8086 cannot run the monitor: EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.

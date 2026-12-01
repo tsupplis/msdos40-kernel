@@ -52,6 +52,8 @@ multiplex proc far
         pushf                           ; pass the entry flags to the next ISR
         cmp     ax,4300h
         je      installed
+        cmp     ax,4308h
+        je      get_a20_handler
         cmp     ax,4309h
         je      get_table
         cmp     ax,4310h
@@ -61,6 +63,11 @@ multiplex proc far
 installed:
         popf
         mov     al,80h
+        iret
+get_a20_handler:
+        popf
+        mov     al,43h                  ; HIMEM handled the query
+        mov     bx,0101h                ; BH=no extra delay, BL=IBM AT (8042)
         iret
 get_table:
         popf
