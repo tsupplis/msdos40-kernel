@@ -10,6 +10,10 @@ org 100h
     cmp si,1                    ; reached the real lock before refusal
     jne bad
 %endif
+%ifdef TABLE_MOVE_GDT
+    cmp si,1                    ; EMM386 installed despite the declined copy
+    jne bad
+%endif
     mov [baseline],ax
     push cx                     ; BIOS KiB after the 8 KiB allocation
     mov dx,bios_msg
@@ -85,6 +89,51 @@ org 100h
     jne bad
     test bx,bx
     jnz bad
+%ifdef CHECK_OUTS
+    ; QEMU PC: 84h is the monitored delay/scratch port. Use only a
+    ; neutral diagnostic byte (also for the high lane of word writes).
+    cpu 386
+    smsw ax
+    test al,1
+    jz bad                      ; do not exercise native real-mode I/O
+    mov dx,84h
+    mov esi,12340000h+sample+4
+    mov ecx,56780002h
+    cld
+    outsb
+    cmp esi,12340000h+sample+5
+    jne bad
+    std
+    outsw
+    pushf
+    cld
+    pop ax
+    test ah,4                   ; IRET preserved guest DF
+    jz bad
+    cmp esi,12340000h+sample+3
+    jne bad
+    cmp ecx,56780002h           ; single forms do not consume CX
+    jne bad
+    rep outsw
+    cmp esi,12340000h+sample+7
+    jne bad
+    cmp ecx,56780000h
+    jne bad
+    mov cl,3
+    std
+    rep outsb
+    cld
+    cmp esi,12340000h+sample+4
+    jne bad
+    cmp ecx,56780000h
+    jne bad
+    rep outsw                   ; zero-count REP preserves SI
+    cmp esi,12340000h+sample+4
+    jne bad
+    mov dx,outs_ok
+    mov ah,9
+    int 21h
+%endif
     mov ax,4c00h
     int 21h
 bad:
@@ -114,6 +163,10 @@ hexword:
 bios_msg db 'Before EMM386 (KiB, hex): BIOS 88h=$'
 xms_msg db ', free XMS=$'
 newline db 13,10,'$'
+%ifdef CHECK_OUTS
+sample times 8 db 5ah
+outs_ok db 'OUTS index OK',13,10,'$'
+%endif
 entry dd 0
 baseline dw 0
 packet dd 8192

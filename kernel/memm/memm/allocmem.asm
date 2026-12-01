@@ -74,7 +74,7 @@ LAST	segment
 	assume	cs:LAST, ds:DGROUP, es:nothing
 	extrn	mappable_segs:byte
 	extrn	memreq:near, pool_initialise:near
-	extrn	PlanUmb:near, umb_kb:word, umb_physical:dword
+	extrn	PlanUmb:near, umb_physical:dword
 	extrn	umb_first_seg:word, umb_span_kb:word
 	extrn	XmsReleaseError:byte
 
@@ -146,21 +146,18 @@ xbuf_chk	proc	near
 	mov	cs:[reloc_kb],cx
 	mov	ah,XMS_QUERY
 	call	cs:[xms_entry]		; AX = largest contiguous free block, KiB
-	cmp	[umb_requested],UMB_NOEMS
-	jne	xb_ems
-	; No EMS pages or minimum EMS allocation. Reserve room to position
-	; the upper span at its guest offset inside a physical DMA bank.
 	mov	dx,cs:[reloc_kb]
+	cmp	cs:[umb_span_kb],0
+	je	xb_ems
 	add	dx,cs:[umb_span_kb]
 	add	dx,DMA_BANK_KB
+	cmp	[umb_requested],UMB_NOEMS
+	jne	xb_ems
 	cmp	ax,dx			; CF = insufficient XMS, including query failure
 	ret
 xb_ems:
-	sub	ax,cs:[reloc_kb]
-	jbe	xb_too_small
-	sub	ax,cs:[umb_kb]
-	jbe	xb_too_small
-	sub	ax,EMS_PAGE_KB		; lock address need not be page aligned
+	add	dx,EMS_PAGE_KB		; lock address need not be page aligned
+	sub	ax,dx
 	jbe	xb_too_small
 	and	ax,NOT (EMS_PAGE_KB-1)
 	jz	xb_too_small
@@ -169,11 +166,9 @@ xb_ems:
 	mov	[pool_size],ax
 	or	[msg_flag],SIZE_ADJ_MSG
 xb_size_ok:
-	mov	dx,[pool_size]
-	mov	[ext_size],dx
-	add	dx,cs:[reloc_kb]
-	add	dx,cs:[umb_kb]
-	add	dx,EMS_PAGE_KB
+	mov	ax,[pool_size]
+	mov	[ext_size],ax
+	add	dx,ax
 	clc
 	ret
 xb_too_small:
@@ -211,7 +206,21 @@ ExtAlloc	proc	near
 	cmp	eax,PHYSICAL_LIMIT
 	jae	EA_failed
 	cmp	[umb_requested],UMB_NOEMS
-	jne	EA_ems
+	je	EA_umb
+	add	eax,EMS_PAGE_BYTES-1
+	and	eax,NOT (EMS_PAGE_BYTES-1)
+	cmp	eax,ABOVE_HMA
+	jb	EA_failed
+	mov	ebx,eax
+	mov	[xbase_addr_l],bx
+	shr	ebx,16
+	mov	[xbase_addr_h],bl
+	movzx	edx,[ext_size]
+	shl	edx,10
+	add	eax,edx
+	cmp	cs:[umb_span_kb],0
+	je	EA_workspace
+EA_umb:
 	; Preserve guest bits 0..16, so a legal 64/128 KiB DMA transfer
 	; through a UMB cannot wrap the physical controller address counter.
 	movzx	ecx,cs:[umb_first_seg]
@@ -226,24 +235,9 @@ ExtAlloc	proc	near
 	cmp	eax,ABOVE_HMA
 	jb	EA_failed
 	movzx	edx,cs:[umb_span_kb]
-	jmp	short EA_workspace
-EA_ems:
-	add	eax,EMS_PAGE_BYTES-1
-	and	eax,NOT (EMS_PAGE_BYTES-1)
-	cmp	eax,ABOVE_HMA
-	jb	EA_failed
-	mov	ebx,eax			; EMS base
-	movzx	edx,[ext_size]
 	shl	edx,10
 	add	eax,edx
-	mov	cs:[umb_physical],eax	; UMB pages are never counted in ext_size
-	movzx	edx,cs:[umb_kb]
-	mov	[xbase_addr_l],bx
-	shr	ebx,16
-	mov	[xbase_addr_h],bl
 EA_workspace:
-	shl	edx,10
-	add	eax,edx			; workspace follows both sets of pages
 	movzx	ecx,cs:[reloc_kb]
 	mov	edx,ecx
 	shl	edx,10

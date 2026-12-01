@@ -84,6 +84,9 @@ _DATA	segment
 
 extrn	DMA_Pages:word		; DMA EMM pages buffer
 extrn	DMA_PAGE_COUNT:word	; number of DMA pages
+public	dma_phys_lo, dma_phys_end
+dma_phys_lo	dd 0
+dma_phys_end	dd 0
 
 extrn	xbase_addr_l:word	; 24 bit address of beginning of extended mem
 extrn	xbase_addr_h:byte	; pool of EMM pages.
@@ -265,6 +268,20 @@ endif
 IEP_Dset:
 
 	mov	DMA_Page_Count,cx
+	jcxz	IEP_done
+	; DMA_Pages indices change on swaps, but these physical bounds do not.
+	; VCPI grants are physical addresses and must always exclude this bank.
+	push	ax			; first frame index for DMA_Pg_St
+	mov	bx,ax
+	shl	bx,2
+	add	bx,[_pft386]
+	mov	eax,[bx]
+	mov	[dma_phys_lo],eax
+	movzx	eax,cx
+	shl	eax,14
+	add	eax,[dma_phys_lo]
+	mov	[dma_phys_end],eax
+	pop	ax
 	mov	di,offset DGROUP:DMA_Pages	; ES:DI ->dest array
 	cld
 DMA_Pg_St:
@@ -274,6 +291,7 @@ DMA_Pg_St:
 ;
 ;  all done
 ;
+IEP_done:
 	pop	es
 	pop	ds
 	pop	di

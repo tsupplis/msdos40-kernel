@@ -601,9 +601,8 @@ move_error:
     ;	the address of page table in lo mem
     ;
 	mov	ax,[PageT_Seg]
-	mov	cx,4
-	xor	dx,dx
-	mul	cx
+	mov	cx,10h		    ; real-mode segment is in paragraphs
+	mul	cx		    ; DX:AX = physical byte address
     ;
     ; set the entries in the page directory for these
     ;

@@ -121,6 +121,11 @@ org 100h
     pop es
     cmp word [es:0],1234h
     jne failed
+%else
+    push es
+    call check_windows
+    pop es
+%endif
     ; Read the same floppy sector into conventional and upper memory.
     ; A controller programmed with the guest segment instead of the
     ; backing address can report success without updating our UMB.
@@ -130,17 +135,14 @@ org 100h
     mov bx,sector
     call read_sector
     pop es
-    xor bx,bx
+    mov bx,0f00h                ; span two backed 4 KiB pages
     call read_sector
     mov si,sector
-    xor di,di
+    mov di,0f00h
     mov cx,256
     cld
     repe cmpsw
     jne failed
-%else
-    call check_windows
-%endif
     mov dx,1
     call request
     test ax,ax
@@ -181,7 +183,6 @@ check_segment:
 %endif
     ret
 %ifndef DOS_UMB
-%ifdef NOEMS
 read_sector:
     mov ax,0201h
     mov cx,1
@@ -189,7 +190,7 @@ read_sector:
     int 13h
     jc failed
     ret
-%else
+%ifndef NOEMS
 ; Write two logical EMS pages through the same frame while both UMBs are
 ; live. Restore the original mapping before returning to DOS.
 remap_ems:
@@ -289,9 +290,8 @@ entry dd 0
 first dw 0
 second dw 0
 largest dw 0
-%ifdef NOEMS
 sector times 512 db 0
-%else
+%ifndef NOEMS
 handle dw 0
 limit dw 0
 windows times 64 dd 0           ; at most 64 windows in the first MiB

@@ -47,6 +47,7 @@ old_master	dq 8 dup (0)
 old_slave	dq 8 dup (0)
 	extrn _pft386:word, _emm_free:word, _total_pages:word
 	extrn _free_top:word, _free_count:word
+	extrn dma_phys_lo:dword, dma_phys_end:dword
 _DATA ends
 
 _TEXT segment
@@ -340,8 +341,9 @@ pg_free:				; _emm_free also contains conventional LIM frames
 	shl	bx,2
 	mov	si,[_pft386]
 	add	si,bx
-	cmp	dword ptr [si],ABOVE_HMA
-	jb	pg_skip
+	mov	ebx,[si]
+	call	vc_frame_eligible
+	jc	pg_skip
 	cmp	al,4
 	je	pg_reserve
 	add	edx,QUARTERS
@@ -372,8 +374,8 @@ pg_take:
 pg_high:
 	mov	ebx,[si]
 	and	bx,0f000h
-	cmp	ebx,ABOVE_HMA
-	jb	pg_hnext
+	call	vc_frame_eligible
+	jc	pg_hnext
 	add	ebx,EMS_PAGE_BYTES-P_SIZE
 	cmp	edx,ebx
 	jae	pg_hnext
@@ -420,6 +422,21 @@ pg_exit:
 	pop	ebx
 	ret
 page_service endp
+
+; CF clear if the physical frame in EBX can be pinned until DE05h.
+; DMA may exchange the contents of its bank even while LIM is otherwise idle.
+vc_frame_eligible proc near
+	cmp	ebx,ABOVE_HMA
+	jb	vc_frame_end
+	cmp	ebx,[dma_phys_lo]
+	jb	vc_frame_ok
+	cmp	ebx,[dma_phys_end]
+	ret
+vc_frame_ok:
+	clc
+vc_frame_end:
+	ret
+vc_frame_eligible endp
 
 ; DE0Bh: BX/CX are the vector bases the client has programmed into its
 ; master/slave PICs. We change only the monitor IDT, never the PICs. The

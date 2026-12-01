@@ -13,7 +13,7 @@ import time
 from hmaprobe import install_probe
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback",
+parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback", "ptfallback",
                                      "umb", "umbhigh", "umbnone", "umbprior", "noems", "noemshigh",
                                      "ramhma", "noemshma", "ramrange", "noemsrange", "raminclude",
                                      "emsonlyrange", "framex", "lim40", "memems", "vcpi", "vcpiram", "novcpi"),
@@ -69,10 +69,16 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     subprocess.run(["mformat", "-C", "-f", "1440", "-i", data, "::"], check=True)
     subprocess.run(["mcopy", "-i", data, folder / "payload.bin", "::PAYLOAD.BIN"], check=True)
     held_check = []
-    if case in ("held", "rollback"):
+    if case in ("held", "rollback", "ptfallback"):
         flags = ["-DCHECK_DATA"]
+        if case == "held":
+            flags.append("-DCHECK_OUTS")
         if case == "rollback":
             flags.append("-DHIGH_LOCK")
+        if case == "ptfallback":
+            move_gdt = re.search(r"\b[0-9A-F]+:([0-9A-F]+) +gdt_mb\b",
+                                 (root / "kernel/memm/memm/emm386.map").read_text())[1]
+            flags.append("-DTABLE_MOVE_GDT=0x" + move_gdt)
         for src, out in (("xmshold", "xmshold.sys"), ("emsheld", "emsheld.com")):
             subprocess.run(["nasm", *flags, "-f", "bin", root / f"test/{src}.asm",
                             "-o", folder / out], check=True)
@@ -214,8 +220,14 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
                 raise SystemExit(f"EMS guest did not complete; serial: {output[-512:]!r}")
         finally:
             guest.terminate()
-    if case == "held" and output.count(b"XMS DATA OK\r\n") != 2:
+    if case in ("held", "ptfallback") and output.count(b"XMS DATA OK\r\n") != 2:
         raise SystemExit("Missing held-block checks before or after EMS use")
+    if case == "held":
+        if output.count(b"OUTS index OK\r\n") != 2:
+            raise SystemExit("Missing trapped OUTS register checks")
+        print("Trapped OUTSB/OUTSW: source index, direction and REP counts OK")
+    if case == "ptfallback":
+        print("Page-table BIOS move declined; low-memory fallback and held data OK")
     if case == "lim40":
         if b"LIM 4.0 API OK\r\n" not in output:
             raise SystemExit(f"LIM probe did not complete; serial: {output!r}")

@@ -19,14 +19,11 @@
 #define HEX64K          0x10000
 #define HEX128K         0x20000
 #define HEX256K         0x40000L
-#define HEX640K         0xA0000L
 #define HEX1MB          0x100000L
 
 #define ALIGN128K       ~0x1FFFFL
 #define ALIGN64K        ~0x0FFFFL
 #define ALIGN16K        ~0x03FFFL
-
-#define MAX_PHYS_PAGES  40
 
 /* macros 
  * PT(a)       - pte from index a
@@ -38,7 +35,7 @@
  * PFT(a)      - pick up ith entry in pft386[] 
  */
 
-#define PT(a)           (GetPteFromIndex((a)))
+#define PT(a)           (GetPte((unsigned)(a)))
 #define INDEX(a)        ((((long)a)>>12) & 0x3FF)
 #define OFFSET(a)       (((long)a) & 0xFFF)
 #define LIN2PHY(l)      ((PT(INDEX(l)) & ~0xFFFL)+(long)OFFSET(l))
@@ -55,7 +52,7 @@ extern struct mappable_page mappable_pages[];
 extern long *pft386;
 extern unsigned DMA_Pages[];
 extern DMA_PAGE_COUNT;                 /* size of DMA_Pages[] */
-extern unsigned physical_page_count;
+extern unsigned mappable_page_count;
 
 /* routines imported from elimtrap.asm */
 extern long GetPte();                  /* get a PT entry given index */
@@ -64,9 +61,6 @@ extern unsigned GetCRSEntry();   /* get CurRegSet entry for given EmmPhyPage */
 extern long GetDMALinAdr();      /* Get Linear Adr for the DMA buffer */
 extern Exchange16K();                  /* exchange page contents */
 extern FatalError();
-
-/* forward declarations */
-long GetPteFromIndex();
 
 /* 
  * SwapDMAPages()
@@ -103,16 +97,8 @@ int i, j, k, bSwap,
       n16KPages;        /* # of 16K Pages involved in the DMA transfer */
 
 
-   /* NOEMS has fixed upper mappings and no LIM register sets. Their
-    * backing preserves the low 17 address bits for both DMA controllers. */
-   if (!physical_page_count) {
-      if (FromAdr >= HEX640K && FromAdr < HEX1MB)
-         return (GetPte((unsigned)INDEX(FromAdr)) & ~0xFFFL) + OFFSET(FromAdr);
-      return FromAdr;
-   }
-
    if (FromAdr < HEX256K || FromAdr >= HEX1MB) 
-      return LIN2PHY(FromAdr);   /* not in the EMM area */
+      return FromAdr;            /* outside the monitor's movable windows */
 
 /* Since the Address and count register are programmed a byte at a time
  * they might have invalid values in them (because of left overs).
@@ -123,11 +109,6 @@ int i, j, k, bSwap,
        (bXfer && (FromAdr + Len) > ((FromAdr & ALIGN128K) + HEX128K)) ||
        (!bXfer && Len > HEX64K) || (bXfer && Len > HEX128K))
       return FromAdr;   /* assume DMA registers not programmed yet */
-
-/* initialise PhyPages[] - unequal negative values */
-   for (i = 0; i < 8; i++)
-      PhyPages[i] = -(i+1);
-
 
 /* The DMA buffer is part of the Emm pool.
  * Hence we can only swap pages which are 16K in size. Hence calculate 
@@ -141,33 +122,13 @@ int i, j, k, bSwap,
    ToAdr16K = ToAdr & ALIGN16K;
    n16KPages = ((ToAdr16K - FromAdr16K)>>14) + 1; /* (ToAdr16K-FromAdr16K)/HEX16K + 1 */
 
-/* If any unmapped page in the transfer area - assume DMA registers not 
- * fully programmed yet
- */
-   for (i = 0, Adr = FromAdr16K; Adr <= ToAdr16K; Adr += HEX16K, i++)   {
-      MPIndex = EMM_MPindex[DOSPHYPAGE(Adr)];
-      if (MPIndex == -1)   /* Adr not mappable */
-         return FromAdr;
-      else  {
-         PhyPages[i] = GetCRSEntry(mappable_pages[MPIndex].physical_page);
-         if (PhyPages[i] == -1)  /* Adr not mapped currently */
-            return FromAdr;
-      }
-   }
-      
-   for (j = 0; j < i; j++) {
-      Page = PhyPages[j];
-      for (k = j+1; k < i; k++)  {
-         if (PhyPages[k] == Page) 
-            FatalError("SwapDMAPages : Two Emm pages mapped to same logical page in the xfer area");
-      }
-   }
-
-/* No unmapped page in the transfer area. Assume the Address and count registers
- * have meaningful values in them.
- */
+/* Use live PTEs even for fixed UMBs, which have no LIM window number.
+ * Both UMB layouts preserve the guest's 128K bank offset and holes. */
    Index = INDEX(FromAdr);
-   PgFrame = PT(Index) >> 12;
+   PhyAdr = PT(Index);
+   if (!(PhyAdr & 1))
+      return FromAdr;
+   PgFrame = PhyAdr >> 12;
    Offset = OFFSET(FromAdr);
    PhyAdr = (((long)PgFrame) << 12) + Offset;
 
@@ -183,7 +144,8 @@ int i, j, k, bSwap,
 /* see if these n4KPages are physically contiguous */
    bSwap = 0;
    for (i = 1; i < n4KPages; i++)   {
-      if ((PT(Index + i)>>12) != (PgFrame + i)) {
+      long pte = PT(Index + i);
+      if (!(pte & 1) || (pte >> 12) != (PgFrame + i)) {
          bSwap = 1;
          break;
       }
@@ -212,6 +174,21 @@ int i, j, k, bSwap,
 
    if (!bSwap) 
       return PhyAdr;
+
+/* Only LIM frames can be exchanged. Partially programmed DMA registers
+ * can temporarily describe a range that is not a valid movable buffer. */
+   for (i = 0, Adr = FromAdr16K; Adr <= ToAdr16K; Adr += HEX16K, i++) {
+      MPIndex = EMM_MPindex[DOSPHYPAGE(Adr)];
+      if (MPIndex == -1)
+         return FromAdr;
+      Page = GetCRSEntry(mappable_pages[MPIndex].physical_page);
+      if (Page == -1)
+         return FromAdr;
+      for (j = 0; j < i; j++)
+         if (PhyPages[j] == Page)
+            FatalError("SwapDMAPages : duplicate logical page in DMA buffer");
+      PhyPages[i] = Page;
+   }
 
 /* The DMA transfer area is not contiguous. The DMA buffer is part of the Emm
  * pool. Hence we can only swap pages which are 16K in size. n16KPages is the
@@ -247,11 +224,10 @@ FromAdr64_128k-|        |       DMAPage[0]  -->|        |
 /* corresponding DMA Page - k value in the above figure */
    DMAPageK = (FromAdr16K - FromAdr64_128K) >> 14;
    
-   ExpectedAdr = PFT(DMA_Pages[DMAPageK]);
-
    if (DMAPageK + n16KPages > DMA_PAGE_COUNT)
       FatalError("Insufficient DMA pages in the DMA Buffer");
 
+   ExpectedAdr = PFT(DMA_Pages[DMAPageK]);
    for (k = DMAPageK; k < DMAPageK + n16KPages; k++, LinAdr += HEX16K,
                                                      ExpectedAdr += HEX16K)   {
       /* Already mapped correctly ? */
@@ -276,8 +252,8 @@ unsigned DosPhyPage, /* each page 16K in size, page at 256K is Page 0 */
          EmmPhyPage, /* Phy page numbering according to Emm */
          UserPFTIndex;  /* index into pft386 for Emm phy page at LinAdr */
 
-long DMAPhyAdr, DMALinAdr;
-int i, j;
+long DMAPhyAdr;
+unsigned i, mapped;
 
 /* Updating Emm data structures */
 
@@ -297,45 +273,14 @@ int i, j;
    PFT(DMA_Pages[k]) = PFT(UserPFTIndex);
    PFT(UserPFTIndex) = DMAPhyAdr;
 
-/* Fix Page table entries .
- * The contents of the user page and DMA buffer page are exchanged always.
- *  - because a mapping for this page may exist in a saved context,
- *  - can do a one way copy if the non-existence of such a mapping is detected
- *    by scanning emm_pages[]. Will optimize this later. 8/12/88 - JHB
- *
- * The PT entry for the user page has to be updated.
- * There may or may not exist a PT entry for the DMA page. There exists
- * an entry only if there exists a mapping in the CurRegSet. If there exists
- * an entry it should be updated too.
- */
-
-/* Does PT Entry exist for the DMA buffer below 1 MB? */
-
-   for (i = 0; i < physical_page_count; i++) {
-      if (GetCRSEntry(i) == DMA_Pages[k])
-         break;
-   }
-
-   if (i == physical_page_count) {  
-      /* No Phy page mapped to the DMA page - so no pte to be updated for DMA Page */       
-      Exchange16K(LinAdr, GetDMALinAdr(DMAPhyAdr));
-      UpdateUserPTE(LinAdr, UserPFTIndex);
-   }
-   else  {
-      /* ith EmmPhyPage mapped to DMA buffer 
-       * Scan mappable_pages[] array and find the Linear address that maps to it.
-       */
-      for (j = 0; j < MAX_PHYS_PAGES; j++)   {
-         if (mappable_pages[j].physical_page == i)
-            break;
-      }
-      if (j == MAX_PHYS_PAGES)
-         FatalError(); /* invalid Phy page # - doesn't exist in mappable_pages[] */
-      else
-         DMALinAdr = ((long )mappable_pages[j].page_seg) << 4;
-      
-      Exchange16K(LinAdr, DMALinAdr);
-      ExchangePTEs(LinAdr, DMALinAdr);
+/* The exchange bank is in identity-mapped extended memory. Exchange its
+ * contents once, then rebuild every live alias of either frame by index.
+ * Saved contexts store indices and pick up the new addresses on restore. */
+   Exchange16K(LinAdr, GetDMALinAdr(DMAPhyAdr));
+   for (i = 0; i < mappable_page_count; i++) {
+      mapped = GetCRSEntry(mappable_pages[i].physical_page);
+      if (mapped == UserPFTIndex || mapped == DMA_Pages[k])
+         UpdateUserPTE((long)mappable_pages[i].page_seg << 4, mapped);
    }
    
 /* UserPFTIndex is present in DMA_Pages[] we should exchange the entries in
@@ -363,69 +308,10 @@ long pte;
 
    pte = PFT(UserPFTIndex) & ~0xfff;   /* Pg Frame Adr in 20 MSBs */
 
-   SetPteFromIndex(index, pte);
-   SetPteFromIndex(index+1, pte+HEX4K);
-   SetPteFromIndex(index+2, pte+HEX4K*2);
-   SetPteFromIndex(index+3, pte+HEX4K*3);
-}
-
-/* exchange 4 ptes at LinAdr1 and LinAdr2 */
-ExchangePTEs(LinAdr1, LinAdr2)
-long LinAdr1, LinAdr2;
-{
-unsigned index1, index2;
-long tPte;
-int i;
-
-   index1 = INDEX(LinAdr1);
-   index2 = INDEX(LinAdr2);
-   
-   for (i = 0; i < 4; i++) {
-      tPte = PT(index1+i);
-      SetPteFromIndex(index1+i, PT(index2+i));
-      SetPteFromIndex(index2+i, tPte);
-   }
-}
-
-/* sanity check on the index, and then call GetPte */
-long GetPteFromIndex(index)
-unsigned index;
-{
-unsigned i;
-long PhyAdr;
-
-   PhyAdr = ((long) index) << 12;
-   
-   if (PhyAdr < HEX256K || PhyAdr >= HEX1MB)
-      return (PhyAdr);
-   
-   i = EMM_MPindex[DOSPHYPAGE(PhyAdr)];
-
-   if (i != -1)
-      return GetPte(index);
-   else  
-      return PhyAdr; 
-}
-
-/* sanity check on the index and then call SetPte */
-SetPteFromIndex(index, pte)
-unsigned index;
-long pte;
-{
-unsigned i;
-long PhyAdr;
-
-   PhyAdr = ((long) index) << 12;
-   
-   if (PhyAdr < HEX256K || PhyAdr >= HEX1MB)
-      return;
-   
-   i = EMM_MPindex[DOSPHYPAGE(PhyAdr)];
-
-   if (i != -1)
-      return SetPte(index, pte);
-   else  
-      return;
+   SetPte(index, pte);
+   SetPte(index+1, pte+HEX4K);
+   SetPte(index+2, pte+HEX4K*2);
+   SetPte(index+3, pte+HEX4K*3);
 }
 
 

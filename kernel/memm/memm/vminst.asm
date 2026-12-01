@@ -1945,7 +1945,7 @@ EmINSW	endp
 
 
 ;******************************************************************************
-;***	EmOUTSB - emulate OUT byte string
+;***	EmOUTSB / EmOUTSW - emulate byte and word output strings
 ;
 ;	This routine emulates the OUT byte string instruction
 ;		*** this routine emulates REP instructions entirely	***
@@ -1961,16 +1961,10 @@ EmINSW	endp
 ;	USES	DS,BX,SI
 ;
 
-EmOUTSB proc	near
-;
-;;	inc	[bp.VTFOE+VMTF_EIP]	; set IP past the instruction we emulate
-	inc	si			; set IP past the
-	mov	[bp.VTFOE+VMTF_EIP], si ; instruction we emulate
-;
-;   restore SI
-;
-	pop	si
-	push	si
+PrepareOUTS proc near
+	inc	si
+	mov	[bp.VTFOE+VMTF_EIP],si	; SI was the decoder's IP
+	mov	si,[bp+GPF_ESI-GPF_EBP]	; low word of the client's saved ESI
 ;
 ;   Build a selector (VM1_GSEL) to client's DS segment.  VM1_GSEL is already set
 ;   up with limit (0FFFFh) and access (D_DATA0), so just fill in the base.
@@ -1986,84 +1980,36 @@ EmOUTSB proc	near
 	mov	bx,VM1_GSEL
 	mov	ds,bx			; DS = VM DS
 
-	test	ES:[PrefixFlag],REP_FLAG ;Q: REP prefix active ?
-	jnz	EOUTSB_loop			;  Y: go do rep instruction
-	outsb					;  N: do single instruction
-	jmp	EOUTSB_exit			;     and leave
-EOUTSB_loop:
-	cld					; assume cld
-	mov	bx,DF_FLAG
-	test	bx,word ptr [bp.VTFOE+VMTF_EFLAGS] ;Q: client's DF bit is CLD?
-	jz	EOUTSB_rep			;  Y: go ahead
-	std					;  N: set it
-EOUTSB_rep:
-	rep outsb				;   rep version
+	cld
+	test	word ptr [bp.VTFOE+VMTF_EFLAGS],DF_FLAG
+	jz	EOUTS_prefix
+	std
+EOUTS_prefix:
+	test	ES:[PrefixFlag],REP_FLAG
+	ret
+PrepareOUTS endp
 
-EOUTSB_Exit:			;
-	jmp	EmExit		; *** RETURN *** to VM client
-;
+EmOUTSB proc	near
+	call	PrepareOUTS
+	jnz	EOUTSB_rep
+	outsb
+	jmp	short EOUTS_exit
+EOUTSB_rep:
+	rep outsb
+	jmp	short EOUTS_exit
 EmOUTSB endp
 
-
-;******************************************************************************
-;***	EmOUTSW - emulate OUT word string
-;
-;	This routine emulates the OUT word string instruction
-;		*** this routine emulates REP instructions entirely	***
-;		*** within protected mode.  This effectively masks out	***
-;		*** interupts between bytes in the operation, even	***
-;		*** if the VM code had interrupts on.			***
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-;	USES	DS,BX,SI
-;
-
 EmOUTSW proc	near
-;
-;;	inc	[bp.VTFOE+VMTF_EIP]	; set IP past the instruction we emulate
-	inc	si			; set IP past the
-	mov	[bp.VTFOE+VMTF_EIP], si ; instruction we emulate
-;
-;   restore SI
-;
-	pop	si
-	push	si
-;
-;
-;   Build a selector (VM1_GSEL) to client's DS segment.  VM1_GSEL is already set
-;   up with limit (0FFFFh) and access (D_DATA0), so just fill in the base.
-;
-	mov	bx,GDTD_GSEL
-	mov	ds,bx			; DS = GDT selector
-	mov	bx,[bp.VTFOE+VMTF_DS]	; BX = VM DS (segment form)
-	shl	bx,4			; BX = low 16 bits of base
-	mov	ds:[VM1_GSEL+2],bx	; place in descriptor
-	mov	bx,[bp.VTFOE+VMTF_DS]	; BX = VM DS (again)
-	shr	bx,4			; BH = high 8 bits of base
-	mov	ds:[VM1_GSEL+4],bh	; place in descriptor
-	mov	bx,VM1_GSEL
-	mov	ds,bx			; DS = VM DS
-
-	test	ES:[PrefixFlag],REP_FLAG ;Q: REP prefix active ?
-	jnz	EOUTSW_loop			;  Y: go do rep instruction
-	outsw					;  N: do single instruction
-	jmp	EOUTSW_exit			;     and leave
-EOUTSW_loop:
-	cld					; assume cld
-	mov	bx,DF_FLAG
-	test	bx,word ptr [bp.VTFOE+VMTF_EFLAGS] ;Q: client's DF bit is CLD?
-	jz	EOUTSW_rep			;  Y: go ahead
-	std					;  N: set it
+	call	PrepareOUTS
+	jnz	EOUTSW_rep
+	outsw
+	jmp	short EOUTS_exit
 EOUTSW_rep:
-	rep outsw				;   rep version
-
-EOUTSW_Exit:			;
-	jmp	EmExit		; *** RETURN *** to VM client
-;
+	rep outsw
+EOUTS_exit:
+	cld
+	mov	[bp+GPF_ESI-GPF_EBP],si	; EmExit restores the full ESI from here
+	jmp	EmExit
 EmOUTSW endp
 
 ;******************************************************************************

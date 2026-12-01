@@ -33,6 +33,9 @@ query:  les bx,[cs:xms]
 %ifdef HIGH_LOCK
         mov si,[cs:injections]
 %endif
+%ifdef TABLE_MOVE_GDT
+        mov si,[cs:move_refusals]
+%endif
         iret
 %ifdef WATCH_EMS
 old67 dd 0
@@ -66,6 +69,36 @@ high_lock:
         inc word [cs:injections]
 .done:  retf
 .chain: jmp far [cs:xms]
+%endif
+%ifdef TABLE_MOVE_GDT
+; Decline only SHIPHI's BIOS relocation copy. MOVEB issues INT 15h
+; with ES:SI = its own CS:gdt_mb. All other BIOS calls chain normally.
+old15 dd 0
+move_refusals dw 0
+block_move:
+        pushf
+        cmp ah,87h
+        jne .chain
+        cmp si,TABLE_MOVE_GDT
+        jne .chain
+        cmp word [cs:move_refusals],0
+        jne .chain
+        push bp
+        mov bp,sp
+        push ax
+        mov ax,es
+        cmp ax,[bp+6]           ; interrupted CS, above BP, FLAGS and IP
+        pop ax
+        jne .other
+        inc word [cs:move_refusals]
+        mov ah,2                ; BIOS move error, no bytes copied
+        or word [bp+8],1        ; CF on IRET
+        pop bp
+        popf
+        iret
+.other: pop bp
+.chain: popf
+        jmp far [cs:old15]
 %endif
 strategy:
         mov [cs:request],bx
@@ -166,6 +199,15 @@ entry:  push ax
         mov [old2f+2],es
         mov dx,multiplex
         mov ax,252fh
+        int 21h
+%endif
+%ifdef TABLE_MOVE_GDT
+        mov ax,3515h
+        int 21h
+        mov [old15],bx
+        mov [old15+2],es
+        mov dx,block_move
+        mov ax,2515h
         int 21h
 %endif
         jmp short .done

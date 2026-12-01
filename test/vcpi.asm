@@ -323,6 +323,9 @@ drain:
     int 67h
     cmp ah,88h
     jne bad
+    ; VCPI exhaustion must leave the exchange bank available to LIM.
+    ; Use two of its pages for a real DMA transfer with two live aliases.
+    call dma_aliases
     mov ecx,[free]
 refill:
     sub di,4
@@ -336,6 +339,112 @@ refill:
     int 67h
     cmp bx,[ems_free]
     jne bad
+    jmp passed
+
+dma_aliases:
+    pushad
+    push es
+    mov ax,4100h
+    int 67h
+    test ah,ah
+    jnz bad
+    mov [frame],bx
+    xor si,si
+    and bh,0fh
+    cmp bh,0ch                  ; windows 0-1 would cross a 64 KiB bank
+    jne .pair
+    mov si,2
+.pair:
+    mov bx,2
+    mov ah,43h
+    int 67h
+    test ah,ah
+    jnz bad
+    mov [dma_handle],dx
+    mov ah,47h
+    int 67h
+    test ah,ah
+    jnz bad
+    xor bx,bx
+    call .map_pair
+    mov ax,si
+    call .physical
+    mov edi,edx
+    mov ax,si
+    inc ax
+    call .physical
+    cmp edi,edx                 ; enforce descending, noncontiguous frames
+    ja .read
+    mov bx,1
+    call .map_pair
+.read:
+    mov ax,si
+    shl ax,10
+    add ax,[frame]
+    mov es,ax
+    mov bx,3f00h                ; one scratch floppy sector across both frames
+    mov ax,0201h
+    mov cx,1
+    mov dx,1
+    int 13h
+    jc bad
+    mov ax,si
+    call .physical
+    mov edi,edx
+    mov ax,si
+    xor ax,2
+    call .physical
+    cmp edi,edx                 ; first alias followed the exchange
+    jne bad
+    mov ax,si
+    inc ax
+    call .physical
+    add edi,4000h
+    cmp edi,edx                 ; DMA now sees physically contiguous pages
+    jne bad
+    mov ax,si
+    inc ax
+    xor ax,2
+    call .physical
+    cmp edi,edx                 ; second alias followed it too
+    jne bad
+    mov dx,[dma_handle]
+    mov ah,48h
+    int 67h
+    test ah,ah
+    jnz bad
+    mov ah,45h
+    int 67h
+    test ah,ah
+    jnz bad
+    pop es
+    popad
+    ret
+.map_pair:
+    mov cx,4
+    mov di,si
+.window:
+    mov ax,di
+    and al,3
+    mov ah,44h
+    mov dx,[dma_handle]
+    int 67h
+    test ah,ah
+    jnz bad
+    xor bx,1
+    inc di
+    loop .window
+    ret
+.physical:
+    shl ax,2                    ; four VCPI pages per LIM window
+    mov cx,[frame]
+    shr cx,8
+    add cx,ax
+    mov ax,0de06h
+    int 67h
+    test ah,ah
+    jnz bad
+    ret
 passed:
     mov dx,ok
     mov ah,9
@@ -368,6 +477,8 @@ pd dw 0
 dos_sp dw 0
 real_seg dw 0
 ems_free dw 0
+frame dw 0
+dma_handle dw 0
 trips db 0
 irq_mask db 0
 ticked db 0

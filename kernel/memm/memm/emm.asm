@@ -84,10 +84,12 @@ TRUE	equ	not FALSE
 ;   these EMM functions are handled in protected mode
 ;
 EMM_MAP_PAGE		equ	44h	; map handle page
+EMM_RELEASE		equ	45h	; release handle and retire its mappings
 EMM_RESTORE		equ	48h	; restore page map
 EMM_GET_SET		equ	4Eh	; get/set page map
 EMM_GET_SET_PARTIAL	equ	4Fh	; get/set partial page map
 EMM_MAP_PAGE_ARRAY	equ	50h	; map handle page array
+EMM_RESIZE		equ	51h	; a shrink can retire mappings
 EMM_ALTER_MAP_JUMP	equ	55h	; alter mapping and jump
 EMM_ALTER_MAP_CALL	equ	56h	; alter mapping and call
 EMM_MOVE_XCHG_MEM	equ	57h	; move/xchg memory region
@@ -135,6 +137,7 @@ extrn	_GetUnallocatedPageCount:near
 extrn	_AllocatePages:near
 extrn	_MapHandlePage:near
 extrn	_DeallocatePages:near
+extrn	_ReallocatePages:near
 extrn	_GetEMMVersion:near
 extrn	_SavePageMap:near
 extrn	_RestorePageMap:near
@@ -174,8 +177,7 @@ _TEXT	segment
 	assume	cs:_TEXT, ds:DGROUP, es:DGROUP
 ;******************************************************************************
 ;	protected mode dispatch table
-;   allocate(43h)/deallocate(45h) pages  and get I/O map (49h)
-;	MUST be reflected to Virtual mode
+;   Release and resize run here so the allocator can retire live PTEs.
 ;	MapHandlePage,RestorePageMap,GetSetPageMap,GetSetPartial,
 ;	MapHandleArray,MoveExchangeMemory,AlterMapAndJump,
 ;	AlterMapAndCall and AlternateMapRegisterSet are protected mode ONLY.
@@ -186,7 +188,7 @@ EpE_Dispatch	label	word
 	dw	offset _TEXT:EpE_Null
 	dw	offset _TEXT:EpE_Null
 	dw	offset _TEXT:_MapHandlePage		;44h
-	dw	offset _TEXT:EpE_Null
+	dw	offset _TEXT:_DeallocatePages		;45h
 	dw	offset _TEXT:EpE_Null
 	dw	offset _TEXT:EpE_Null
 	dw	offset _TEXT:_RestorePageMap		;48h
@@ -198,7 +200,7 @@ EpE_Dispatch	label	word
 	dw	offset _TEXT:_GetSetPageMap		;4eh
 	dw	offset _TEXT:_GetSetPartial		;4fh
 	dw	offset _TEXT:_MapHandleArray		;50h
-	dw	offset _TEXT:EpE_Null
+	dw	offset _TEXT:_ReallocatePages		;51h
 	dw	offset _TEXT:EpE_Null
 	dw	offset _TEXT:EpE_Null
 	dw	offset _TEXT:EpE_Null
@@ -227,7 +229,7 @@ EpE_Dispatch	label	word
 ;			reflect int 67 to virtual mode EMM code
 ;
 ;	NOTE: *****
-;		Allocate(43h)/deallocate(44h) pages and get I/O map (49h)
+;		Allocate(43h) pages and get I/O map (49h)
 ;		MUST be reflected to Virtual mode.
 ;
 ;	USED:	none
@@ -387,6 +389,10 @@ EMM_rLINK	proc	far
 	je	ErE_GoProt
 	cmp	ah,EMM_MAP_PAGE 	;Q: map handle page function ?
 	je	ErE_GoProt		;  Y: do it in protected mode
+	cmp	ah,EMM_RELEASE
+	je	ErE_GoProt
+	cmp	ah,EMM_RESIZE
+	je	ErE_GoProt
 	cmp	ah,EMM_RESTORE		;Q: restore page map function ?
 	je	ErE_GoProt		;  Y: do it in protected mode
 	cmp	ah,EMM_GET_SET		;Q: get/set page map function ?
@@ -435,6 +441,11 @@ ErE_GoProt:
 ;	mov	[_map_known],TRUE	;  N: set global auto mode flag
 	call	_AutoUpdate		;      go into virtual mode
 					;      and call function
+	cmp	[Active_Status],0	; a real-mode caller cannot edit live PTEs
+	jne	ErE_Pcall
+	pop	ds
+	mov	ah,EMM_HW_MALFUNCTION
+	ret
 ErE_Pcall:
 	mov	[EMM_Flag],TRUE 	; set flag
 	pop	ds			; restore DS

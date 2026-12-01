@@ -119,10 +119,13 @@ but VCPI free space drops by only 4 KiB. The remaining three quarters are
 available to VCPI. LIM gets the frame back only after its last quarter is
 freed. `MEM` and `DE03h` are therefore not interchangeable measurements.
 
-Only XMS-backed EMS frames are eligible. Conventional LIM frames, the HMA,
-UMB backing and the monitor workspace are not returned by `DE04h`. The
-client must free its own pages before exit; there is no per-process cleanup
-or isolation between cooperating clients.
+Only XMS-backed EMS frames **outside the ISA DMA exchange bank** are
+eligible. The bank (up to 128 KiB) remains available to LIM, which can move
+its contents when a DMA transfer needs contiguous memory. VCPI cannot move
+a physical address already given to a client. For a small EMS pool this
+can mean `DE03h` reports zero even with LIM pages free. The HMA,
+conventional LIM frames, UMB backing and monitor workspace are also
+excluded. Clients must free their own pages before exit.
 
 For IRQ relocation, the client programs the PICs and tells the server the
 new vector bases **without enabling interrupts between those operations**.
@@ -145,7 +148,7 @@ then run `test/check_ems` with one of these arguments:
 
 | Test | What it checks on a QEMU 486 |
 |---|---|
-| `vcpi` | Default EMS configuration. Two protected-mode round trips, mapped data, IF on return, debug-register access, rejection of foreign and twice-freed pages, pool exhaustion and recovery. The guest reprograms the master PIC, receives a real emulated PIT interrupt at vector `88h`, then restores the BIOS mapping. |
+| `vcpi` | Default EMS configuration. Two protected-mode round trips, mapped data, IF on return, debug registers and invalid frees. With VCPI exhausted, LIM still supplies DMA frames; a floppy-sector read checks physical continuity and both live aliases. The guest releases the grants, verifies the counts, and also checks a real PIT interrupt at relocated vector `88h`. |
 | `vcpiram` | The same client with `RAM NOVCPI VCPI`: explicit re-enabling, UMB grants, EMS and VCPI coexist. |
 | `novcpi` | With `RAM VCPI NOVCPI`, VCPI detection fails while LIM still works. |
 | `noems` | Explicit `VCPI` cannot override UMB-only mode or take over the previous INT 67h vector. |

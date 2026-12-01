@@ -232,6 +232,7 @@ extern  unsigned far		*dest_addr();		/* get ES:DI far ptr */
 extern	unsigned		wcopy();
 extern	unsigned		copyout();
 extern	void			reallocate();
+extern	void			retire_maps(unsigned short *, unsigned);
 
 
 /******************************************************************************
@@ -303,6 +304,7 @@ register struct handle_ptr *hp;
 	unsigned			h_size;
 
 	if (hp->page_count == 0) return ;
+	retire_maps(emm_page + hp->page_index, hp->page_count);
 	/*
 	 * copy freed pages to top of free stack 
 	 */

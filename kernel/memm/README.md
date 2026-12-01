@@ -40,7 +40,7 @@ The [allocator](memm/allocmem.asm) requests one contiguous XMS block: aligned EM
 
 If no XMS manager is installed, or the backing cannot be obtained or addressed, DOS continues without EMM386. Failed installation releases any acquired lock and block. There is no fallback to claiming memory through the BIOS.
 
-In `NOEMS`, the XMS request is the span from the first to the last eligible page (including any intervening holes), plus 128 KiB for DMA alignment and the monitor workspace. Only eligible pages are mapped. Preserving the low 17 bits of their addresses lets the virtual DMA handler translate UMB transfers without introducing a physical 64/128 KiB boundary crossing.
+In both `RAM` and `NOEMS`, UMB backing covers the span from the first to the last eligible page (including any intervening holes), plus 128 KiB of alignment space. Only eligible pages are mapped. Preserving the low 17 address bits keeps a legal contiguous UMB transfer in the same 64/128 KiB DMA bank. Unlike a movable LIM window, a UMB uses its fixed page-table mapping for DMA.
 
 The [DOS 5.0 compatibility project](https://github.com/tsupplis/msdos40-kernel/issues/22) extends the existing monitor, not the DOS kernel:
 
@@ -54,10 +54,11 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | Mode | Guest assertion |
 |---|---|
 | `active`, `low` | With native HIMEM, two EMS pages mapped into the same window retain distinct data. A named handle can be found and released. DOS recovers from a read error and the copied file persists byte for byte with `BUFFERS /X` or `/X /L`. |
-| `held` | [XMSHOLD](../../test/xmshold.asm) claims and fills an 8 KiB XMS block and the HMA before EMM386 loads. The [probe](../../test/emsheld.asm) verifies every word of both regions and checks that another HMA request is refused before and after the EMS workload. |
+| `held` | [XMSHOLD](../../test/xmshold.asm) claims and fills an 8 KiB XMS block and the HMA before EMM386 loads. Before and after the EMS workload, the [probe](../../test/emsheld.asm) checks every word, verifies that a second HMA request is refused, and checks guest `ESI`, `ECX` and direction after trapped `OUTSB`/`OUTSW`, including zero-count `REP`. |
 | `noxms` | No provider: DOS reaches the guest probe without an EMS device. |
 | `rollback` | A test-only XMS entry performs a real HIMEM lock but reports an extent crossing 16 MiB. DOS boots without EMS; free XMS returns to its pre-install value and the earlier client's XMS and HMA data remain intact. |
-| `umb` | `RAM` with one free upper window: grants retain data across EMS remapping, do not overlap other LIM windows, reject invalid releases, and can be freed and reused as one grant. |
+| `ptfallback` | A test driver declines the BIOS move of EMM386's page tables. DOS must boot with the low tables, complete the EMS disk workload, and preserve the earlier client's XMS block and HMA. |
+| `umb` | `RAM` with one free upper window: grants retain data across EMS remapping, do not overlap other LIM windows, reject invalid releases, and can be reused as one grant. A BIOS floppy read across two 4 KiB UMB pages must match the conventional-memory read byte for byte. |
 | `umbhigh` | With `DOS=UMB`, the running `LOADHIGH` probe verifies its own code segment and a `DEVICEHIGH` driver's resident interrupt vector are both in upper memory. |
 | `umbnone`, `umbprior` | Excluding the spare window, or preloading another UMB provider, prevents `RAM` from installing. DOS boots; in the latter case the prior provider still grants its original block. |
 | `noems` | On the same layout as `umb`, the largest grant grows from 16 to 80 KiB. Check the original INT 67h vector, no EMS device or EMS buffer cache, bounded XMS use after a second install attempt, and a BIOS floppy read into a granted UMB. |
@@ -66,7 +67,7 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `ramrange`, `noemsrange` | [Probe](../../test/emsrange.asm) obtains exactly 4 KiB at `CC00` and 8 KiB at `CE00`, separated by the excluded `CD00` page. Opposite switch orders give the same grants; video and ROM inclusions and an overlength exclusion add or remove no pages. |
 | `raminclude`, `framex` | An explicit inclusion alone moves the automatic frame from `CC00` to `D000`; an explicit frame overlapping an exclusion refuses installation. |
 | `emsonlyrange` | LIM function `58h` advertises neither the conventional windows removed by legacy `X:` nor the upper window containing one excluded page. |
-| `lim40` | Checks returned registers, distinct mapped page contents, saved contexts, target/return mappings and interrupt state across `55h`/`56h`, a five-byte move/exchange spanning 16 KiB, and resource counts after release. Then runs the normal DOS EMS disk workload. |
+| `lim40` | Checks registers, page contents, contexts and target/return mappings across `55h`/`56h`. Shrinking or releasing a handle must retire its mappings from live windows, alternate register sets and handle-saved contexts. `57h` checks include a cross-page transfer and conventional intervals at the page frame and the 1 MiB boundary. |
 | `memems` | Compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation; `MEM /C` and `MEM /DEBUG` agree, and the latter lists the handle. The `noems` boot checks that no EMS pool is printed. |
 | `vcpi`, `vcpiram`, `novcpi` | A [VCPI client](../../test/vcpi.asm) switches to its own protected-mode environment and back twice, checks page ownership and pool recovery, and receives a relocated timer IRQ. `RAM NOVCPI VCPI` enables the interface; `RAM VCPI NOVCPI` disables it without disabling LIM. |
 

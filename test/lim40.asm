@@ -117,6 +117,7 @@ org 100h
     jne failed
     cmp byte [es:4002h],5
     jne failed
+    call check_intervals
 
     ; Map-and-jump lands at the supplied address instead of falling through.
     mov [jump_seg],cs
@@ -175,12 +176,7 @@ after_jump:
 .found:
     cmp ax,3
     jne failed
-    mov bx,1
-    ems 5100h
-    ems 4c00h
-    cmp bx,1
-    jne failed
-    ems 4500h
+    call check_retirement
     ems 4c00h,83h
     ems 5801h
     mov [windows],cx
@@ -252,6 +248,140 @@ in_call:
     mov [seen],ax
     retf
 
+; The destination is an invalid EMS handle. A valid conventional source
+; therefore reports 83h; no transfer can take place, even on an old driver.
+check_intervals:
+    mov si,bounds
+    mov ax,[frame]
+    dec ax
+    mov [bound_seg],ax          ; last byte below the frame
+    ems 5700h,83h
+    inc dword [bounds]          ; one byte now overlaps the frame
+    ems 5701h,94h
+    mov ax,[frame]
+    mov [bound_seg],ax
+    mov word [bound_off],0
+    movzx eax,ax
+    shl eax,4
+    mov ebx,0f0000h
+    sub ebx,eax
+    mov [bounds],ebx            ; spans the frame, ends above E0000h
+    ems 5700h,94h
+    mov ax,[frame]
+    add ax,1000h                ; first byte beyond the four windows
+    mov [bound_seg],ax
+    mov dword [bounds],1
+    ems 5701h,83h
+    mov word [bound_seg],0ffffh
+    mov word [bound_off],0fh    ; last byte below 1 MiB
+    ems 5700h,83h
+    inc dword [bounds]
+    ems 5700h,0a2h
+    ret
+
+check_retirement:
+    mov di,full
+    ems 4e00h                   ; preserve the caller's original map
+    mov bx,0ffffh
+    ems 4400h
+    ems 4401h
+    ems 4402h
+    mov di,partial
+    call capture                ; expected after releasing the whole handle
+    xor bx,bx
+    ems 4400h
+    mov di,swapped
+    call capture                ; expected after shrinking to logical page 0
+    mov bx,2
+    ems 4401h
+    ems 4402h                   ; two live aliases of the tail page
+    ems 5b03h                   ; inactive set inherits both aliases
+    mov [alt_set],bl
+    xor bx,bx
+    ems 5a00h
+    mov [keeper],dx
+    ems 4700h                   ; another handle saves the aliases
+
+    mov dx,[handle]
+    mov word [call_desc],shrink_callback
+    mov word [other],0          ; valid old-map list: page 0 into window 0
+    mov si,call_desc
+    ems 5600h
+    ems 4c00h
+    cmp bx,1
+    jne failed
+    mov si,swapped
+    call check_capture
+    mov dx,[keeper]
+    ems 4800h
+    mov si,swapped
+    call check_capture
+    ems 4700h                   ; save surviving page for the release check
+    mov bl,[alt_set]
+    ems 5b01h
+    mov si,swapped
+    call check_capture
+
+    mov dx,[handle]
+    ems 4500h
+    mov si,partial
+    call check_capture
+    mov dx,[keeper]
+    ems 4800h
+    mov si,partial
+    call check_capture
+    xor bx,bx
+    mov es,bx
+    xor di,di
+    ems 5b01h                   ; reactivate default set, no external map
+    push ds
+    pop es
+    mov si,partial
+    call check_capture
+    mov bl,[alt_set]
+    ems 5b04h
+    ems 4500h                   ; discard context keeper
+    mov si,full
+    ems 4e01h
+    mov dx,[handle]
+    ret
+
+shrink_callback:
+    mov bx,1
+    ems 5100h
+    retf
+
+; Compare opaque LIM map bytes and all twelve live 4 KiB translations for
+; windows 0..2 in this LIM+VCPI guest. Never dereference a retired window.
+check_capture:
+    mov di,table
+    call capture
+    mov cx,di
+    sub cx,table
+    mov di,table
+    cld
+    repe cmpsb
+    jne failed
+    ret
+capture:
+    push dx
+    ems 4e03h
+    movzx bx,al
+    ems 4e00h
+    add di,bx
+    mov cx,[frame]
+    shr cx,8
+    mov bx,12
+.translation:
+    ems 0de06h
+    mov [di],edx
+    add di,4
+    inc cx
+    dec bx
+    jnz .translation
+    pop dx
+    ret
+
 flags_failed:
     push word [caller_flags]     ; allow DOS to print the mismatch
     popf
@@ -297,6 +427,7 @@ operation dw 0
 count dw 0
 free dw 0
 handle dw 0
+keeper dw 0
 frame dw 0
 seen dw 0
 saved_sp dw 0
@@ -329,6 +460,13 @@ region_seg dw 0
 region_handle dw 0
     dw 3ffeh,0
 bytes db 11h,22h,33h,44h,55h
+bounds dd 1
+    db 0
+    dw 0
+bound_off dw 0fh
+bound_seg dw 0
+    db 1
+    dw 0ffffh,0,0
 info times 5 dw 0
 partial times 256 db 0
 full times 256 db 0

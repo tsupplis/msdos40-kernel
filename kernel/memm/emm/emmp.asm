@@ -50,6 +50,7 @@ page	58,132
 ;******************************************************************************
 _TEXT	segment
 	public	_MapHandlePage
+	public	_retire_maps
 	public	_SavePageMap
 	public	_RestorePageMap
 	public	_GetSetPageMap
@@ -502,6 +503,77 @@ unmap_page_exit:
 	pop	es
 	ret
 unmap_page	endp
+
+; Called in protected mode, before free_pages recycles or compacts its list.
+; Contexts store frame IDs, not handle-relative logical pages. A saved map
+; may therefore refer to a page belonging to a handle other than its owner.
+_retire_maps proc near
+	push	bp
+	mov	bp,sp
+	push	si
+	push	di
+	push	ds
+	pop	es
+	cld
+	mov	bx,offset DGROUP:FRS_array
+	mov	dx,FRS_COUNT
+rm_frs:
+	cmp	[bx.FRS_alloc],0
+	je	short rm_next_frs
+	mov	cx,[_physical_page_count]
+	call	rm_entries		; FRS_window starts at offset zero
+rm_next_frs:
+	add	bx,size FRS_struc
+	dec	dx
+	jnz	rm_frs
+
+	mov	bx,offset DGROUP:_save_map
+	mov	dx,[_handle_table_size]
+rm_save:
+	cmp	[bx.s_handle],NULL_HANDLE
+	je	short rm_next_save
+	add	bx,s_map
+	mov	cx,EMM32_PHYS_PAGES
+	call	rm_entries
+	sub	bx,s_map
+rm_next_save:
+	add	bx,size SaveMap_struc
+	dec	dx
+	jnz	rm_save
+	mov	eax,cr3
+	mov	cr3,eax
+	pop	di
+	pop	si
+	pop	bp
+	ret
+
+; DS:BX -> map, CX = number of entries. C arguments are the near pointer
+; and word count of the released slice. No contiguous frame-ID assumption.
+rm_entries:
+	xor	si,si
+	jcxz	rm_done
+rm_entry:
+	mov	ax,[bx+si]
+	cmp	ax,NULL_PAGE
+	je	short rm_next
+	push	cx
+	mov	di,[bp+4]
+	mov	cx,[bp+6]
+	repne scasw
+	pop	cx
+	jne	short rm_next
+	mov	word ptr [bx+si],NULL_PAGE
+	cmp	bx,word ptr [CurRegSet]
+	jne	short rm_next
+	mov	ax,si
+	shr	ax,1
+	call	unmap_page		; restore all four PTEs of this live alias
+rm_next:
+	add	si,2
+	loop	rm_entry
+rm_done:
+	ret
+_retire_maps endp
 
 	page
 ;**********************************************************************
@@ -1441,21 +1513,9 @@ _AlterMapAndCall    PROC    NEAR
 	pop	di
 	pop	ds
 	;
-	; save FRS context on stack
-	;
-	movzx	ecx, [_cntxt_bytes]
-	get_space_from_stack	CX		; ES:DI <-- space on stack
-
-	push	si
-	push	di
-	get_FRS_Window		SI		; DS:SI <-- mapping context
-	shr	ecx, 1				; move words
-	rep movsw
-
-	pop	di
-	pop	si
-	;
-	; map new mapping
+	; Only the caller's logical old-map list is applied on return.
+	; A snapshot of raw frame IDs would outlive releases in the callback.
+	; Map new mapping.
 	;
 	push	bx
 	push	ax
@@ -1549,11 +1609,9 @@ AMC_map_Error:
 	;
 	; mapping error occur : restore state and exit
 	;
-	movzx	ecx, [_cntxt_bytes]
 	push	es
 	pop	ds				; DS:SI <-- stack
 	xchg	si, di
-	release_space_to_stack	CX		; DS:SI <-- space on stack
 	;
 	movzx	ecx, byte ptr gs:[di.mac_old_page_map_len]  ; CX = Length of old map
 	shl	cx, 2				; CX * 4 (4 bytes each entry)
@@ -1579,8 +1637,6 @@ AMC_Stack_Fram_Size:
 	add	ax, 1 + (3+5)*2		; map length
 			       		; + 3 words already pushed by EMM_rEntry
 			       		; + 5 registers pushed
-	add	al, [_cntxt_bytes]		; FRS context
-	adc	ah, 0
 	mov	word ptr [bp.rBX], ax
 	ret
 
@@ -1618,8 +1674,7 @@ AMC_return_address proc	far
 	; In Protected Mode Now
 	;
 	pushad				; saves all regs
-	mov	ax, sp			; saves stack frame address
-	mov	[_regp], ax		; to _regp
+	mov	di,sp			; this trap's pushad frame, not the last INT 67h
 
 	mov	esi, dword ptr [bp.VTFOE.VMTF_ESP]	; clients's ESP
 	mov	ax, word ptr [bp.VTFOE.VMTF_SS]		; client's SS
@@ -1640,23 +1695,9 @@ AMC_return_address proc	far
 	mov	dx, ax				; EMM handle
 	lodsw					; subfunction code
 	;
-	; restore mapping context
+	; map old mapping, validating logical pages against the current handle
 	;
 	push	ax
-
-	push	es
-	pop	ds			; DGROUP
-	get_FRS_Window	DI		; ES:DI <-- FRS mapping context regs
-	push	fs
-	pop	ds			; DS:SI <-- client's stack
-	xor	ch, ch
-	mov	cl, ES:[_cntxt_bytes]
-	shr	cx, 1			; move word
-	cld
-	rep movsw
-	;
-	; map old mapping
-	;
 	lodsb
 	mov	ah, 0
 	mov	cx, ax			; length
@@ -1664,9 +1705,9 @@ AMC_return_address proc	far
 	push	si
 	push	cx
 	push	bp
-	mov	bp, [_regp]		; setup pushad frame first
 	push	es
 	pop	ds			; DS <-- DGROUP
+	mov	bp,di			; return old-map status in this frame's AH
 	call	MapHandleArray_Entry_2	; map it
 	pop	bp
 	pop	cx
@@ -1696,11 +1737,6 @@ AMC_return_address proc	far
 	pop	ebx
 	pop	ebp
 	add	esp, 4			; discard "error" code
-	;
-	; set return status
-	;
-	mov	ah, OK
-
 	iretd
 
 AMC_return_address endp
@@ -2494,7 +2530,7 @@ _MoveExchangeMemory endp
 ;	destination memory descriptor structures.
 ;
 ;   ENTRY:
-;	CX    = move length
+;	ECX   = move length
 ;	DS:DI = Move/Exchange memory descriptor data structure (source or dest)
 ;	FS    = MEMM's data segment
 ;   EXIT:
@@ -2550,15 +2586,18 @@ ME_Map_Conventional:
 	mov	edi, edx		    ; Use EDI for test
 	add	edi, ecx		    ; EDI = Base + Move length
 	cmp	edi, 100000h		    ; Q: Is there wraparound?
-	jae	SHORT ME_Map_Inv_Wraparound ;	 Y: Error
+	ja	SHORT ME_Map_Inv_Wraparound ; exclusive end may be exactly 1 MiB
 	cmp	fs:[_page_frame_pages], 0   ; Is there a page frame?
 	je	short No_EMM_Overlap	    ;	 no, no problem
-	cmp	edi, 0E0000h		    ; Q: Is move ABOVE EMM area?
-	jae	SHORT No_EMM_Overlap	    ;	 Y: That's not a problem
 	movzx	eax, fs:[PF_Base]	    ; Where page frame starts
 	shl	eax, 4
-	cmp	edi, eax		    ; Q: Does move run into EMM area?
-	ja	SHORT ME_Map_Inv_Overlap    ;	 Y: Error
+	cmp	edi, eax		    ; buffer ends at or below frame start?
+	jbe	SHORT No_EMM_Overlap
+	movzx	edi, fs:[_page_frame_pages]
+	shl	edi, 14			    ; 16 KiB per frame window
+	add	edi, eax		    ; exclusive end of configured frame
+	cmp	edx, edi		    ; buffer starts below frame end?
+	jb	SHORT ME_Map_Inv_Overlap
 No_EMM_Overlap:
 					    ;	 N: Everything is okie dokie
 ME_Map_OK:

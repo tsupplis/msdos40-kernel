@@ -12,7 +12,7 @@
 	include page.inc
 
 	public	PlanUmb, MapUmb, InstallUmb
-	public	umb_requested, umb_kb, umb_physical
+	public	umb_requested, umb_physical
 	public	umb_first_seg, umb_span_kb
 
 WINDOW_PARAS	equ	0400h		; one 16 KiB LIM window
@@ -163,7 +163,6 @@ R_CODE	ends
 LAST	segment
 	assume	cs:LAST, ds:DGROUP, es:nothing
 	extrn	mappable_segs:byte, range_flags:byte
-umb_kb		dw	0
 umb_physical	dd	0
 umb_first_seg	dw	0		; first selected page, in scan order
 umb_span_kb	dw	0		; distance through last page, including gaps
@@ -206,9 +205,7 @@ pu_select:
 	mov	di,bx
 	shr	di,10
 	mov	cs:mappable_segs[di],PAGE_NOT_MAPPABLE
-	cmp	[umb_requested],UMB_NOEMS
-	jne	pu_count		; RAM packs its backing pages consecutively
-	cmp	cs:[umb_kb],0
+	cmp	cs:[umb_first_seg],0
 	jne	pu_grow
 	mov	cs:[umb_first_seg],bx
 pu_grow:
@@ -217,14 +214,12 @@ pu_grow:
 	add	ax,PAGE_PARAS
 	shr	ax,6			; paragraphs to KiB
 	mov	cs:[umb_span_kb],ax
-pu_count:
-	add	cs:[umb_kb],P_SIZE / 1024
 pu_next:
 	inc	si
 	add	bx,PAGE_PARAS
 	cmp	bx,UMB_END
 	jb	pu_scan
-	cmp	cs:[umb_kb],1		; CF set if no page survived
+	cmp	cs:[umb_span_kb],1	; CF set if no page survived
 	ret
 pu_failed:
 	stc
@@ -235,11 +230,10 @@ PlanUmb	endp
 ; identity PTEs reserved by PlanUmb, in increasing XMS backing order.
 ; Preserve all registers; leave the caller's page-table cursor unchanged.
 MapUmb	proc	near
-	cmp	cs:[umb_kb],0		; ordinary EMS keeps the identity mapping
+	cmp	cs:[umb_span_kb],0	; ordinary EMS keeps the identity mapping
 	je	mu_done
 	pushad
 	push	ds
-	mov	dl,[umb_requested]	; DS still addresses DGROUP
 	push	seg R_CODE
 	pop	ds
 	assume	ds:R_CODE
@@ -252,13 +246,8 @@ mu_page:
 	jz	mu_next
 	mov	es:[di],eax
 	mov	umb_pages[bx],0
-	jmp	short mu_advance
 mu_next:
-	cmp	dl,UMB_NOEMS		; fixed NOEMS layout retains gaps for DMA
-	jne	mu_cursor
-mu_advance:
-	add	eax,P_SIZE
-mu_cursor:
+	add	eax,P_SIZE		; preserve guest DMA offsets, including holes
 	add	di,4
 	inc	bx
 	cmp	bx,UMB_PAGE_COUNT
