@@ -449,7 +449,8 @@ EndParam:
 ;
 
 NEEDENV:
-	SaveReg <DS,DI>
+	PUSH	DS
+	PUSH	DI
 	MOV	DI,OFFSET TRANGROUP:ID		; temp spot for name
 	ADD	AL,'0'                          ; reconvert character
 	STOSB					; store it in appropriate place
@@ -476,7 +477,9 @@ IF  IBMCOPYRIGHT
 	pop	ds
 ELSE
 	pop	ds
-	jc	LineTooL
+	jnc	short UnmatchedFits
+	jmp	TooLong				; AL is the CR already consumed
+UnmatchedFits:
 ENDIF
 	jmp	SavBatByt
 
@@ -533,8 +536,8 @@ IF  IBMCOPYRIGHT
 GETENV6:
 	POP	DS				; restore pointer to resgroup
 ELSE
-	pop	ds
 	jc	LineTooL
+	pop	ds
 ENDIF
 	JMP	RDBAT				; no, go back to batch file
 
