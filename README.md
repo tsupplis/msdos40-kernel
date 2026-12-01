@@ -165,7 +165,7 @@ The batch comparison covers `CALL` with arguments, `ECHO` and leading `@`, `FOR 
 |---|---|
 | `ansi` | Cursor positioning and position reports use the active video page. `HELP ANSI.SYS` documents cursor control, position reporting and erase sequences. |
 | `himem` | Brand new Native XMS 2.0 on AT-compatible 286 and later systems. Manages A20, the HMA for `DOS=HIGH`, and extended-memory blocks. [MIT license](kernel/himem/LICENSE.md). |
-| [`emm386`](kernel/memm/README.md) | Provides EMS for applications and `BUFFERS /X`. On a 386 or later with an XMS manager, `RAM` also supplies UMBs for `DEVICEHIGH` and `LOADHIGH`. |
+| [`emm386`](kernel/memm/README.md) | Provides EMS on a 386 or later with an XMS manager. `RAM` supplies EMS and UMBs; `NOEMS` supplies UMBs without reserving an EMS frame. |
 | `ramdrive` | `/E` creates the RAM disk in XMS. `/A` selects EMS. |
 | `smardrv` | Uses XMS for the disk cache by default. `/A` selects EMS. |
 | `umbs` | Supplies upper memory from configured ranges of mapped RAM. Load after `HIMEM.SYS` to use XMS and UMBs together. [Public domain, Marco van.Zwetselaar](kernel/umbs/LICENSE.md), Original USE!UMBS sources are in the component source directory in full and have been adapted to MASM |

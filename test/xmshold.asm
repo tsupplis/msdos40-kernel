@@ -22,6 +22,10 @@ counter: mov ax,[cs:reads]
         iret
 query:  les bx,[cs:xms]
         mov ax,[cs:free_kb]
+%ifdef WATCH_EMS
+        mov si,[cs:old67]
+        mov di,[cs:old67+2]
+%endif
 %ifdef CHECK_DATA
         mov dx,[cs:held]
         mov cx,[cs:bios_kb]
@@ -30,6 +34,9 @@ query:  les bx,[cs:xms]
         mov si,[cs:injections]
 %endif
         iret
+%ifdef WATCH_EMS
+old67 dd 0
+%endif
 %ifdef CHECK_DATA
 held dw 0
 bios_kb dw 0
@@ -107,6 +114,12 @@ entry:  push ax
         mov ah,08h
         call far [xms]
         mov [free_kb],dx
+%ifdef WATCH_EMS
+        mov ax,3567h
+        int 21h
+        mov [old67],bx
+        mov [old67+2],es
+%endif
         mov ax,3513h
         int 21h
         mov [old13],bx

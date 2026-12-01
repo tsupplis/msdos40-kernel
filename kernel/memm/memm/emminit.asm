@@ -337,6 +337,13 @@ endif
 	add	ax,cx			; AX = ptr to word just past _pft386[]
 	mov	[_emm_brk],ax		; set break address for emm data
 	shr	cx,2			; CX = total_pages again
+	; NOEMS keeps the fixed monitor but needs no variable LIM tables.
+	; _emm_brk must still retain the stack and _TEXT preceding VDATA.
+	or	cx,cx
+	jnz	EMIN_pool
+	call	InitELIM			; DMA still addresses mapped upper memory
+	jmp	EMIN_done
+EMIN_pool:
 ;
 ; init free pages array
 ;
@@ -662,6 +669,7 @@ EMIN_9:
 ;
 ;  leave - no errors
 ;
+EMIN_done:
 	pop	es
 	pop	ds
 	popa

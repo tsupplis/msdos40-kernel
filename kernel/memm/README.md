@@ -10,7 +10,7 @@ BUFFERS=64 /X
 
 The driver selects a page frame automatically unless an `M` option specifies its location. `X:start-end` excludes an inclusive range of hexadecimal segments.
 
-## Using upper memory with EMS
+## Using upper memory
 
 Add `RAM` to provide XMS upper memory blocks (UMBs) without disabling EMS. Add `DOS=UMB` if DOS should use those blocks for `DEVICEHIGH` and `LOADHIGH`:
 
@@ -20,9 +20,11 @@ DEVICE=C:\DOS\HIMEM.SYS
 DEVICE=C:\DOS\EMM386.SYS 1024 RAM
 ```
 
-The [UMB service](memm/umb.asm) considers 16 KiB windows at segments C000–DFFF. It skips exclusions, the four EMS frame windows and regions the existing ROM/RAM scan found occupied. It only maps a remaining window if it reads entirely as `00` or entirely as `FF`. Use `X:` to keep hardware-specific address ranges out of the scan. Reserved UMB windows are not advertised as LIM mappable pages.
+Use `DEVICE=C:\DOS\EMM386.SYS NOEMS` instead if applications do not need expanded memory. `NOEMS` provides UMBs without reserving a 64 KiB frame or allocating EMS pages. It takes precedence over `RAM`, an EMS size or a frame selection. The monitor leaves INT 67h unchanged and does not publish the `EMMXXXX0` device. `DEVICEHIGH` and `LOADHIGH` still work with `DOS=UMB`; `BUFFERS /X` cannot use EMS in this mode.
 
-XMS function `10h` grants contiguous blocks rounded up to 4 KiB; `11h` releases a grant by its original segment. Other XMS functions go to the previous manager. If no eligible window remains, or a previous manager already handles UMBs, `RAM` refuses installation and leaves DOS and the previous manager running. Omit `RAM` for EMS alone. Frame-free `NOEMS` is not implemented.
+The [UMB service](memm/umb.asm) considers 16 KiB windows at segments C000–DFFF. It skips exclusions, regions the existing ROM/RAM scan found occupied, and the EMS frame if present. It only maps a remaining window if it reads entirely as `00` or entirely as `FF`. Use `X:` to keep hardware-specific address ranges out of the scan. Reserved UMB windows are not advertised as LIM mappable pages.
+
+XMS function `10h` grants contiguous blocks rounded up to 4 KiB; `11h` releases a grant by its original segment. Other XMS functions go to the previous manager. If no eligible window remains, or a previous manager already handles UMBs, both `RAM` and `NOEMS` refuse installation and leave DOS and the previous manager running. Omit both options for EMS alone.
 
 ## Compatibility and memory ownership
 
@@ -30,9 +32,10 @@ The [allocator](memm/allocmem.asm) requests one contiguous XMS block: aligned EM
 
 If no XMS manager is installed, or the backing cannot be obtained or addressed, DOS continues without EMM386. Failed installation releases any acquired lock and block. There is no fallback to claiming memory through the BIOS.
 
+In `NOEMS`, the XMS request is the span from the first to the last eligible window (including any intervening holes), plus 128 KiB for DMA alignment and the monitor workspace. Only eligible windows are mapped. Preserving the low 17 bits of their addresses lets the virtual DMA handler translate UMB transfers without introducing a physical 64/128 KiB boundary crossing.
+
 The [DOS 5.0 compatibility project](https://github.com/tsupplis/msdos40-kernel/issues/22) extends the existing monitor, not the DOS kernel:
 
-- **Remaining upper-memory work:** `NOEMS` would make the four frame windows available for upper memory instead of EMS.
 - **Compatibility:** the [EMS dispatcher](emm/emmdisp.asm) covers 40h–5Dh and reports version 4.0. That is not proof of full LIM compliance or support for the VCPI DEh services. Runtime configuration, memory overhead, VCPI clients and Windows interoperability require separate checks.
 
 ## Regression
@@ -48,5 +51,7 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `umb` | `RAM` with one free upper window: grants retain data across EMS remapping, do not overlap other LIM windows, reject invalid releases, and can be freed and reused as one grant. |
 | `umbhigh` | With `DOS=UMB`, the running `LOADHIGH` probe verifies its own code segment and a `DEVICEHIGH` driver's resident interrupt vector are both in upper memory. |
 | `umbnone`, `umbprior` | Excluding the spare window, or preloading another UMB provider, prevents `RAM` from installing. DOS boots; in the latter case the prior provider still grants its original block. |
+| `noems` | On the same layout as `umb`, the largest grant grows from 16 to 80 KiB. Check the original INT 67h vector, no EMS device or EMS buffer cache, bounded XMS use after a second install attempt, and a BIOS floppy read into a granted UMB. |
+| `noemshigh` | Only 32 KiB remains eligible, too little for an EMS frame. Verify both the loaded program and the resident driver interrupt handler are inside that range. |
 
-All nine boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). PCE remains the prerequisite emulator for the broader suite; it cannot execute EMM386.
+All eleven boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). PCE remains the prerequisite emulator for the broader suite; it cannot execute EMM386.

@@ -28,6 +28,11 @@ ifndef INC_LIST
 .xlist
 endif
 
+; Upper-memory installation modes. Zero retains the original EMS-only path.
+UMB_RAM		equ	1		; EMS plus upper memory
+UMB_NOEMS	equ	2		; upper memory only, no LIM frame or device
+UMB_FIRST	equ	0c000h		; lowest segment considered for UMB mapping
+
 ;
 ;   Message Flag Equates
 ;

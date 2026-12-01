@@ -58,6 +58,7 @@ XMS_UNLOCK	equ	0dh
 
 EMS_PAGE_KB	equ	16
 EMS_PAGE_BYTES	equ	EMS_PAGE_KB * 1024
+DMA_BANK_KB	equ	128		; 16-bit ISA DMA address counter wraps here
 ABOVE_HMA	equ	110000h		; first EMS page boundary after the HMA
 PHYSICAL_LIMIT	equ	1000000h	; exclusive limit of 24-bit move descriptors
 
@@ -77,6 +78,7 @@ LAST	segment
 	extrn	mappable_segs:byte
 	extrn	memreq:near, pool_initialise:near
 	extrn	PlanUmb:near, umb_kb:word, umb_physical:dword
+	extrn	umb_first_seg:word, umb_span_kb:word
 	extrn	XmsReleaseError:byte
 
 ; Only failed installation needs to undo the lock. On successful installation
@@ -123,6 +125,8 @@ AM_size:
 	jc	AM_no_memory
 	call	ExtAlloc
 	jc	AM_no_memory
+	cmp	[umb_requested],UMB_NOEMS
+	je	AM_exit			; no conventional pages in a LIM pool either
 	call	SysAlloc
 	jmp	short AM_exit
 AM_no_memory:
@@ -137,7 +141,7 @@ AllocMem	endp
 ; xbuf_chk - fit EMS, optional UMB backing and relocation in a single block.
 ; Entry: DS = DGROUP, xms_entry is valid.
 ; Exit:  CF clear: DX = KiB to allocate, ext_size = EMS portion in KiB.
-;        CF set: not enough space for one EMS page after fixed reservations.
+;        CF set: fixed reservations do not fit, or EMS mode has no page left.
 ; Uses:  AX, BX, CX, DX, flags.
 ;******************************************************************************
 xbuf_chk	proc	near
@@ -145,6 +149,16 @@ xbuf_chk	proc	near
 	mov	cs:[reloc_kb],cx
 	mov	ah,XMS_QUERY
 	call	cs:[xms_entry]		; AX = largest contiguous free block, KiB
+	cmp	[umb_requested],UMB_NOEMS
+	jne	xb_ems
+	; No EMS pages or minimum EMS allocation. Reserve room to position
+	; the upper span at its guest offset inside a physical DMA bank.
+	mov	dx,cs:[reloc_kb]
+	add	dx,cs:[umb_span_kb]
+	add	dx,DMA_BANK_KB
+	cmp	ax,dx			; CF = insufficient XMS, including query failure
+	ret
+xb_ems:
 	sub	ax,cs:[reloc_kb]
 	jbe	xb_too_small
 	sub	ax,cs:[umb_kb]
@@ -199,6 +213,24 @@ ExtAlloc	proc	near
 	mov	ax,bx
 	cmp	eax,PHYSICAL_LIMIT
 	jae	EA_failed
+	cmp	[umb_requested],UMB_NOEMS
+	jne	EA_ems
+	; Preserve guest bits 0..16, so a legal 64/128 KiB DMA transfer
+	; through a UMB cannot wrap the physical controller address counter.
+	movzx	ecx,cs:[umb_first_seg]
+	shl	ecx,4
+	sub	eax,ecx
+	add	eax,DMA_BANK_KB*1024-1
+	and	eax,NOT (DMA_BANK_KB*1024-1)
+	mov	edx,eax
+	add	edx,UMB_FIRST*16	; MapUmb walks from UMB_FIRST, gaps included
+	mov	cs:[umb_physical],edx
+	add	eax,ecx			; first selected window's physical address
+	cmp	eax,ABOVE_HMA
+	jb	EA_failed
+	movzx	edx,cs:[umb_span_kb]
+	jmp	short EA_workspace
+EA_ems:
 	add	eax,EMS_PAGE_BYTES-1
 	and	eax,NOT (EMS_PAGE_BYTES-1)
 	cmp	eax,ABOVE_HMA
@@ -209,6 +241,10 @@ ExtAlloc	proc	near
 	add	eax,edx
 	mov	cs:[umb_physical],eax	; UMB pages are never counted in ext_size
 	movzx	edx,cs:[umb_kb]
+	mov	[xbase_addr_l],bx
+	shr	ebx,16
+	mov	[xbase_addr_h],bl
+EA_workspace:
 	shl	edx,10
 	add	eax,edx			; workspace follows both sets of pages
 	movzx	ecx,cs:[reloc_kb]
@@ -218,9 +254,6 @@ ExtAlloc	proc	near
 	cmp	edx,PHYSICAL_LIMIT	; the last usable byte must fit, too
 	ja	EA_failed
 
-	mov	[xbase_addr_l],bx
-	shr	ebx,16
-	mov	[xbase_addr_h],bl
 	call	pool_initialise
 	clc
 	ret

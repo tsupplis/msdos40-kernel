@@ -79,6 +79,7 @@ LAST_CONV_UMAP_SEG	=  03FFFh
 _DATA	segment
 
 	extrn	PF_Base:word
+	extrn	umb_requested:byte
 	extrn	msg_flag:word
 
 _DATA	ends
@@ -178,10 +179,13 @@ find_phys_pages proc	near
 ; then find the page frame from the information of mappable segs from C000-E000
 ; and the user specified page frame (if any).
 ;
+	cmp	[umb_requested],UMB_NOEMS
+	je	fp_done			; exclusions still apply, no frame to choose
 	call	find_pf_base
 ;
 ; and then exit
 ;
+fp_done:
 	ret
 ;
 find_phys_pages endp

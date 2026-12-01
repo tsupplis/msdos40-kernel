@@ -3,11 +3,13 @@
 bits 16
 cpu 386
 org 100h
+%ifndef NOEMS
     mov ah,41h
     int 67h
     test ah,ah
     jnz failed
     mov [frame],bx
+%endif
 %ifdef DOS_UMB
     mov ax,cs
     call check_segment
@@ -20,6 +22,31 @@ org 100h
     int 2fh
     mov [entry],bx
     mov [entry+2],es
+%ifdef NOEMS
+    mov ax,1203h                ; BUFFERS /X must not use a nonexistent frame
+    int 2fh
+    cmp byte [BufEmsMode],0ffh
+    push cs
+    pop ds
+    jne failed
+    int 60h                     ; XMSHOLD captured these before EMM386
+    push ax                     ; free XMS KiB with only XMSHOLD installed
+    mov ax,3567h
+    int 21h
+    cmp bx,si
+    jne failed
+    mov ax,es
+    cmp ax,di
+    jne failed
+    mov ah,08h
+    call far [entry]
+    pop ax
+    sub ax,dx
+    cmp ax,80
+    jb failed
+    cmp ax,80+128+64            ; UMBs + DMA alignment + monitor, not 1 MiB EMS
+    ja failed
+%endif
     mov ah,08h                  ; ordinary XMS calls still reach HIMEM
     call far [entry]
     test ax,ax
@@ -30,7 +57,11 @@ org 100h
     jnz failed
     cmp bl,0b0h                 ; DX must be the largest available region
     jne failed
+%ifdef NOEMS
+    cmp dx,1400h                ; includes all four former frame windows
+%else
     cmp dx,400h                 ; the fixture leaves one 16 KiB window
+%endif
     jne failed
     mov [largest],dx
 
@@ -43,7 +74,9 @@ org 100h
     call allocate
     mov [second],bx
     mov word [es:0],5678h
+%ifndef NOEMS
     call remap_ems
+%endif
     mov es,[second]
     cmp word [es:0],5678h
     jne failed
@@ -72,7 +105,38 @@ org 100h
     mov dx,[largest]            ; both freed blocks can be reused as one grant
     call allocate
     push bx
+%ifdef NOEMS
+    ; Distinct writable backing on both sides of the 64 KiB segment limit.
+    mov word [es:0],1234h
+    push es
+    add bx,1000h
+    mov es,bx
+    mov word [es:0],5678h
+    cmp word [es:0],5678h
+    jne failed
+    pop es
+    cmp word [es:0],1234h
+    jne failed
+    ; Read the same floppy sector into conventional and upper memory.
+    ; A controller programmed with the guest segment instead of the
+    ; backing address can report success without updating our UMB.
+    push es
+    push ds
+    pop es
+    mov bx,sector
+    call read_sector
+    pop es
+    xor bx,bx
+    call read_sector
+    mov si,sector
+    xor di,di
+    mov cx,256
+    cld
+    repe cmpsw
+    jne failed
+%else
     call check_windows
+%endif
     mov dx,1
     call request
     test ax,ax
@@ -93,18 +157,35 @@ failed:
     mov ax,4c01h
     int 21h
 
-; AX = segment. Exclude video, system ROM, C000-CBFF and the four frame
-; pages. Device and process segments use the same test.
+; AX = segment. Check the fixture's eligible range and, in RAM, the
+; additional frame exclusion. Device and process segments use the same test.
 check_segment:
     cmp ax,0cc00h
     jb failed
+%ifdef NOEMS
+%ifdef DOS_UMB
+    cmp ax,0d400h
+    jae failed
+%endif
+%endif
     cmp ax,0e000h
     jae failed
+%ifndef NOEMS
     sub ax,[frame]
     cmp ax,1000h
     jb failed
+%endif
     ret
 %ifndef DOS_UMB
+%ifdef NOEMS
+read_sector:
+    mov ax,0201h
+    mov cx,1
+    mov dx,1                    ; B: scratch disk, cylinder/head 0, sector 1
+    int 13h
+    jc failed
+    ret
+%else
 ; Write two logical EMS pages through the same frame while both UMBs are
 ; live. Restore the original mapping before returning to DOS.
 remap_ems:
@@ -169,6 +250,7 @@ check_windows:
 .disjoint:
     loop .next
     ret
+%endif
 
 allocate:
     push dx
@@ -203,12 +285,18 @@ entry dd 0
 first dw 0
 second dw 0
 largest dw 0
+%ifdef NOEMS
+sector times 512 db 0
+%else
 handle dw 0
 limit dw 0
 windows times 64 dd 0           ; at most 64 windows in the first MiB
 %endif
+%endif
 %ifdef DOS_UMB
 ok db 'DEVICEHIGH and LOADHIGH segments OK',13,10,'$'
+%elifdef NOEMS
+ok db 'NOEMS 80 KiB UMB OK',13,10,'$'
 %else
 ok db 'XMS UMB grants and EMS isolation OK',13,10,'$'
 %endif

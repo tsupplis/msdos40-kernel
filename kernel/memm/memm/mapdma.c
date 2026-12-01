@@ -103,6 +103,14 @@ int i, j, k, bSwap,
       n16KPages;        /* # of 16K Pages involved in the DMA transfer */
 
 
+   /* NOEMS has fixed upper mappings and no LIM register sets. Their
+    * backing preserves the low 17 address bits for both DMA controllers. */
+   if (!physical_page_count) {
+      if (FromAdr >= HEX640K && FromAdr < HEX1MB)
+         return (GetPte((unsigned)INDEX(FromAdr)) & ~0xFFFL) + OFFSET(FromAdr);
+      return FromAdr;
+   }
+
    if (FromAdr < HEX256K || FromAdr >= HEX1MB) 
       return LIN2PHY(FromAdr);   /* not in the EMM area */
 

@@ -142,6 +142,7 @@
 	public	strategy
 	public	interrupt
 	public	MEMM_Entry
+	public	DeviceName
 
 ;
 ;   _TEXT publics
@@ -180,6 +181,8 @@ dospsp_str	ends
 ;
 abs0	segment use16 at 0000h
 
+	org	15h*4
+int15vec	dd	?
 	org	67h*4		; EMM function interrupt
 int67	dw	?		; offset of vector
 	dw	?		; segment of vector
@@ -221,7 +224,7 @@ Start:
 	DW		CHAR_DEV+IOCTL_SUP	;Attribute - Char
 	DW		OFFSET STRATEGY 	;Strategy routine entry
 	DW		OFFSET INTERRUPT	;Interrupt routine entry
-	DB		'EMMXXXX0'              ;Character device name
+DeviceName	DB	'EMMXXXX0'              ;LIM character device unless NOEMS
 ;
 ;******************************************************************************
 ;		GENERAL FUNCTIONS ENTRY POINT
@@ -487,7 +490,7 @@ Inst_chk_f	endp
 ;******************************************************************************
 ;	Inst_chk - Check to see if MEMM is already installed
 ;
-;	ENTRY: int 67 vector
+;	ENTRY: INT 67h vector, or the monitor's INT 15h vector in NOEMS.
 ;
 ;	EXIT: ax = 0 if not already installed
 ;	      ax = 1 if MEMM is already installed
@@ -502,11 +505,13 @@ Inst_chk 	proc		near
 	push	ds			; and ds
 	push	es			; and es
 	push	cx			; and cx
+	push	bx
 ;
 	xor	ax,ax			; put segment 0000h in ds
 	mov	ds,ax		
 	ASSUME	DS:abs0			; assume ds is abs0
 	mov	ax,[int67+2]		; get segment pointed to by int 67
+	mov	bx,word ptr [int15vec+2] ; NOEMS hooks INT 15h, not INT 67h
 	mov	es,ax
 	ASSUME	ES:R_CODE
 
@@ -514,13 +519,14 @@ Inst_chk 	proc		near
 	pop	ds			; set DS = R_CODE
 	assume	DS:R_CODE		; update assume
 
-	mov	di,offset memmsig	; memm386 signature
-	mov	si,di			; save for source string
 	xor	ax,ax			; initialize to not found
-	mov	cx,SIG_LENGTH		; length to compare
 	cld				;  strings foward
-	repe	cmpsb			; q: is the memm386 signature out there?
+	call	match_signature
+	je	ic_found
+	mov	es,bx
+	call	match_signature
 	jne	not_inst		; n: return zero
+ic_found:
 	inc	ax  			; y: return one
 	mov	word ptr CS:[FarLink+2],es	; set segment of far call
 	mov	cx,ES:[MEMM_Entry]		; get offset for far call
@@ -529,6 +535,7 @@ not_inst:
 
 	ASSUME	DS:_TEXT, ES:_TEXT
 
+	pop	bx
 	pop	cx
 	pop	es
 	pop	ds
@@ -536,6 +543,15 @@ not_inst:
 	pop	di
 	ret
 Inst_chk	endp
+
+; DS and ES point to the local and candidate resident headers.
+match_signature	proc	near
+	mov	di,offset memmsig
+	mov	si,di
+	mov	cx,SIG_LENGTH
+	repe	cmpsb
+	ret
+match_signature	endp
 
 ;******************************************************************************
 ;	ELIM_link - Link to Installed MEMM's ELIM_Entry

@@ -137,6 +137,7 @@ R_CODE	segment
 extrn	i15_Entry:near		; int15h patch code
 extrn	EMM_rEntry:near 	; int67h patch code
 extrn	i15_Old:word		; old int15 vector
+extrn	DeviceName:byte
 R_CODE	ends
 
 ;
@@ -153,6 +154,7 @@ LAST	segment
 	extrn	VerifyMachine:near
 	extrn	InitMess:byte
 	extrn	InstallMess:byte
+	extrn	NoEmsMess:byte
 	extrn	ISizeMess:byte
 	extrn	ExtSizeMess:byte
 	extrn	SysSizeMess:byte
@@ -516,6 +518,11 @@ m_inc_ptr:
 	shr	[msg_flag],1		; look for next flag
 	loop	m_loop
 ;
+	cmp	[umb_requested],UMB_NOEMS
+	jne	IE_print_ems
+	mov	dx,offset LAST:NoEmsMess
+	jmp	short IE_print_install
+IE_print_ems:
 	mov	ax,[pool_size]		; size of EMM page pool in Kbytes
 	mov	di,offset LAST:ISizeMess; store decimal size in ASCII here.
 	call	b2asc10 		; convert to ASCII...
@@ -551,6 +558,7 @@ skip_dig_adj:
 	jnz	base_loop		; n: do another
 ;					  y: print it
 	mov	dx,offset LAST:InstallMess
+IE_print_install:
 	PRINT_MSG
 ;
 ;	 mov	 dx,offset LAST:AutoMess	 ; assume AUTO
@@ -587,6 +595,23 @@ skip_dig_adj:
 ;
 ;   now patch int67 for EMM functions
 ;
+	cmp	[umb_requested],UMB_NOEMS
+	jne	IE_hook_ems
+	; DOS links this header after INIT returns. Do not advertise EMMXXXX0
+	; or replace the previous INT 67h vector on a UMB-only installation.
+	push	seg R_CODE
+	pop	es
+	push	ds
+	push	cs
+	pop	ds
+	mov	si,offset LAST:NoEmsName
+	mov	di,offset R_CODE:DeviceName
+	mov	cx,4
+	cld
+	rep	movsw
+	pop	ds
+	jmp	short IE_publish_umb
+IE_hook_ems:
 	pushf
 	cli				; clear ints
 	xor	ax,ax
@@ -603,6 +628,7 @@ skip_dig_adj:
 ;
 ; all done with no errors
 ;
+IE_publish_umb:
 	cmp	[umb_requested],0
 	je	IE_success
 	call	InstallUmb		; DOS may now use the mapped upper pages
@@ -692,13 +718,24 @@ ploop1:
 	or	cx,cx			; q: anything there?
 	jz	jmp_def 		; n: go set default values
 	lodsb				; y: get 1st char
+	cmp	al,'n'
+	jne	check_ram
+	cmp	cx,5
+	jne	inv_parm
+	cmp	dword ptr [si],736d656fh	; remaining lowercase characters "oems"
+	jne	inv_parm
+	mov	[umb_requested],UMB_NOEMS
+	jmp	short ploop1
+check_ram:
 	cmp	al,'r'
 	jne	not_ram
 	cmp	cx,3
 	jne	inv_parm
 	cmp	word ptr [si],6d61h	; remaining lowercase characters "am"
 	jne	inv_parm
-	mov	[umb_requested],1
+	cmp	[umb_requested],UMB_NOEMS	; never re-enable EMS after NOEMS
+	je	ploop1
+	mov	[umb_requested],UMB_RAM
 	jmp	ploop1
 not_ram:
 	cmp	al,'m'			; q: PF base address?
@@ -896,6 +933,12 @@ set_def:
     ; default pool size if not defined is 256k
     ;
 set_pool_size:
+	cmp	[umb_requested],UMB_NOEMS
+	jne	check_pool_size
+	mov	[pool_size],0		; size and Mx apply to EMS only
+	and	[msg_flag],NOT SIZE_ADJ_MSG
+	jmp	short parse_xit
+check_pool_size:
 	cmp	[pool_size],0		; q: did they specify size?
 	jnz	set_himem		; y: ok
 	mov	[pool_size],256 	; n: set default
@@ -924,6 +967,7 @@ parser	endp
 ;
 ;   parser local data
 ;
+NoEmsName	db	'EMM386$ '
 ;AUTO_parm	 db	 "auto"
 ;AUTO_LEN	 equ	 $-AUTO_parm
 

@@ -64,7 +64,7 @@
 	public	Adj_Size
 	public	InsfMem
 	public	NoXms
-	public	NoUmb, UmbFault, UmbFaultLen
+	public	NoUmb, NoEmsMess, UmbFault, UmbFaultLen
 	public	XmsReleaseError
 	public	Incorrect_DOS
 	public	Incorrect_PRT
@@ -146,7 +146,8 @@ PFWarning	db	"WARNING - "
 		db	"$"
 
 NoXms		db	"EMM386 not installed - load HIMEM.SYS first.",CR,LF,"$"
-NoUmb		db	"EMM386 not installed - RAM requires unclaimed upper memory.",CR,LF,"$"
+NoUmb		db	"EMM386 not installed - upper memory unavailable or already managed.",CR,LF,"$"
+NoEmsMess	db	"EMM386 installed - upper memory only (no EMS page frame).",CR,LF,"$"
 XmsReleaseError	db	"EMM386 could not release its XMS block.",CR,LF,"$"
 InsfMem 	db	"EMM386 not installed - insufficient memory.",CR,LF
 		db	BEL

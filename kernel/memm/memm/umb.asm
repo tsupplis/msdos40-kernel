@@ -1,20 +1,21 @@
 	page 58,132
 	title	UMB - upper memory mapping and XMS UMB services
 ;******************************************************************************
-; RAM mode only. PlanUmb reserves unused upper address windows before the
+; RAM and NOEMS. PlanUmb reserves unused upper address windows before the
 ; EMS window table is built. MapUmb binds them to dedicated XMS backing.
 ; InstallUmb publishes the resident service only after paging is active.
 ;******************************************************************************
 .386p
 	include vdmseg.inc
 	include emmdef.inc
+	include emm386.inc
 	include page.inc
 
 	public	PlanUmb, MapUmb, InstallUmb
 	public	umb_requested, umb_kb, umb_physical
+	public	umb_first_seg, umb_span_kb
 
-UMB_FIRST	equ	0c000h		; conservative scan: exclude video and
-UMB_END		equ	0e000h		; E000-FFFF system firmware
+UMB_END		equ	0e000h		; leave E000-FFFF system firmware alone
 WINDOW_PARAS	equ	0400h		; one 16 KiB LIM window
 PAGE_PARAS	equ	P_SIZE / 16
 UMB_PAGE_COUNT	equ	(UMB_END-UMB_FIRST) / PAGE_PARAS
@@ -165,11 +166,13 @@ LAST	segment
 	extrn	mappable_segs:byte
 umb_kb		dw	0
 umb_physical	dd	0
+umb_first_seg	dw	0		; first selected window, in scan order
+umb_span_kb	dw	0		; distance through last window, including gaps
 
-; Entry: ES:BX = installed XMS entry, DS = DGROUP. CF set if RAM cannot
+; Entry: ES:BX = installed XMS entry, DS = DGROUP. CF set if UMBs cannot
 ; be provided safely. Do not steal windows from an existing UMB provider.
 ; A candidate must pass the ROM/RAM/exclusion scan, lie outside the chosen
-; four-window frame, and read entirely as FF or 00 (empty bus or ROM
+; four-window frame (RAM only), and read entirely as FF or 00 (empty bus or ROM
 ; padding). Reject mixed contents even without an option-ROM signature.
 ; Uses AX, BX, CX, DX, SI, DI, ES.
 PlanUmb	proc	near
@@ -194,10 +197,13 @@ PlanUmb	proc	near
 pu_scan:
 	cmp	cs:mappable_segs[si],PAGE_MAPPABLE
 	jne	pu_next
+	cmp	[umb_requested],UMB_NOEMS
+	je	pu_check_window
 	mov	ax,bx
 	sub	ax,[PF_Base]
 	cmp	ax,4 * WINDOW_PARAS
 	jb	pu_next
+pu_check_window:
 	mov	es,bx
 	xor	di,di
 	mov	ax,es:[di]
@@ -210,6 +216,18 @@ pu_check_fill:
 	repe	scasw
 	jne	pu_next
 	mov	cs:mappable_segs[si],UMB_WINDOW
+	cmp	[umb_requested],UMB_NOEMS
+	jne	pu_count		; RAM packs its backing windows consecutively
+	cmp	cs:[umb_kb],0
+	jne	pu_grow
+	mov	cs:[umb_first_seg],bx
+pu_grow:
+	mov	ax,bx
+	sub	ax,cs:[umb_first_seg]
+	add	ax,WINDOW_PARAS
+	shr	ax,6			; paragraphs to KiB
+	mov	cs:[umb_span_kb],ax
+pu_count:
 	add	cs:[umb_kb],16
 pu_next:
 	inc	si
@@ -231,6 +249,7 @@ MapUmb	proc	near
 	je	mu_done
 	pushad
 	push	ds
+	mov	dl,[umb_requested]	; DS still addresses DGROUP
 	push	seg R_CODE
 	pop	ds
 	assume	ds:R_CODE
@@ -246,8 +265,13 @@ mu_page:
 	jne	mu_next
 	mov	es:[di],eax
 	mov	umb_pages[bx],0
-	add	eax,P_SIZE
+	jmp	short mu_advance
 mu_next:
+	cmp	dl,UMB_NOEMS		; fixed NOEMS layout retains gaps for DMA
+	jne	mu_cursor
+mu_advance:
+	add	eax,P_SIZE
+mu_cursor:
 	add	di,4
 	inc	bx
 	loop	mu_page
@@ -261,7 +285,7 @@ mu_done:
 	ret
 MapUmb	endp
 
-; Successful installation only; paging and EMS are live. Publish the
+; Successful installation only; paging is live. Publish the
 ; resident entry atomically, retaining the previous multiplex handler.
 InstallUmb	proc	near
 	push	ds
