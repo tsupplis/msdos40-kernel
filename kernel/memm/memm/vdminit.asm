@@ -127,10 +127,6 @@ stkstrt label	byte
 	public	kstack_top
 kstack_top	label	byte
 
-	db	400h dup (0)
-	public	exe_stack
-exe_stack	label	byte
-
 STACK ENDS
 
 _DATA	SEGMENT

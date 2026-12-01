@@ -374,6 +374,13 @@ Init_Call	endp
 
 R_CODE	ends
 
+; Only the EXE installer runs on this stack, through its final INT 21h/31h.
+LAST	segment
+	even
+	db	400h dup (0)
+exe_stack label byte
+LAST	ends
+
 	page
 ;******************************************************************************
 ;
@@ -423,11 +430,9 @@ MEMM:
 
 ELIM_EXE	proc	near
 ;
-	extrn	exe_stack:byte
-
-	push	seg STACK
-	pop	ss
-	mov	sp, offset STACK:exe_stack
+	mov	ax,seg LAST
+	mov	ss,ax
+	mov	sp,offset LAST:exe_stack
 	push	cs
 	pop	ds
 	mov	ah,GET_PSP

@@ -44,6 +44,8 @@ EMS-only and `RAM` use two 4 KiB XMS pages for the 255 handle records, handle na
 
 The monitor moves its paging tables and 386 task-state segment (including the full 8 KiB I/O permission bitmap) into that locked block before returning unused conventional memory to DOS. If the BIOS declines the move, both remain in conventional memory. The resident size therefore depends on relocation success as well as the EMS pool size.
 
+The 512-byte interrupt stack stays resident. The separate 1 KiB EXE startup stack lives in the discardable part of the driver: `DEVICE=` does not use it, and EXE startup uses it only until the installer terminates and stays resident.
+
 If no XMS manager is installed, or the backing cannot be obtained or addressed, DOS continues without EMM386. Failed installation releases any acquired lock and block. There is no fallback to claiming memory through the BIOS.
 
 In both `RAM` and `NOEMS`, UMB backing covers the span from the first to the last eligible page (including any intervening holes), plus 128 KiB of alignment space. Only eligible pages are mapped. Preserving the low 17 address bits keeps a legal contiguous UMB transfer in the same 64/128 KiB DMA bank. Unlike a movable LIM window, a UMB uses its fixed page-table mapping for DMA.
@@ -75,7 +77,8 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `raminclude`, `framex` | An explicit inclusion alone moves the automatic frame from `CC00` to `D000`; an explicit frame overlapping an exclusion refuses installation. |
 | `emsonlyrange` | LIM function `58h` advertises neither the conventional windows removed by legacy `X:` nor the upper window containing one excluded page. |
 | `lim40` | Checks registers, page contents, contexts and target/return mappings across `55h`/`56h`. Shrinking or releasing a handle must retire its mappings from live windows, alternate register sets and handle-saved contexts. `57h` checks include a cross-page transfer and conventional intervals at the page frame and the 1 MiB boundary. |
-| `memems` | With 1 MiB EMS, `MEM /C` must report at most 25 KiB conventional for EMM386. Compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation; `MEM /C` and `MEM /DEBUG` agree, and the latter lists the handle. The `noems` boot checks the same conventional ceiling, no EMS pool and no XMS reservation for LIM tables. |
+| `memems` | With 1 MiB EMS, `MEM /C` must report at most 24 KiB conventional for EMM386. Compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation; `MEM /C` and `MEM /DEBUG` agree, and the latter lists the handle. The `noems` boot checks the same conventional ceiling, no EMS pool and no XMS reservation for LIM tables. |
+| `exestack` | Start the same binary as an EXE after DOS boots with HIMEM alone. After the installer returns, check the TSR's conventional size with `MEM /C` and exercise its resident INT 67h services with the LIM probe. |
 | `vcpi`, `vcpiram`, `novcpi` | A [VCPI client](../../test/vcpi.asm) switches to its own protected-mode environment and back twice, checks page ownership and pool recovery, and receives a relocated timer IRQ. `RAM NOVCPI VCPI` enables the interface; `RAM VCPI NOVCPI` disables it without disabling LIM. |
 
 These EMM386 boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). Separately, [check_himem](../../test/check_himem) attempts to load EMM386 on the PCE XT after PCEHIMEM. The 8086 cannot run the monitor: EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.
