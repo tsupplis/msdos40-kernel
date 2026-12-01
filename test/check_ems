@@ -84,7 +84,8 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
                             "-o", folder / out], check=True)
             subprocess.run(["mcopy", "-o", "-i", boot, folder / out, "::"], check=True)
         drivers.append("device=xmshold.sys")
-        held_check = ["emsheld", "if errorlevel 1 goto heldbad", "echo XMS DATA OK"]
+        held_check = ["emsheld", "if errorlevel 2 goto outsbad", "if errorlevel 1 goto heldbad",
+                      "echo XMS DATA OK"]
     umb_check = []
     if umb:
         flags = ["-DDOS_UMB"] if high else []
@@ -193,6 +194,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
               ":membad", "echo FAILED: MEM report or EMS allocation", "goto end",
               ":handlebad", "echo FAILED: EMS page or handle check", "goto end",
               ":heldbad", "echo FAILED: XMS ownership or data", "goto end",
+              ":outsbad", "echo FAILED: trapped OUTS register state", "goto end",
               ":hmabad", "echo FAILED: HMA ownership", "goto end",
               ":umbbad", "echo FAILED: UMB service or high placement", "goto end",
               ":bad", "echo FAILED: EMS cache or disk I/O", ":end"]

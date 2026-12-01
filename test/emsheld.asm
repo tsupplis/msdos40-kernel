@@ -95,47 +95,52 @@ org 100h
     cpu 386
     smsw ax
     test al,1
-    jz bad                      ; do not exercise native real-mode I/O
+    jz outs_bad                 ; do not exercise native real-mode I/O
     mov dx,84h
     mov esi,12340000h+sample+4
     mov ecx,56780002h
     cld
     outsb
     cmp esi,12340000h+sample+5
-    jne bad
+    jne outs_bad
     std
     outsw
     pushf
     cld
     pop ax
     test ah,4                   ; IRET preserved guest DF
-    jz bad
+    jz outs_bad
     cmp esi,12340000h+sample+3
-    jne bad
+    jne outs_bad
     cmp ecx,56780002h           ; single forms do not consume CX
-    jne bad
+    jne outs_bad
     rep outsw
     cmp esi,12340000h+sample+7
-    jne bad
+    jne outs_bad
     cmp ecx,56780000h
-    jne bad
+    jne outs_bad
     mov cl,3
     std
     rep outsb
     cld
     cmp esi,12340000h+sample+4
-    jne bad
+    jne outs_bad
     cmp ecx,56780000h
-    jne bad
+    jne outs_bad
     rep outsw                   ; zero-count REP preserves SI
     cmp esi,12340000h+sample+4
-    jne bad
+    jne outs_bad
     mov dx,outs_ok
     mov ah,9
     int 21h
 %endif
     mov ax,4c00h
     int 21h
+%ifdef CHECK_OUTS
+outs_bad:
+    mov ax,4c02h
+    int 21h
+%endif
 bad:
     mov ax,4c01h
     int 21h
