@@ -44,6 +44,7 @@ In `NOEMS`, the XMS request is the span from the first to the last eligible page
 
 The [DOS 5.0 compatibility project](https://github.com/tsupplis/msdos40-kernel/issues/22) extends the existing monitor, not the DOS kernel:
 
+- **VCPI 1.0:** enabled with EMS (including `RAM`); use `NOVCPI` to disable it without losing EMS. `NOEMS` remains UMB-only. See the [VCPI guide](VCPI.md) for configuration, register contracts, a protected-mode round trip, memory ownership and test coverage.
 - **LIM 4.0:** the [public API probe](../../test/lim40.asm) exercises the existing [dispatcher](emm/emmdisp.asm) through INT 67h. The regression boots check allocation and accounting, named handles, single and multiple mappings, full and partial map save/restore, map-and-jump/call, cross-page move/exchange, and OS/E access control. `49h`/`4Ah` return unsupported rather than emulating hardware registers; the driver advertises volatile handles only and no dedicated DMA register sets. These are source-based functional checks, not independent certification of every subfunction, memory layout or error path. VCPI (`DEh`) and Windows clients are outside this audit.
 
 ## Regression
@@ -67,5 +68,6 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `emsonlyrange` | LIM function `58h` advertises neither the conventional windows removed by legacy `X:` nor the upper window containing one excluded page. |
 | `lim40` | Checks returned registers, distinct mapped page contents, saved contexts, target/return mappings and interrupt state across `55h`/`56h`, a five-byte move/exchange spanning 16 KiB, and resource counts after release. Then runs the normal DOS EMS disk workload. |
 | `memems` | Compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation; `MEM /C` and `MEM /DEBUG` agree, and the latter lists the handle. The `noems` boot checks that no EMS pool is printed. |
+| `vcpi`, `vcpiram`, `novcpi` | A [VCPI client](../../test/vcpi.asm) switches to its own protected-mode environment and back twice, checks page ownership and pool recovery, and receives a relocated timer IRQ. `RAM NOVCPI VCPI` enables the interface; `RAM VCPI NOVCPI` disables it without disabling LIM. |
 
 These EMM386 boots run under `test/run_tests --all`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). Separately, [check_himem](../../test/check_himem) attempts to load EMM386 on the PCE XT after PCEHIMEM. The 8086 cannot run the monitor: EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.

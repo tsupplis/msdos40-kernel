@@ -49,8 +49,8 @@ lookup:
     jnc opened
     mov dx,offset nofile
     jmp fail
-; Read into free space above the image. Reserve stack room and reject
-    ; a full buffer because the file may have been truncated.
+; Read into free space above the image. CX is an unsigned DOS byte count;
+; reserve stack room and reject a full buffer rather than parse a partial file.
 opened:
     mov bx,ax
     mov dx,offset buffer
@@ -63,10 +63,6 @@ no_room:
     jmp read_error
 room_available:
     sub cx,512
-    cmp cx,32767
-    jbe read_file
-    mov cx,32767
-read_file:
     mov ah,3fh
     int 21h
     jc bad_read

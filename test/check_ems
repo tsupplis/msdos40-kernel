@@ -16,16 +16,17 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback",
                                      "umb", "umbhigh", "umbnone", "umbprior", "noems", "noemshigh",
                                      "ramhma", "noemshma", "ramrange", "noemsrange", "raminclude",
-                                     "emsonlyrange", "framex", "lim40", "memems"),
+                                     "emsonlyrange", "framex", "lim40", "memems", "vcpi", "vcpiram", "novcpi"),
                     nargs="?", default="active")
 case = parser.parse_args().mode
+vcpi_test = case in ("vcpi", "vcpiram", "novcpi")
 switches = "/x /l" if case == "low" else "/x"
 refusal = case in ("noxms", "rollback", "umbnone", "umbprior", "framex")
 range_test = case in ("ramrange", "noemsrange")
 hma = case in ("ramhma", "noemshma")
 noems = case in ("noems", "noemshigh", "noemshma", "noemsrange")
 high = case in ("umbhigh", "noemshigh") or hma
-umb = case in ("umb", "raminclude") or high or noems or range_test
+umb = case in ("umb", "raminclude", "vcpiram") or high or noems or range_test
 if not shutil.which("qemu-system-i386"):
     print(f"SKIP EMM386 BUFFERS {switches}: qemu-system-i386 not found")
     raise SystemExit(77)
@@ -110,6 +111,12 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         options += " X:C400-CBFF I=B800-C3FF I=F000-FFFF X=CC00-CC00F"
     if case == "framex":
         options = " RAM M4 X:D101-D102"  # one excluded page inside the forced frame
+    if case == "novcpi":
+        options = " RAM VCPI NOVCPI"
+    if case == "vcpiram":
+        options += " NOVCPI VCPI"
+    if case == "noems":
+        options += " VCPI"  # must not take over a previous INT 67h vector
     if case == "emsonlyrange":
         options = " X:4000-9FFF I=CC00-CDFF X=CD70-CD99"
     if high or case == "noems":
@@ -144,6 +151,12 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         subprocess.run(["nasm", "-f", "bin", root / "test/lim40.asm", "-o", probe], check=True)
         subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
         batch += ["lim40", "if errorlevel 1 goto limbad"]
+    if vcpi_test:
+        flags = ["-DDISABLED"] if case == "novcpi" else []
+        probe = folder / "vcpi.com"
+        subprocess.run(["nasm", *flags, "-f", "bin", root / "test/vcpi.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        batch += ["vcpi", "if errorlevel 1 goto vcpibad"]
     if case == "memems":
         probe = folder / "memems.com"
         subprocess.run(["nasm", "-f", "bin", root / "test/memems.asm", "-o", probe], check=True)
@@ -170,6 +183,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
                   *held_check, "echo EMS PASS", "goto end", ":absent", "echo FAILED: EMS absent"]
     batch += ["goto end", ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
               ":limbad", "echo FAILED: LIM 4.0 API", "goto end",
+              ":vcpibad", "echo FAILED: VCPI API", "goto end",
               ":membad", "echo FAILED: MEM report or EMS allocation", "goto end",
               ":handlebad", "echo FAILED: EMS page or handle check", "goto end",
               ":heldbad", "echo FAILED: XMS ownership or data", "goto end",
@@ -206,6 +220,10 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         if b"LIM 4.0 API OK\r\n" not in output:
             raise SystemExit(f"LIM probe did not complete; serial: {output!r}")
         print("LIM 4.0 API OK")
+    if vcpi_test:
+        if b"VCPI guest OK\r\n" not in output:
+            raise SystemExit(f"VCPI guest did not complete; serial: {output!r}")
+        print("VCPI disabled; LIM active" if case == "novcpi" else "VCPI protected-mode round trips OK")
     if case in ("memems", "noems"):
         def result_file(name):
             return subprocess.check_output(["mtype", "-i", data, "::" + name])

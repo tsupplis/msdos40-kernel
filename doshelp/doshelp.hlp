@@ -337,11 +337,15 @@ EMM386.SYS   Provide expanded memory and optional upper memory on a 386.
  Load an XMS manager such as HIMEM.SYS before EMM386.SYS.
 
  DEVICE=EMM386.SYS [size] [Mx] [RAM | NOEMS] [I=mmmm-nnnn] [X=mmmm-nnnn]
+                   [VCPI | NOVCPI]
 
    size            Expanded memory size in KB.
    Mx              Select the page-frame mapping.
    RAM             Provide UMBs alongside EMS. Use DOS=UMB for DOS placement.
    NOEMS           Provide only UMBs. No EMS pool or page frame is reserved.
+   VCPI            Let protected-mode DOS extenders use EMM386 (default
+                   with EMS). Does not enable VCPI in NOEMS mode.
+   NOVCPI          Disable the protected-mode interface without losing EMS.
    I=mmmm-nnnn     Include safe pages. With RAM, reserve them for UMBs.
    X=mmmm-nnnn     Exclude pages from EMS and UMBs. X always wins over I.
 

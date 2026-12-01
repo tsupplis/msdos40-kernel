@@ -143,6 +143,8 @@ GDT_ENTRY	0, 0, 0, D_DATA0		; OEM1 entry
 GDT_ENTRY	0, 0, 0, D_DATA0		; OEM2 entry
 GDT_ENTRY	0, 0, 0, D_DATA0		; OEM3 entry
 GDT_ENTRY	0, 0, 0, D_DATA0		; USER1 entry
+	dw	0ffffh,0
+	db	0,D_DATA0,0cfh,0		; FLAT_GSEL: base 0, limit 4 GiB
 
 	public	GDTLEN
 GDTLEN		equ	$ - gdtstart
@@ -332,6 +334,7 @@ IDT_ENTRY	VDMC_GSEL,<offset _TEXT:vm_trap75>,D_386INT0 ; 75 IRQ13 - 287 error
 IDT_ENTRY	VDMC_GSEL,<offset _TEXT:vm_trap76>,D_386INT0 ; 76 IRQ14 - Fixed disk
 IDT_ENTRY	VDMC_GSEL,<offset _TEXT:vm_trap77>,D_386INT0 ; 77 IRQ15
 
+	db	(100h-78h)*8 dup (0)		; space for relocated PIC vectors
 	public	IDTLEN
 idtlen		equ	this byte - idtstart
 

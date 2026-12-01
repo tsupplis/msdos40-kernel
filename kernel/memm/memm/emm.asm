@@ -75,6 +75,7 @@
 ;	include instr386.inc
 	include oemdep.inc
 	include emmdef.inc
+	include emm386.inc
 
 FALSE	equ	0
 TRUE	equ	not FALSE
@@ -114,12 +115,15 @@ extrn	Auto_Mode:byte		; current Auto mode status
 ;extrn	_map_known:byte 	; non-zero => I/O map known to a user
 extrn	_handle_count:word	; number of active EMM handles
 extrn	_regp:word		; pointer to args on stack
+extrn	vcpi_enabled:byte
+extrn	umb_requested:byte
 
 _DATA	ends
 
 _TEXT	segment
 
 extrn	int67_Entry:far		; it's far because we need CS on stack too
+extrn	vcpi_vm:near
 extrn	GoVirtual:near
 extrn	ErrHndlr:near
 extrn	hw_int:near
@@ -259,11 +263,20 @@ EMM_pEntry	proc	near
 	pop	ds				; DS = DGROUP
 	push	VDMD_GSEL
 	pop	es				; ES = DGROUP
+	cmp	ax,0de0bh			; PIC notification must precede reflection
+	jne	EpE_owner
+	cmp	[vcpi_enabled],0
+	je	EpE_owner
+	cmp	[umb_requested],UMB_NOEMS
+	jne	vcpi_direct
+EpE_owner:
 	cmp	[EMM_Flag],0			;Q: did we do this int67 ?
 	je	EpE_Reflect			;  N: reflect it
-	mov	[EMM_Flag],0			;  Y: clear EMM_Flag for next
-						;     time and handle function
-						;     in protected mode.
+	mov	[EMM_Flag],0			; consume the V86 stub's dispatch request
+	cmp	ah,0deh
+	jne	EpE_chk_func
+vcpi_direct:
+	jmp	vcpi_vm
 ;
 ;  dispatch EMM function OR reflect to real/vm dispatcher
 ;
@@ -370,6 +383,8 @@ EMM_rLINK	proc	far
 	;
 	;   check for protected mode ONLY function
 	;
+	cmp	ah,0deh
+	je	ErE_GoProt
 	cmp	ah,EMM_MAP_PAGE 	;Q: map handle page function ?
 	je	ErE_GoProt		;  Y: do it in protected mode
 	cmp	ah,EMM_RESTORE		;Q: restore page map function ?

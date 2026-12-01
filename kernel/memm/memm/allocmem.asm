@@ -56,10 +56,7 @@ XMS_FREE	equ	0ah
 XMS_LOCK	equ	0ch
 XMS_UNLOCK	equ	0dh
 
-EMS_PAGE_KB	equ	16
-EMS_PAGE_BYTES	equ	EMS_PAGE_KB * 1024
 DMA_BANK_KB	equ	128		; 16-bit ISA DMA address counter wraps here
-ABOVE_HMA	equ	110000h		; first EMS page boundary after the HMA
 PHYSICAL_LIMIT	equ	1000000h	; exclusive limit of 24-bit move descriptors
 
 _DATA	segment

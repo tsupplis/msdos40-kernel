@@ -21,7 +21,7 @@ AINC     = -I. -I'C:\kernel\memm\emm'
 
 .PHONY: all clean emmlib
 
-AOBJS    = memm386.obj elimfunc.obj emm.obj emmmes.obj emminit.obj memmonf.obj \
+AOBJS    = memm386.obj elimfunc.obj emm.obj vcpi.obj emmmes.obj emminit.obj memmonf.obj \
            init.obj m_state.obj rom_srch.obj ppage.obj allocmem.obj umb.obj inittab.obj \
            shiphi.obj extpool.obj vdminit.obj i286.obj i386.obj tabdef.obj \
            trapdef.obj vmtrap.obj vminst.obj elimtrap.obj iotrap.obj a20trap.obj \

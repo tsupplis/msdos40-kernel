@@ -201,6 +201,7 @@ _DATA	segment
 ;
 dos_version	db	0h	; MS-DOS version
 	extrn	umb_requested:byte
+	extrn	vcpi_enabled:byte
 pool_size	dw	0	; size of EMM Pages Pool in kbytes
 msg_flag	dw	0	; Message flag byte
 
@@ -721,7 +722,27 @@ ploop1:
 	ja	inv_parm
 	lodsb				; y: get 1st char
 	cmp	al,'n'
+	jne	check_vcpi
+	cmp	cx,6
+	jne	check_noems
+	cmp	dword ptr [si],7063766fh	; "ovcp"
+	jne	inv_parm
+	cmp	byte ptr [si+4],'i'
+	jne	inv_parm
+	mov	[vcpi_enabled],0
+	jmp	ploop1
+check_vcpi:
+	cmp	al,'v'
 	jne	check_ram
+	cmp	cx,4
+	jne	inv_parm
+	cmp	word ptr [si],7063h	; "cp"
+	jne	inv_parm
+	cmp	byte ptr [si+2],'i'
+	jne	inv_parm
+	mov	[vcpi_enabled],1
+	jmp	ploop1
+check_noems:
 	cmp	cx,5
 	jne	inv_parm
 	cmp	dword ptr [si],736d656fh	; remaining lowercase characters "oems"
@@ -759,7 +780,7 @@ not_ram:
 	jbe	chk_siz 		; y: validate the size
 inv_parm:
 	or	[msg_flag],INV_PARM_MSG ; set invalid parameter flag
-	jmp	short ploop1		; continue
+	jmp	ploop1			; continue
 chk_siz:
 	mov	bx,cx			; bx = number of digits
 	mov	byte ptr [bx+si-1],' '	; terminate string
