@@ -965,7 +965,7 @@ CLSFL1:	CALL	FDBPTR		;[SI] points to FDB [AL]
 	MOV	AH,LOW OFFSET G_CLS
 	CALL	SIDSP		;close FDB pointed to by [SI]
 	MOV	WORD PTR FREFDB,0
-	CALL	FFREE		;Deallocate FDB and remove from FDB Chain
+	CALL	GW_FFREE		;Deallocate FDB and remove from FDB Chain
 	POP	DX
 	POP	CX
 	POP	BX
@@ -1917,7 +1917,7 @@ PBAX:	POP	BX
 ;
 ; A partially opened file or a failed close may still own a DOS handle.
 ; Preserve the original BASIC error during best-effort cleanup.
-FFREE:  pushf
+GW_FFREE:  pushf
         cmp word ptr F_HANDLE[si],-1
         je FreeNoHandle
         push ax
@@ -2270,7 +2270,7 @@ FINPRT:
 	MOV	SI,WORD PTR FREFDB
 	OR	SI,SI
 	JZ	NFRFDB		;branch if no FDB needs to be released
-	CALL	FFREE
+	CALL	GW_FFREE
 NFRFDB:	XOR	AX,AX
 	MOV	WORD PTR FREFDB,AX	;reset FREE-FDB flag
 	CALL	CLSFIL		;close file #0 (if NLONLY=0)

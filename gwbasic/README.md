@@ -12,6 +12,8 @@ The OEM startup banner credits D. Spinellis, S. Gros and T.K. Chia, 2020–2022.
 
 The interpreter sources follow TK Chia's `tkchia/devel` at [1432e385](https://codeberg.org/tkchia/GW-BASIC/commit/1432e385776554e43784b411eda7b8b2a9709e73) (5 October 2026). This build targets `GWBASIC.EXE`. The internal label for `INSTR` avoids a reserved name in the SDK's MASM. The OEM keyboard, sound and joystick routines poll for progress because emu2 treats a guest HLT instruction as program termination.
 
+When an assembler symbol conflicts with a MASM reserved word, prefix the symbol with `GW_`: `CALL GW_PUSHF` calls the BASIC routine, while `PUSHF` is still the processor instruction. Keep BASIC keywords unchanged; for example, `R2 NAME,GW_NAME` pairs the `NAME` token with its renamed handler.
+
 Run `make gwbasic` at the repository root. On the full DOS floppy, type `GWBASIC` for the editor or `GWBASIC DEMO.BAS` to run a file. Type `SYSTEM` to return to DOS. On the host, run `emu2 gwbasic/gwbasic.exe`. Run `make -C gwbasic check` for the emu2 regressions.
 
 The shared language regressions adapt cases from `cpm86-msbasic/tests`. They check arithmetic, strings, arrays, error recovery, DOS files and program editing. If `gwbasic/gwbasic.ref` is present, the emu2 check runs the same cases with the reference interpreter in a separate directory. The PCE suite runs them against the executable on the full DOS floppy.

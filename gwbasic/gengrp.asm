@@ -184,7 +184,7 @@ WorldFirst:
         ret
 
 MapOperand:
-        extrn FRMEVL:near,FRCSNG:near,FADD:near,MOVMF:near
+        extrn FRMEVL:near,FRCSNG:near,GW_FADD:near,MOVMF:near
         push bx
         push di
         push ax
@@ -196,7 +196,7 @@ MapOperand:
         mov cx,WorldPos[di+2]
         mov dx,WorldPos[di]
         push di
-        call FADD
+        call GW_FADD
         pop di
 AbsoluteWorld:
         extrn MOVRF:near
@@ -1087,7 +1087,7 @@ ClearViewport:
 
 ; WINDOW and PMAP convert between BASIC world coordinates and viewport pixels.
         extrn FRCINT:near,CONSIH:near,MOVFR:near
-        extrn FSUB:near,FDIV:near,FMULT:near,FCOMP:near
+        extrn GW_FSUB:near,GW_FDIV:near,FMULT:near,GW_FCOMP:near
 
 ; Keep the axis index and the other MBF operand across the string move.
 LoadSingle:
@@ -1140,7 +1140,7 @@ OrderWorld:
         call LoadSingle
         mov cx,word ptr [di+10]
         mov dx,word ptr [di+8]
-        call FCOMP
+        call GW_FCOMP
         pop di
         mov cl,al
         pop ax
@@ -1171,7 +1171,7 @@ InstallAxis:
         mov dx,[bx+8]
         mov cx,[bx+10]
         push di
-        call FSUB               ; Last endpoint minus first.
+        call GW_FSUB               ; Last endpoint minus first.
         pop di
         lea bx,Span[di]
         jmp MOVMF
@@ -1191,7 +1191,7 @@ ScaleAxis:
         lea bx,Span[di]
         call LoadSingle
         push di
-        call FDIV
+        call GW_FDIV
         pop di
         lea bx,ScaleBy[di]
         call StoreSingle
@@ -1202,7 +1202,7 @@ ScaleAxis:
         mov cx,word ptr Span[di+2]
         mov dx,word ptr Span[di]
         push di
-        call FDIV
+        call GW_FDIV
         pop di
         lea bx,UnitsPerPixel[di]
         jmp MOVMF
@@ -1214,7 +1214,7 @@ WorldPixel:
         call MOVRF
         lea bx,Origin[di]
         call LoadSingle
-        call FSUB
+        call GW_FSUB
         pop di
         mov cx,word ptr ScaleBy[di+2]
         mov dx,word ptr ScaleBy[di]
@@ -1231,7 +1231,7 @@ PixelWorld:
         pop di
         mov cx,word ptr Origin[di+2]
         mov dx,word ptr Origin[di]
-        call FADD
+        call GW_FADD
         jmp VALSNG
 
 SyncWorld:
