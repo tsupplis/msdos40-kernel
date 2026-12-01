@@ -97,6 +97,9 @@ if [ "$(basename "$BAT")" = d_ansi.bat ]; then
   nasm -f bin test/ansicurs.asm -o "$WORK/ansicurs.com"
   mcopy -D o -i "$WORK/boot.img" "$WORK/ansicurs.com" ::ANSICURS.COM
 fi
+if [ "$(basename "$BAT")" = c_pceems.bat ]; then
+  mcopy -o -i "$WORK/boot.img" pce/pcehimem.sys pce/pceemm.sys ::
+fi
 
 # drive B:
 if [ -n "${PCE_TEST_FLOPPY_B:-}" ]; then

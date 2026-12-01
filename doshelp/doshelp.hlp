@@ -584,6 +584,8 @@ MEM          Show memory usage, optionally with paging.
    /C, /CLASSIFY   Classify memory use by program.
    /D, /DEBUG      Display detailed memory information.
    /P              Pause after each screen.
+   MEM reports total and free expanded memory with EMS 3.2 or later.
+   /DEBUG lists EMS handle names only with EMS 4.0 or later.
 MKDIR        Create a directory.
 
  MKDIR [drive:]path

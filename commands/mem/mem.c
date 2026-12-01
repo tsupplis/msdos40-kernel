@@ -111,7 +111,8 @@ struct p_value_blk p_noval;                                                     
                                                                                                                                  /* ;an000; */
 #define CASSETTE        0x15            /* interrupt to get extended memory */                                                   /* ;an000; */
                                                                                                                                  /* ;an000; */
-#define DOSEMSVER       0x40            /* EMS version */                                                                        /* ;an000; */
+#define EMS_VERSION_32  0x32
+#define EMS_VERSION_40  0x40
                                                                                                                                  /* ;an000; */
 #define EMSGetStat      0x4000          /* get stat */                                                                           /* ;an000; */
 #define EMSGetVer       0x4600          /* get version */                                                                        /* ;an000; */
@@ -186,7 +187,6 @@ struct p_value_blk p_noval;                                                     
         char    far *cmdline;                                                                                                    /* ;an000; */
                                                                                                                                  /* ;an000; */
         char    UseArgvZero = TRUE;                                                                                              /* ;an000; */
-        char    EMSInstalledFlag = (char) 2;                                                                                     /* ;an000; */
                                                                                                                                  /* ;an000; */
         union    REGS    InRegs;                                                                                                 /* ;an000; */
         union    REGS    OutRegs;                                                                                                /* ;an000; */
@@ -220,8 +220,8 @@ char     *OwnerOf(struct ARENA far *);                                          
 char     *TypeOf(struct ARENA far *);                                                                                            /* ;an000; */
 unsigned long AddressOf(char far *);                                                                                             /* ;an000; */
                                                                                                                                  /* ;an000; */
-char     EMSInstalled(void);                                                                                                     /* ;an000; */
-void     ReadExpandedPool(void);                                                                                                /* ;an000; */
+static unsigned GetEMSVersion(void);
+static int ReadExpandedPool(void);
 void     DisplayEMSDetail(void);                                                                                                 /* ;an000; */
                                                                                                                                  /* ;an000; */
 void     ReadConventionalPool(void);                                                                                               /* ;an000; */
@@ -278,6 +278,7 @@ char     *argv[];                                                               
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
         int status = 0;
+        unsigned emsVersion;
 
         check_help();
         sysloadmsg(&InRegs,&OutRegs);                                                                                            /* ;an000; */
@@ -342,12 +343,11 @@ char     *argv[];                                                               
                                                                                                                                  /* ;an000; */
         ReadConventionalPool();           /* display low memory totals */                                                          /* ;an000; */
                                                                                                                                  /* ;an000; */
-        if (EMSInstalled() && (DataLevel == 2))                                                                                   /* ;an000; */
-          DisplayEMSDetail();           /* display EMS memory totals */                                                          /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                                                                                                                 /* ;an000; */
-        if (EMSInstalled())                                                                                                      /* ;an000; */
-          ReadExpandedPool();          /* display EMS memory totals */                                                          /* ;an000; */
+        emsVersion = GetEMSVersion();
+        if (emsVersion >= EMS_VERSION_40 && DataLevel == 2)
+            DisplayEMSDetail();
+        if (emsVersion >= EMS_VERSION_32 && !ReadExpandedPool())
+            status = 1;
                                                                                                                                  /* ;an000; */
         ReadMemoryPools();
         DisplaySummary(DataLevel == 3);
@@ -714,8 +714,7 @@ void DisplayEMSDetail()                                                         
   {                                                                                                                              /* ;an000; */
                                                                                                                                  /* ;an000; */
 #define EMSGetHandleName 0x5300         /* get handle name function */                                                           /* ;an000; */
-#define EMSGetHandlePages 0x4c00        /* get handle name function */                                                           /* ;an000; */
-#define EMSCODE_83      0x83            /* handle not found error */                                                             /* ;an000; */
+#define EMSGetHandlePages 0x4c00
 #define EMSMaxHandles   256             /* max number handles */                                                                 /* ;an000; */
                                                                                                                                  /* ;an000; */
   int   HandleIndex;                    /* used to step through handles */                                                       /* ;an000; */
@@ -741,11 +740,12 @@ void DisplayEMSDetail()                                                         
                                                                                                                                  /* ;an000; */
     HandleName[8] = NUL;                /* make sure terminated w/nul */                                                         /* ;an000; */
                                                                                                                                  /* ;an000; */
-    if (OutRegs.h.ah != EMSCODE_83)                                                                                              /* ;an000; */
+    if (OutRegs.h.ah == 0)
       {                                                                                                                          /* ;an000; */
       InRegs.x.ax = EMSGetHandlePages;  /* get pages assoc w/this handle */                                                      /* ;an000; */
       InRegs.x.dx = HandleIndex;                                                                                                 /* ;an000; */
       int86x(EMS, &InRegs, &OutRegs, &SegRegs);                                                                                  /* ;an000; */
+      if (OutRegs.h.ah != 0) continue;
       HandleMem = OutRegs.x.bx;                                                                                                  /* ;an000; */
       HandleMem *= (long) (16l*1024l);                                                                                           /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -1195,7 +1195,7 @@ void ReadExtendedPool()                                                         
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-void ReadExpandedPool()                                                                                                         /* ;an000; */
+static int ReadExpandedPool(void)
   {                                                                                                                              /* ;an000; */
                                                                                                                                  /* ;an000; */
   unsigned long int       EMSFreeMemoryTot;                                                                                      /* ;an000; */
@@ -1205,6 +1205,7 @@ void ReadExpandedPool()                                                         
                                                                                                                                  /* ;an000; */
   InRegs.x.ax = EMSGetFreePgs;              /* get total number unallocated pages */                                             /* ;an000; */
   int86x(EMS, &InRegs, &OutRegs, &SegRegs);                                                                                      /* ;an000; */
+  if (OutRegs.h.ah != 0) return 0;
                                                                                                                                  /* ;an000; */
   EMSFreeMemoryTot = OutRegs.x.bx;          /* total unallocated pages in  BX */                                                 /* ;an000; */
   EMSFreeMemoryTot *= (long) (16l*1024l);                                                                                        /* ;an000; */
@@ -1215,7 +1216,7 @@ void ReadExpandedPool()                                                         
   expanded.total = EMSAvailMemoryTot;
   expanded.available = EMSFreeMemoryTot;
                                                                                                                                  /* ;an000; */
-  return;                                                                                                                        /* ;an000; */
+  return 1;
                                                                                                                                  /* ;an000; */
   }                                     /* end of ReadExpandedPool */                                                           /* ;an000; */
                                                                                                                                  /* ;an000; */
@@ -1223,47 +1224,21 @@ void ReadExpandedPool()                                                         
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
                                                                                                                                  /* ;an000; */
-char EMSInstalled()                                                                                                              /* ;an000; */
-  {                                                                                                                              /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  unsigned int  EMSStatus;                                                                                                       /* ;an000; */
-  unsigned int  EMSVersion;                                                                                                      /* ;an000; */
-  char          ReturnFlag;                                                                                                      /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  if (EMSInstalledFlag == 2)                                                                                                     /* ;an000; */
-    {                                                                                                                            /* ;an000; */
-    EMSInstalledFlag = FALSE;                                                                                                    /* ;an000; */
-    InRegs.h.ah = GET_VECT;               /* get int 67 vector */                                                                /* ;an000; */
-    InRegs.h.al = EMS;                                                                                                           /* ;an000; */
-    intdosx(&InRegs,&OutRegs,&SegRegs);                                                                                          /* ;an000; */
-                                                                                                                                 /* ;an000; */
-    /* only want to try this if vector is non-zero */                                                                            /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                                                                                                                 /* ;an000; */
-    if ((SegRegs.es != 0) && (OutRegs.x.bx != 0))                                                                                /* ;an000; */
-      {                                                                                                                          /* ;an000; */
-      InRegs.x.ax = EMSGetStat;           /* get EMS status */                                                                   /* ;an000; */
-      int86x(EMS, &InRegs, &OutRegs, &SegRegs);                                                                                  /* ;an000; */
-      EMSStatus = OutRegs.h.ah;           /* EMS status returned in AH */                                                        /* ;an000; */
-                                                                                                                                 /* ;an000; */
-      InRegs.x.ax = EMSGetVer;            /* get EMS version */                                                                  /* ;an000; */
-      int86x(EMS, &InRegs, &OutRegs, &SegRegs);                                                                                  /* ;an000; */
-      EMSVersion = OutRegs.h.al;          /* EMS version returned in AL */                                                       /* ;an000; */
-                                                                                                                                 /* ;an000; */
-      if ((EMSStatus == 0) && (EMSVersion >= DOSEMSVER))                                                                         /* ;an000; */
-        EMSInstalledFlag = TRUE;                                                                                                 /* ;an000; */
-      else                                                                                                                       /* ;an000; */
-        EMSInstalledFlag = FALSE;                                                                                                /* ;an000; */
-                                                                                                                                 /* ;an000; */
-      }                                   /* end ((SegRegs.es != 0) && (OutRegs.x.bx != 0)) */                                   /* ;an000; */
-                                                                                                                                 /* ;an000; */
-    }                                   /* end if (EMSInstalledFlag == 2) */                                                     /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  return(EMSInstalledFlag);                                                                                                      /* ;an000; */
-                                                                                                                                 /* ;an000; */
-                                                                                                                                 /* ;an000; */
-  }                                                                                                                              /* ;an000; */
+static unsigned GetEMSVersion(void)
+{
+    InRegs.h.ah = GET_VECT;
+    InRegs.h.al = EMS;
+    intdosx(&InRegs, &OutRegs, &SegRegs);
+    if (!SegRegs.es && !OutRegs.x.bx) return 0;
+
+    InRegs.x.ax = EMSGetStat;
+    int86x(EMS, &InRegs, &OutRegs, &SegRegs);
+    if (OutRegs.h.ah != 0) return 0;
+
+    InRegs.x.ax = EMSGetVer;
+    int86x(EMS, &InRegs, &OutRegs, &SegRegs);
+    return OutRegs.h.ah == 0 ? OutRegs.h.al : 0;
+}
                                                                                                                                  /* ;an000; */
                                                                                                                                 /* ;an000; */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴�*/                                                  /* ;an000; */
