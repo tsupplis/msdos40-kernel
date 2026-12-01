@@ -13,6 +13,21 @@ org 100h
     mov ax,4c03h
     int 21h
 xms_ready:
+%ifdef PRIOR_UMB
+    mov ax,4310h                ; the original UMBS.SYS grant is still available
+    int 2fh
+    mov [xms],bx
+    mov [xms+2],es
+    mov dx,1
+    mov ah,10h
+    call far [xms]
+    cmp ax,1
+    jne bad
+    cmp bx,0b8f0h
+    jne bad
+    cmp dx,10h
+    jne bad
+%endif
     mov dx,device
     mov ax,3d00h
     int 21h
@@ -149,3 +164,6 @@ name db 'MEMMTEST'
 received times 8 db 0
 free_pages dw 0
 handle dw 0
+%ifdef PRIOR_UMB
+xms dd 0
+%endif

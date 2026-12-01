@@ -33,7 +33,7 @@
 ;	physical addresses. Obtain one XMS block and keep it locked while the
 ;	driver is installed. The layout, in increasing physical addresses, is:
 ;
-;	    alignment padding | EMS pages | monitor relocation workspace
+;	    alignment padding | EMS pages | optional UMB pages | relocation
 ;
 ;	The XMS manager owns the HMA and the remaining extended memory.
 ;	SysAlloc accounts separately for conventional pages used by LIM 4.0.
@@ -64,6 +64,7 @@ PHYSICAL_LIMIT	equ	1000000h	; exclusive limit of 24-bit move descriptors
 _DATA	segment
 	extrn	pool_size:word
 	extrn	msg_flag:word
+	extrn	umb_requested:byte
 
 xbase_addr_l	dw	0	; consecutive low word and high byte read by
 xbase_addr_h	db	0	; InitEPG as one 24-bit physical address
@@ -75,6 +76,7 @@ LAST	segment
 	assume	cs:LAST, ds:DGROUP, es:nothing
 	extrn	mappable_segs:byte
 	extrn	memreq:near, pool_initialise:near
+	extrn	PlanUmb:near, umb_kb:word, umb_physical:dword
 	extrn	XmsReleaseError:byte
 
 ; Only failed installation needs to undo the lock. On successful installation
@@ -110,6 +112,13 @@ AM_get_entry:
 	mov	word ptr cs:[xms_entry],bx
 	mov	word ptr cs:[xms_entry+2],es
 
+	cmp	[umb_requested],0
+	je	AM_size
+	call	PlanUmb			; reserves windows before EMS enumerates them
+	jnc	AM_size
+	or	[msg_flag],NO_UMB_MSG
+	jmp	short AM_exit
+AM_size:
 	call	xbuf_chk
 	jc	AM_no_memory
 	call	ExtAlloc
@@ -125,10 +134,10 @@ AM_exit:
 AllocMem	endp
 
 ;******************************************************************************
-; xbuf_chk - fit the EMS request and relocation workspace in a single block.
+; xbuf_chk - fit EMS, optional UMB backing and relocation in a single block.
 ; Entry: DS = DGROUP, xms_entry is valid.
 ; Exit:  CF clear: DX = KiB to allocate, ext_size = EMS portion in KiB.
-;        CF set: not enough space for even one EMS page plus the workspace.
+;        CF set: not enough space for one EMS page after fixed reservations.
 ; Uses:  AX, BX, CX, DX, flags.
 ;******************************************************************************
 xbuf_chk	proc	near
@@ -137,6 +146,8 @@ xbuf_chk	proc	near
 	mov	ah,XMS_QUERY
 	call	cs:[xms_entry]		; AX = largest contiguous free block, KiB
 	sub	ax,cs:[reloc_kb]
+	jbe	xb_too_small
+	sub	ax,cs:[umb_kb]
 	jbe	xb_too_small
 	sub	ax,EMS_PAGE_KB		; lock address need not be page aligned
 	jbe	xb_too_small
@@ -150,6 +161,7 @@ xb_size_ok:
 	mov	dx,[pool_size]
 	mov	[ext_size],dx
 	add	dx,cs:[reloc_kb]
+	add	dx,cs:[umb_kb]
 	add	dx,EMS_PAGE_KB
 	clc
 	ret
@@ -161,8 +173,9 @@ xbuf_chk	endp
 ;******************************************************************************
 ; ExtAlloc - acquire and partition the XMS block sized by xbuf_chk.
 ; Entry: DS = DGROUP, DX = block size in KiB.
-; Exit:  CF clear: xbase_addr identifies the EMS pages; Pool_Initialise has
-;        the adjacent relocation workspace. CF set: neither pool may be used.
+; Exit:  CF clear: xbase_addr identifies EMS, umb_physical the following UMB
+;        backing, and Pool_Initialise has the remaining relocation workspace.
+;        CF set: none of these regions may be used.
 ;        xms_state records exactly which resources DeallocMem must release.
 ; Uses:  EAX, EBX, ECX, EDX, flags.
 ;******************************************************************************
@@ -193,7 +206,11 @@ ExtAlloc	proc	near
 	mov	ebx,eax			; EMS base
 	movzx	edx,[ext_size]
 	shl	edx,10
-	add	eax,edx			; workspace starts just beyond the EMS pages
+	add	eax,edx
+	mov	cs:[umb_physical],eax	; UMB pages are never counted in ext_size
+	movzx	edx,cs:[umb_kb]
+	shl	edx,10
+	add	eax,edx			; workspace follows both sets of pages
 	movzx	ecx,cs:[reloc_kb]
 	mov	edx,ecx
 	shl	edx,10

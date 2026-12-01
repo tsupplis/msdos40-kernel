@@ -61,6 +61,7 @@ _TEXT	segment
 _TEXT	ends
 
 _DATA	segment
+	extrn	umb_requested:byte, UmbFault:byte, UmbFaultLen:abs
 	extrn	powr10:word		; power of 10's table
 	extrn	POE_Mess:byte		; privileged operation error
 	extrn	POE_Num:byte 		; where to put error code
@@ -177,6 +178,12 @@ kbdbusy:
 	pop	ax			; get entry condition
 	or	ax,ax			; q: privileged error?
 	jnz	excep			; n: exception error
+	cmp	[umb_requested],0
+	je	privileged_error
+	mov	bp,offset DGROUP:UmbFault ; DOS cannot resume without its UMB mapping
+	mov	cx,UmbFaultLen
+	jmp	short reboot_only
+privileged_error:
 	mov	bp,offset DGROUP:POE_Mess ; y: privileged error
 	mov	cx,POE_Len
 	mov	di,offset DGROUP:POE_Num; error number location
@@ -203,8 +210,9 @@ excep:
 	mov	di,offset DGROUP:EXCPE_ERR
 	mov	ax,[GPsavERR]
 	call	b2asc16
+reboot_only:
 	mov	[boot],EnterScan	; key to reboot
-	mov	[continue],0ffh		; can't continue
+	mov	[continue],0		; can't continue
 skip_exc:
 	mov	ah,0fh			; read video state
 	int	10h
@@ -219,8 +227,11 @@ skip_exc:
 key_loop:
 	call	egetc			; get a character
 	jz	key_loop		; nothing there yet
+	cmp	[continue],0
+	je	check_reboot
 	cmp	al,[continue]		; q: continue?
 	je	err_cont		; y
+check_reboot:
 	cmp	al,[boot]		; q: boot?
 	jne	key_loop		; n: try again
 ;******************************************************************************

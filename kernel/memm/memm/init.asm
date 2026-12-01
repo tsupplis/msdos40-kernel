@@ -166,6 +166,7 @@ LAST	segment
 	extrn	Adj_Size:byte
 	extrn	InsfMem:byte
 	extrn	NoXms:byte
+	extrn	NoUmb:byte, InstallUmb:near
 	extrn	Incorrect_DOS:byte
 	extrn	Incorrect_PRT:byte
 	extrn	Already_Inst:byte
@@ -197,6 +198,7 @@ LAST	ends
 _DATA	segment
 ;
 dos_version	db	0h	; MS-DOS version
+	extrn	umb_requested:byte
 pool_size	dw	0	; size of EMM Pages Pool in kbytes
 msg_flag	dw	0	; Message flag byte
 
@@ -601,6 +603,10 @@ skip_dig_adj:
 ;
 ; all done with no errors
 ;
+	cmp	[umb_requested],0
+	je	IE_success
+	call	InstallUmb		; DOS may now use the mapped upper pages
+IE_success:
 	xor	ax,ax			; NO errors
 ;
 IE_leave:
@@ -686,6 +692,15 @@ ploop1:
 	or	cx,cx			; q: anything there?
 	jz	jmp_def 		; n: go set default values
 	lodsb				; y: get 1st char
+	cmp	al,'r'
+	jne	not_ram
+	cmp	cx,3
+	jne	inv_parm
+	cmp	word ptr [si],6d61h	; remaining lowercase characters "am"
+	jne	inv_parm
+	mov	[umb_requested],1
+	jmp	ploop1
+not_ram:
 	cmp	al,'m'			; q: PF base address?
 	je	jmp_PF			;   maybe: go validate it
 	cmp	al,'h'			; q: Himem enable /disable?
@@ -920,6 +935,7 @@ msg_tbl 	label	word
 		dw	offset LAST:Already_Inst  ; Already Installed
 		dw	offset LAST:No_PF_Avail   ; No Page Frame Space Avail
 		dw	offset LAST:NoXms
+		dw	offset LAST:NoUmb
 kill_end	label	word		; End of messages that kill driver
 		dw	offset LAST:Adj_Size	; Pool Size Adjusted
 		dw	offset LAST:InvPFBA	; Page Frame Base Addr Adjusted

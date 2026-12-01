@@ -64,6 +64,7 @@
 	public	Adj_Size
 	public	InsfMem
 	public	NoXms
+	public	NoUmb, UmbFault, UmbFaultLen
 	public	XmsReleaseError
 	public	Incorrect_DOS
 	public	Incorrect_PRT
@@ -145,6 +146,7 @@ PFWarning	db	"WARNING - "
 		db	"$"
 
 NoXms		db	"EMM386 not installed - load HIMEM.SYS first.",CR,LF,"$"
+NoUmb		db	"EMM386 not installed - RAM requires unclaimed upper memory.",CR,LF,"$"
 XmsReleaseError	db	"EMM386 could not release its XMS block.",CR,LF,"$"
 InsfMem 	db	"EMM386 not installed - insufficient memory.",CR,LF
 		db	BEL
@@ -194,6 +196,10 @@ POE_Num		db	"xx -",CR,LF
 		db	" (C or B) ? "
 POE_Len		=	$-POE_Mess
 		db	"$"
+
+UmbFault	db	CR,LF,BEL,"EMM386 cannot deactivate with mapped upper memory."
+		db	CR,LF,"Press enter to reboot"
+UmbFaultLen	=	$-UmbFault
 
 EXCPE_Mess	db	CR,LF
 		db	BEL

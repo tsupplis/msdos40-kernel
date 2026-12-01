@@ -8,6 +8,7 @@ init+
 rom_srch+
 ppage+
 allocmem+
+umb+
 inittab+
 vdminitD+
 i286+

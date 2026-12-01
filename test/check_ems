@@ -10,11 +10,13 @@ import tempfile
 import time
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback"),
+parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback",
+                                     "umb", "umbhigh", "umbnone", "umbprior"),
                     nargs="?", default="active")
 case = parser.parse_args().mode
 switches = "/x /l" if case == "low" else "/x"
-refusal = case in ("noxms", "rollback")
+refusal = case in ("noxms", "rollback", "umbnone", "umbprior")
+umb = case in ("umb", "umbhigh")
 if not shutil.which("qemu-system-i386"):
     print(f"SKIP EMM386 BUFFERS {switches}: qemu-system-i386 not found")
     raise SystemExit(77)
@@ -31,6 +33,11 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     if case != "noxms":
         binaries.append(root / "kernel/himem/himem.sys")
         drivers.append("device=himem.sys")
+    if case == "umbprior":
+        binaries.append(root / "kernel/umbs/umbs.sys")
+        # A small off-screen part of the text buffer; don't advertise an
+        # unbacked address as RAM just to install the test's prior provider.
+        drivers.append("device=umbs.sys B8F0-B900")
     for binary in binaries:
         if subprocess.check_output(["mtype", "-i", boot, "::" + binary.name]) != binary.read_bytes():
             raise SystemExit(f"EMS test image differs from {binary}")
@@ -39,6 +46,8 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     subprocess.run(["nasm", "-f", "bin", "-DBufEmsMode=0x" + mode, root / "test/emsread.asm",
                     "-o", folder / "emsread.com"], check=True)
     xms_flags = ["-DNO_PROVIDER"] if case == "noxms" else []
+    if case == "umbprior":
+        xms_flags.append("-DPRIOR_UMB")
     subprocess.run(["nasm", *xms_flags, "-f", "bin", root / "test/emshandl.asm",
                     "-o", folder / "emshandl.com"], check=True)
     payload = bytes((i ^ (i >> 9)) & 255 for i in range(98304))
@@ -56,7 +65,25 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
             subprocess.run(["mcopy", "-o", "-i", boot, folder / out, "::"], check=True)
         drivers.append("device=xmshold.sys")
         held_check = ["emsheld", "if errorlevel 1 goto heldbad", "echo XMS DATA OK"]
-    drivers.append("device=emm386.sys 1024 ON")
+    umb_check = []
+    if umb:
+        flags = ["-DDOS_UMB"] if case == "umbhigh" else []
+        subprocess.run(["nasm", *flags, "-f", "bin", root / "test/emsumb.asm",
+                        "-o", folder / "emsumb.com"], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, folder / "emsumb.com", "::"], check=True)
+        umb_check = ["loadhigh emsumb" if case == "umbhigh" else "emsumb",
+                     "if errorlevel 1 goto umbbad"]
+    # Five 16 KiB windows remain: four for the frame, one for RAM.
+    options = " RAM X:C000-CBFF" if umb or case in ("umbprior", "umbnone") else " ON"
+    if case == "umbnone":
+        options += " X:DC00-DFFF"  # exclude only the spare window
+    drivers.append("device=emm386.sys 1024" + options)
+    if case == "umbhigh":
+        subprocess.run(["nasm", "-f", "bin", root / "test/xmshold.asm",
+                        "-o", folder / "xmshold.sys"], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, folder / "xmshold.sys", "::"], check=True)
+        drivers.insert(0, "dos=umb")
+        drivers.append("devicehigh=xmshold.sys")
     if not refusal:
         drivers.append(f"buffers=64 {switches}")
     (folder / "config.sys").write_bytes(("\r\n".join(drivers) + "\r\n").encode())
@@ -66,12 +93,13 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     if refusal:
         batch += ["echo FAILED: unexpected EMS device", "goto end", ":absent", "echo EMS PASS"]
     else:
-        batch += ["emsread", "if errorlevel 1 goto bad",
+        batch += [*umb_check, "emsread", "if errorlevel 1 goto bad",
                   "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad",
                   *held_check, "echo EMS PASS", "goto end", ":absent", "echo FAILED: EMS absent"]
     batch += ["goto end", ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
               ":handlebad", "echo FAILED: EMS page or handle check", "goto end",
               ":heldbad", "echo FAILED: XMS ownership or data", "goto end",
+              ":umbbad", "echo FAILED: UMB service or high placement", "goto end",
               ":bad", "echo FAILED: EMS cache or disk I/O", ":end"]
     (folder / "autoexec.bat").write_bytes(("\r\n".join(batch) + "\r\n").encode())
     subprocess.run(["mcopy", "-o", "-i", boot, folder / "config.sys", folder / "autoexec.bat",
@@ -85,19 +113,26 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     with subprocess.Popen(args) as guest:
         try:
             deadline = time.monotonic() + 45
+            output = b""
             while time.monotonic() < deadline and guest.poll() is None:
                 output = serial.read_bytes() if serial.exists() else b""
                 if b"EMS PASS\r\n" in output:
                     break
-                if b"FAILED:" in output and output.endswith(b"\r\n"):
+                if re.search(rb"FAILED:[^\r\n]*\r\n", output):
                     raise SystemExit(output.decode("ascii", errors="replace").strip())
                 time.sleep(0.1)
             else:
-                raise SystemExit("EMS guest did not complete")
+                raise SystemExit(f"EMS guest did not complete; serial: {output[-512:]!r}")
         finally:
             guest.terminate()
     if case == "held" and output.count(b"XMS DATA OK\r\n") != 2:
         raise SystemExit("Missing held-block checks before or after EMS use")
+    if umb:
+        marker = ("DEVICEHIGH and LOADHIGH segments OK" if case == "umbhigh"
+                  else "XMS UMB grants and EMS isolation OK")
+        if marker.encode() + b"\r\n" not in output:
+            raise SystemExit(f"Guest did not confirm: {marker}")
+        print(marker)
     if refusal:
         print(f"PASS EMM386 refused installation ({case}); DOS booted")
     elif subprocess.check_output(["mtype", "-i", data, "::RESULT.BIN"]) != payload:

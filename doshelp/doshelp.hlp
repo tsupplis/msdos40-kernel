@@ -332,16 +332,16 @@ EDLIN        Edit a text file.
 
    filename        Text file to edit.
    /B              Ignore embedded Ctrl+Z characters.
-EMM386.SYS   Manage expanded memory on a 386.
+EMM386.SYS   Provide expanded memory and optional upper memory on a 386.
 
  Load an XMS manager such as HIMEM.SYS before EMM386.SYS.
 
- DEVICE=EMM386.SYS [size] [Mx] [ON | OFF | AUTO]
+ DEVICE=EMM386.SYS [size] [Mx] [RAM] [X:start-end]
 
    size            Expanded memory size in KB.
    Mx              Select the page-frame mapping.
-   ON, OFF         Enable or disable expanded memory.
-   AUTO            Enable expanded memory on demand.
+   RAM             Provide UMBs alongside EMS. Use DOS=UMB for DOS placement.
+   X:start-end     Exclude an inclusive range of hexadecimal segments.
 ERASE        Delete one or more files.
 
  ERASE [drive:][path]filename [/P] [/Q]

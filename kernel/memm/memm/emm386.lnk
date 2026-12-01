@@ -9,6 +9,7 @@ m_state+
 rom_srch+
 ppage+
 allocmem+
+umb+
 inittab+
 shiphi+
 extpool+

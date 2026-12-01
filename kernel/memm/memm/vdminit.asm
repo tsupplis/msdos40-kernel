@@ -104,6 +104,7 @@ LAST	SEGMENT
 extrn	SetSegDesc:near
 extrn	SegTo24:near
 extrn	SetPageEntry:near
+extrn	MapUmb:near
 extrn	get_init_a20_state:near
 extrn	OEM_Init_Diag_Page:near
 LAST	ENDS
@@ -434,6 +435,8 @@ set1_tentry:
 	loop	set1_tentry		;Q: done with this page table
 					;  N: the loop again
 					;  Y: set next entries in next tables
+	call	MapUmb			; override only windows reserved for RAM
+;
 ;   64k wraparound at 1.0 Meg
 ;	Linear Addr		Physical Addr
 ;	00100000h - 0010FFFFh	00000000h - 0000FFFFh  (64k wraparound)

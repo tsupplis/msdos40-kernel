@@ -96,6 +96,7 @@ ABS0	ends
 ;
 _DATA	segment
 RR_Last 	db	0		; last RR port trapped
+	extrn	umb_requested:byte
 RR85save	db	0FFh
 RR84save	db	0FFh
 _DATA	ends
@@ -207,6 +208,8 @@ P85_Handler	proc	near
 	jne	P85_Exit	;	   N: save port # and leave
 	cmp	[RR84Save],RR84_Value	;  Y: Q: was 84h value RR value ?
 	jne	P85_Exit	;		N: save port # and leave
+	cmp	[umb_requested],0	; a real-mode return would unmap DOS memory
+	jne	P85_Exit
 	out	85h,al		;		Y: emulate output and
 	jmp	RR_GoReal	;		  return to real(we're in real)
 P85_Exit:
