@@ -29,8 +29,6 @@ INCLUDE DEVSYM.INC
 
 	i_need	THISSFT,DWORD
 
-        EXTRN FCB_SELECTED:NEAR
-        DosCodeEntry DOS_DUP,137
 CODE ENDS
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
         ASSUME CS:DOSCODE,SS:DOSGROUP
@@ -48,7 +46,7 @@ BREAK <DuplicateCurrentSft -- DUP SFT across network>
 ;	SFT ref_count is incremented
 ; Registers modified: None.
 ; NOTE:
-;	This routine is called from $CREATE_PROCESS_DATA_BLOCK at DOSINIT
+;	This routine is called from DuplicatePsp at DOSINIT
 ;	time with SS NOT DOSGROUP. There will be no Network handles at
 ;	that time.
 
@@ -82,7 +80,6 @@ DOSCODE ENDS
 DOSEND SEGMENT BYTE PUBLIC 'DOSEND'
         PUBLIC DupEntries
 DupEntries LABEL WORD
-        DW OFFSET DOSGROUP:DOS_DUP_VECTOR, OFFSET DOSGROUP:DuplicateCurrentSft
         DW 0
 DOSEND ENDS
     END

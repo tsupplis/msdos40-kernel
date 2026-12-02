@@ -360,6 +360,9 @@ DosCodeModules LABEL WORD
         DW 0
 MiscEntries LABEL WORD
         DW OFFSET DOSGROUP:$SETDPB_VECTOR, OFFSET DOSGROUP:BuildDPB
+        DW OFFSET DOSGROUP:DupPdbEntry_VECTOR, OFFSET DOSGROUP:DuplicatePsp
+        DW OFFSET DOSGROUP:$CREATE_PROCESS_DATA_BLOCK_VECTOR, OFFSET DOSGROUP:CopyPsp
+        DW OFFSET DOSGROUP:SETMEM_VECTOR, OFFSET DOSGROUP:InitPspHeader
         DW 0
 DOSEND ENDS
 
@@ -373,6 +376,16 @@ CODE SEGMENT BYTE PUBLIC 'CODE'
 EndProc DosMultiplex
 
         DosCodeEntry $SETDPB,54
+        DosCodeEntry DupPdbEntry,61
+        DosCodeEntry $CREATE_PROCESS_DATA_BLOCK,71
+        DosCodeEntry SETMEM,76
+
+; DOSINIT also enters here after restoring its non-DOS stack.
+        procedure $Dup_PDB,NEAR
+        PUSH    CS
+        POP     DS
+        JMP     DupPdbEntry
+EndProc $Dup_PDB
 CODE ENDS
 
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
@@ -479,13 +492,6 @@ setend:
 	MOV	ES:[BP.dpb_free_cnt],-1 ; current count is invalid.
 	return
 EndProc BuildDPB
-DOSCODE ENDS
-
-CODE SEGMENT BYTE PUBLIC 'CODE'
-        ASSUME CS:DOSGROUP,SS:DOSGROUP
-;									   ;
-;	     C	A  V  E  A  T	  P  R	O  G  R  A  M  M  E  R		   ;
-;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
 
 BREAK <$Create_Process_Data_Block,SetMem -- Set up process data block>
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
@@ -495,29 +501,24 @@ BREAK <$Create_Process_Data_Block,SetMem -- Set up process data block>
 ; Inputs:   DX is new segment address of process
 ;	    SI is end of new allocation block
 ;
-	procedure   $Dup_PDB,NEAR
-ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
+	procedure   DuplicatePsp,NEAR
+        ASSUME  CS:DOSCODE,DS:DOSGROUP,ES:NOTHING,SS:NOTHING
 	MOV	CreatePDB,0FFH		; indicate a new process
-	MOV	DS,CurrentPDB
 	PUSH	SI
+        PUSH    DS                      ; DOSGROUP across the parent PSP copy
+	MOV	DS,CurrentPDB
 	JMP	SHORT	CreateCopy
-EndProc $Dup_PDB
+EndProc DuplicatePsp
 
-	procedure   $CREATE_PROCESS_DATA_BLOCK,NEAR
-ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
-
-; Inputs:
-;	DX = Segment number of new base
-; Function:
-;	Set up program base and copy term and ^C from int area
-; Returns:
-;	None
-; Called at DOS init
-
-	CALL	get_user_stack
+; INT 21h/26h copies the PSP belonging to the caller's saved CS.
+	procedure   CopyPsp,NEAR
+        ASSUME  CS:DOSCODE,DS:NOTHING,ES:NOTHING,SS:DOSGROUP
+        CallResident get_user_stack
 	MOV	DS,[SI.user_CS]
 	PUSH	DS:[PDB_Block_len]
+        PUSH    SS                      ; the dispatcher installed the DOS stack
 CreateCopy:
+        ASSUME  DS:NOTHING,ES:NOTHING,SS:NOTHING
 	MOV	ES,DX
 	XOR	SI,SI			; copy all 80h bytes
 	MOV	DI,SI
@@ -527,10 +528,10 @@ CreateCopy:
 
 	MOV	CX,FilPerProc		; copy handles in case of
 	MOV	DI,PDB_JFN_Table	; Set Handle Count has been issued
-	PUSH	DS
 	LDS	SI,DS:[PDB_JFN_Pointer]
 	REP	MOVSB
-	POP	DS
+	POP	DS                      ; restore the supplied DOSGROUP
+        ASSUME  DS:DOSGROUP
 
 ; DOS 3.3 7/9/86
 	TEST	CreatePDB,0FFh		; Shall we create a process?
@@ -539,15 +540,14 @@ CreateCopy:
 ; Here we set up for a new process...
 ;
 
-	PUSH	CS			; Called at DOSINIT time, NO SS
-	POP	DS
-	DOSAssume   CS,<DS>,"MISC/Create_Copy"
 	XOR	BX,BX			; dup all jfns
 	MOV	CX,FilPerProc		; only 20 of them
 
 Create_dup_jfn:
 	PUSH	ES			; save new PDB
-	invoke	SFFromHandle		; get sf pointer
+        PUSH    DS
+        POP     ES
+	invoke	HandleFileInGroup		; get sf pointer
 	MOV	AL,-1			; unassigned JFN
 	JC	CreateStash		; file was not really open
 	TEST	ES:[DI].sf_flags,sf_no_inherit
@@ -565,11 +565,13 @@ Create_dup_jfn:
 ;
 	MOV	WORD PTR [THISSFT],DI
 	MOV	WORD PTR [THISSFT+2],ES
-	invoke	DOS_DUP 		; signal duplication
+	invoke	DuplicateCurrentSft	; signal duplication
 ;
 ; get the old sfn for copy
 ;
-	invoke	pJFNFromHandle		; ES:DI is jfn
+        PUSH    DS
+        POP     ES
+	invoke	JobHandleInGroup		; ES:DI is jfn
 	MOV	AL,ES:[DI]		; get sfn
 ;
 ; Take AL (old sfn or -1) and stash it into the new position
@@ -583,8 +585,6 @@ CreateStash:
 	MOV	BX,CurrentPDB		; get current process
 	MOV	ES:[PDB_Parent_PID],BX	; stash in child
 	MOV	[CurrentPDB],ES
-	ASSUME	DS:NOTHING
-	MOV	DS,BX
 ;
 ; end of new process create
 ;
@@ -592,7 +592,7 @@ Create_PDB_cont:
 	MOV	BYTE PTR [CreatePDB],0h ; reset flag
 	POP	AX
 
-	entry	SETMEM
+	entry	InitPspHeader
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
 
 ; Inputs:
@@ -652,7 +652,11 @@ HAVDIF:
 	MOV	word ptr DS:[PDB_Next_PDB+2],-1
 	return
 
-EndProc $CREATE_PROCESS_DATA_BLOCK
+EndProc CopyPsp
+DOSCODE ENDS
+
+CODE SEGMENT BYTE PUBLIC 'CODE'
+        ASSUME CS:DOSGROUP,SS:DOSGROUP
 
 ;									   ;
 ;	     C	A  V  E  A  T	  P  R	O  G  R  A  M  M  E  R		   ;

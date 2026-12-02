@@ -5,7 +5,7 @@ NAME    UTIL
 ; Handle related utilities for MSDOS 2.X.
 ;
 ;   pJFNFromHandle  written
-;   SFFromHandle    written
+;   LookupHandleFile    written
 ;   SFFromSFN       written
 ;   JFNFree         written
 ;   SFNFree         written
@@ -43,22 +43,15 @@ endif
 
         EXTRN FCB_SELECTED:NEAR
         DosCodeEntry JobHandleEntry,223
-        DosCodeEntry HandleFileEntry,224
         DosCodeEntry SystemFileEntry,225
 
-; Boot and INT 2Fh can arrive on a non-DOS stack, with caller-owned DS.
-; ES is the result segment for all three lookups. Supply DOSGROUP in it.
+; INT 2Fh can arrive on a non-DOS stack with caller-owned DS.
+; ES is the result segment for both resident lookups. Supply DOSGROUP in it.
 procedure pJFNFromHandle,NEAR
         PUSH    CS
         POP     ES
         JMP     JobHandleEntry
 EndProc pJFNFromHandle
-
-procedure SFFromHandle,NEAR
-        PUSH    CS
-        POP     ES
-        JMP     HandleFileEntry
-EndProc SFFromHandle
 
 procedure SFFromSFN,NEAR
         PUSH    CS
@@ -101,10 +94,10 @@ JFNAdd: LES     DI,ES:[PDB_JFN_Pointer] ; get pointer to beginning of table
 	return                          ; bye!
 EndProc LookupJobHandle
 
-BREAK <SFFromHandle - return pointer (or error) to SF entry from handle>
+BREAK <LookupHandleFile - return pointer (or error) to SF entry from handle>
 
 ;
-; SFFromHandle - Given a handle, get JFN and then index into SF table
+; LookupHandleFile - Given a handle, get JFN and then index into SF table
 ;
 ;   Input:      BX has handle
 ;   Output:     Carry Set
@@ -268,7 +261,6 @@ DOSEND SEGMENT BYTE PUBLIC 'DOSEND'
         PUBLIC UtilEntries
 UtilEntries LABEL WORD
         DW OFFSET DOSGROUP:JobHandleEntry_VECTOR, OFFSET DOSGROUP:JobHandleInGroup
-        DW OFFSET DOSGROUP:HandleFileEntry_VECTOR, OFFSET DOSGROUP:HandleFileInGroup
         DW OFFSET DOSGROUP:SystemFileEntry_VECTOR, OFFSET DOSGROUP:SystemFileInGroup
         DW 0
 DOSEND ENDS

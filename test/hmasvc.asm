@@ -30,6 +30,7 @@ parent:
     int 21h
     jc fail
     call check_setdpb
+    call check_psp
     call check_drive_mapping
     call check_server
     ; GETSET must preserve a caller-owned DTA and return the original vector.
@@ -388,6 +389,125 @@ vector_handler:
 fail:
     mov ax,4c01h
     int 21h
+
+; 26h copies the caller's PSP and handle table. 55h also makes the child
+; current and duplicates only inheritable handles. Use an expanded parent JFT.
+check_psp:
+    mov bx,32
+    mov ah,67h
+    int 21h
+    jc fail
+    mov dx,child_name
+    mov ax,3d00h
+    int 21h
+    jc fail
+    mov [shared_handle],ax
+    mov dx,self_name
+    mov ax,3d80h
+    int 21h
+    jc fail
+    mov [private_handle],ax
+    mov bx,10h                  ; room for one PSP
+    mov ah,48h
+    int 21h
+    jc fail
+    mov [child_psp],ax
+    mov dx,ax
+    mov ah,26h
+    int 21h
+    mov ah,51h
+    int 21h
+    mov ax,cs
+    cmp bx,ax
+    jne fail
+    mov es,[child_psp]
+    mov ax,[2]
+    cmp [es:2],ax
+    jne fail
+    push ds
+    lds si,[34h]
+    mov di,18h
+    mov cx,20
+    repe cmpsb
+    pop ds
+    jne fail
+
+    mov dx,[child_psp]
+    mov si,dx
+    add si,10h
+    mov ah,55h
+    int 21h
+    mov ah,51h
+    int 21h
+    cmp bx,[child_psp]
+    jne .restore_fail
+    mov es,bx
+    lea ax,[bx+10h]
+    cmp [es:2],ax
+    jne .restore_fail
+    cmp word [es:0],20cdh
+    jne .restore_fail
+    cmp word [es:32h],20
+    jne .restore_fail
+    cmp word [es:34h],18h
+    jne .restore_fail
+    cmp [es:36h],bx
+    jne .restore_fail
+    mov ax,cs
+    cmp [es:16h],ax
+    jne .restore_fail
+    mov bx,[private_handle]
+    cmp byte [es:bx+18h],0ffh
+    jne .restore_fail
+    mov bx,[shared_handle]
+    mov dx,mz_word
+    mov cx,2
+    mov ah,3fh
+    int 21h
+    jc .restore_fail
+    cmp ax,2
+    jne .restore_fail
+    cmp word [mz_word],'MZ'
+    jne .restore_fail
+    ; Release the references acquired by 55h before freeing the copied PSP.
+    xor bx,bx
+.close_child:
+    cmp byte [es:bx+18h],0ffh
+    je .next_handle
+    mov ah,3eh
+    int 21h
+    jc .restore_fail
+.next_handle:
+    inc bx
+    cmp bx,20
+    jb .close_child
+    mov bx,cs
+    mov ah,50h
+    int 21h
+    mov es,[child_psp]
+    mov ah,49h
+    int 21h
+    jc fail
+    mov ax,[shared_handle]
+    call close
+    mov ax,[private_handle]
+    call close
+    mov bx,20
+    mov ah,67h
+    int 21h
+    jc fail
+    push ds
+    pop es
+    ret
+.restore_fail:
+    mov bx,cs
+    mov ah,50h
+    int 21h
+    jmp fail
+child_psp dw 0
+shared_handle dw 0
+private_handle dw 0
+mz_word dw 0
 
 ; INT 21h/53h takes DS:SI and ES:BP. Use a separate segment for the DPB
 ; and check both total-sector encodings against the same FAT16 geometry.

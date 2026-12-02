@@ -621,7 +621,9 @@ fill8:					;AN000;
 	PUSH	DX
 	MOV	SI,exec_size
 	ADD	SI,DX
-	CallResident	$Dup_PDB		; ES is now PDB
+        PUSH    SS
+        POP     DS                      ; supply DOSGROUP to the shared boot/runtime entry
+	invoke	DuplicatePsp		; ES is now PDB
 	POP	DX
 
 	PUSH	exec_environ

@@ -69,7 +69,7 @@ ROM owns cluster allocation, release and traversal. MKNODE calls ROM and BUF dir
 
 DUP uses DS for kernel callbacks during DOS initialization, when SS belongs to the boot caller. Its direct handle entry preserves the caller’s DS and uses the DOS stack segment to obtain DOSGROUP.
 
-DISK calls DISK2’s SETUP directly. The EOF and zero-capacity exits consume the near return address and return to the read or write caller. DISK2 retains resident entries for absolute disk I/O. DISK3 and EXTATTR have only DOSCODE callers, so both module lists are empty. HANDLE calls EXTATTR directly. EXTATTR returns the local attribute size through the saved user registers.
+DISK calls DISK2’s SETUP directly. The EOF and zero-capacity exits consume the near return address and return to the read or write caller. DISK2 retains resident entries for absolute disk I/O. DUP, DISK3 and EXTATTR have only DOSCODE callers, so their module entry lists are empty. HANDLE calls EXTATTR directly. EXTATTR returns the local attribute size through the saved user registers.
 
 ## FILE, ISEARCH, CPMIO and CPMIO2
 
@@ -135,7 +135,7 @@ With the same `DOS=HIGH,UMB` boot, the largest executable block grew from 624,35
 
 ## UTIL
 
-All five job-handle and system-file-table helpers execute in DOSCODE. Movable callers use near calls. The three resident entries in `UtilEntries` serve process initialization and INT 2Fh/1216h and 1220h. They pass DOSGROUP in ES so the lookups preserve DS and can run on the caller’s stack. The process handle table and system file table keep their original addresses.
+All five job-handle and system-file-table helpers execute in DOSCODE. Movable callers use near calls. The two resident entries in `UtilEntries` serve INT 2Fh/1216h and 1220h. They pass DOSGROUP in ES so the lookups preserve DS on the caller’s stack. PSP construction supplies DOSGROUP in ES and calls the lookups directly. The process handle table and system file table keep their original addresses.
 
 With the same `DOS=HIGH,UMB` boot, the largest executable block grew from 624,416 to 624,560 B (+144 B). All six placement tests check process-handle and system-file-table exhaustion independently, plus invalid lookups on the application stack.
 
@@ -190,7 +190,7 @@ To repeat the move:
 
 For `$SETDPB`, the [placement probe](../test/hmasvc.asm) passes a BPB and DPB in different segments, checks the DPB for a 16-bit sector count and uses a count above 65,535 to check the 32-bit path. The 159-byte body is byte-identical to the original. On matched PCE boots with `DOS=HIGH,UMB`, 20 buffers, 20 files and LASTDRIVE=E, the largest executable block increased from 624,880 to 625,024 B (+144 B). All six placements and all 57 full-regression jobs passed.
 
-The next MISC candidate is a shared 242-byte block. `$CREATE_PROCESS_DATA_BLOCK` and `$Dup_PDB` are public through INT 21h/26h and /55h. `SETMEM` is a kernel-only entry into the same block. DOSINIT calls both `$Dup_PDB` and `SETMEM`. EXEC calls `$Dup_PDB`. The boot path uses resident CS to find DOSGROUP before a DOS stack is available. A move must supply that segment explicitly and preserve child handle inheritance.
+The shared 242-byte PSP construction block now executes in DOSCODE. INT 21h/26h enters `CopyPsp` and copies the caller’s handle table. INT 21h/55h enters `DuplicatePsp`, inherits eligible handles and selects the child PSP. DOSINIT keeps the resident `SETMEM` and `$Dup_PDB` entries. The latter supplies DOSGROUP in DS from resident CS because DOSINIT can use its own stack. EXEC supplies DS from its DOS stack and calls `DuplicatePsp` directly. The placement probe checks both interrupt services with an expanded parent handle table. On the same HMA configuration, the largest executable block grew from 625,248 to 625,472 B (+224 B).
 
 Two smaller MISC blocks merit a later caller audit. The linked `$GET_DEFAULT_DPB` / `$GET_DPB` block is 49 B and returns a drive pointer through the saved user frame. `$DISK_RESET` / `$DISK_RESET2` is 43 B and flushes buffers before calling the redirector. These are gross sizes. Their gateways and callbacks would consume part of any saving.
 
@@ -218,7 +218,7 @@ The module name is the object filename in the LINK response file. Each row lists
 
 **PROC example.** `proc.asm` directly includes `dosseg.asm`, `dossym.inc`, `devsym.inc` and `exec.asm`. In turn, `exec.asm` includes `ea.inc` and `version.inc`. `dosseg.asm` declares the shared segments and DOSGROUP. `exec.asm` emits code and data into those segments as part of PROC. Both are assembly-time dependencies. At link time, for example, PROC's `DosCallbackPtr` reference resolves to MISC and its near call to `AllocateBlock` resolves to ALLOC.
 
-Estimates use the current MASM object segment lengths and public-symbol offsets in `msdos.map`. “Up to” gives the module’s resident CODE size before allowing for gateways and callbacks. A named subset counts only those routine bodies. The net conventional-memory gain requires a before/after boot with the same configuration. For scale, TIME keeps 65 B resident for five gateways. The current build has 29,358 B in DOSCODE.
+Estimates use the current MASM object segment lengths and public-symbol offsets in `msdos.map`. “Up to” gives the module’s resident CODE size before allowing for gateways and callbacks. A named subset counts only those routine bodies. The net conventional-memory gain requires a before/after boot with the same configuration. For scale, TIME keeps 65 B resident for five gateways. The current build has 29,599 B in DOSCODE.
 
 NIBDOS has 0 B to move under this model.
 
@@ -242,7 +242,7 @@ NIBDOS has 0 B to move under this model.
 | DISK | dosseg.asm, fastseek.inc, fastxxxx.inc, dossym.inc, devsym.inc, version.inc | BUF, CLOSE, CONST2, CPMIO, CPMIO2, CRIT, DEV, DISK2, DISK3, FAT, LOCK, MISC, MISC2, MSCTRLC, MSDATA, MSDISP, MSTABLE, NIBDOS, ROM, UTIL | DOSCODE, Whole Module Relocatable |
 | DISK2 | dosseg.asm, dossym.inc, devsym.inc, version.inc | BUF, CONST2, DEV, DISK, DISK3, FAT, LOCK, MISC, MSCTRLC, MSDATA, MSDISP, MSTABLE, NIBDOS, ROM | DOSCODE, Whole Module Relocatable |
 | DISK3 | dosseg.asm, dossym.inc, devsym.inc, version.inc | BUF, CONST2, DELETE, DEV, DISK, DISK2, MISC, MSCTRLC, MSDATA, MSDISP, MSTABLE, NIBDOS, OPEN, ROM | DOSCODE, Whole Module Relocatable |
-| DUP | dosseg.asm, dossym.inc, devsym.inc | DEV, MISC, MISC2, MSDATA | DOSCODE, Whole Module Relocatable |
+| DUP | dosseg.asm, dossym.inc, devsym.inc | DEV, MISC2, MSDATA | DOSCODE, Whole Module Relocatable |
 | EXTATTR | dosseg.asm, dossym.inc, devsym.inc, ea.inc | MISC, MSDATA, MSDISP, MSTABLE | DOSCODE, Whole Module Relocatable |
 | FAT | dosseg.asm, dossym.inc, devsym.inc | BUF, CONST2, DEV, MISC, MSCODE, MSCTRLC, MSDATA, MSTABLE, NIBDOS | DOSCODE, Whole Module Relocatable |
 | FCB | dosseg.asm, dossym.inc, devsym.inc, doscntry.inc | CONST2, MACRO, MISC, MSDATA, MSDOSME | DOSCODE, Whole Module Relocatable |
@@ -257,7 +257,7 @@ NIBDOS has 0 B to move under this model.
 | LOCK | dosseg.asm, dossym.inc, devsym.inc, lock.inc | CONST2, MISC, MISC2, MSCODE, MSCTRLC, MSDATA, NIBDOS, UTIL | DOSCODE, Whole Module Relocatable. SHARE adapters remain resident. |
 | MACRO | dosseg.asm, dossym.inc, devsym.inc | CONST2, MISC, MSCODE, MSDATA, MSDISP, NIBDOS | DOSCODE, Whole Module Relocatable. Multiplex entry adapters and redirector calls stay resident. |
 | MACRO2 | dosseg.asm, dossym.inc, devsym.inc | CONST2, CRIT, DIR2, FAT, FCB, MACRO, MISC, MISC2, MSCODE, MSDATA, NIBDOS, SEARCH | DOSCODE, Whole Module Relocatable |
-| MISC | dosseg.asm, dossym.inc, devsym.inc, bugtyp.asm | ABORT, ALLOC, BUF, CLOSE, CONST2, CPMIO, CPMIO2, CREATE, CRIT, DELETE, DEV, DINFO, DIR, DIR2, DIRCALL, DISK, DISK2, DISK3, DUP, FAT, FCB, FCBIO, FCBIO2, FILE, FINFO, HANDLE, IOCTL, ISEARCH, LOCK, MACRO, MACRO2, MISC2, MKNODE, MSCODE, MSCTRLC, MSDATA, MSDISP, MSTABLE, NIBDOS, OPEN, PATH, PROC, RENAME, ROM, SEARCH, SHARE, SRVCALL, UTIL | Partially relocatable. `BuildDPB` runs in DOSCODE. The shared PSP construction block is 242 B gross. Owns the module entry list, resident dispatch stub, near-placement callback and DOSCODE far-return stub. FCBLOAD handles A20 and far gateway frames. |
+| MISC | dosseg.asm, dossym.inc, devsym.inc, bugtyp.asm | ABORT, ALLOC, BUF, CLOSE, CONST2, CPMIO, CPMIO2, CREATE, CRIT, DELETE, DEV, DINFO, DIR, DIR2, DIRCALL, DISK, DISK2, DISK3, DUP, FAT, FCB, FCBIO, FCBIO2, FILE, FINFO, HANDLE, IOCTL, ISEARCH, LOCK, MACRO, MACRO2, MISC2, MKNODE, MSCODE, MSCTRLC, MSDATA, MSDISP, MSTABLE, NIBDOS, OPEN, PATH, PROC, RENAME, ROM, SEARCH, SHARE, SRVCALL, UTIL | Partially relocatable. `BuildDPB` runs in DOSCODE. PSP construction also runs in DOSCODE. Owns the module entry list, resident dispatch stub, near-placement callback and DOSCODE far-return stub. FCBLOAD handles A20 and far gateway frames. |
 | MISC2 | dosseg.asm, dossym.inc, fastseek.inc, fastxxxx.inc, bugtyp.asm | CONST2, FCB, FILE, HANDLE, IOCTL, MISC, MSDATA, MSTABLE, NIBDOS | Partially relocatable. String helpers and network predicates use DOSCODE. Dispatch and external entry code remain resident. |
 | MKNODE | dosseg.asm, fastopen.inc, dossym.inc, devsym.inc | BUF, CONST2, CRIT, DELETE, DEV, DIR, DIR2, DISK, FAT, MISC, MSDATA, MSTABLE, ROM, SHARE, TIME | DOSCODE, Whole Module Relocatable |
 | MSCODE | mssw.asm, ms_code.asm | BUF, CONST2, CRIT, DELETE, DISK2, MACRO, MISC, MISC2, MSDATA, MSDISP, MSTABLE | Partially relocatable. Four DOSCODE helpers (247 B). Interrupt entries, callbacks and returns occupy 462 B in resident CODE, including gateways. |
@@ -277,7 +277,7 @@ NIBDOS has 0 B to move under this model.
 | SHARE | dosseg.asm, dossym.inc, devsym.inc | CONST2, MISC, MISC2, MSCTRLC, MSDATA, NIBDOS | DOSCODE, Whole Module Relocatable. The two callbacks to SHARE.EXE remain resident. |
 | SRVCALL | dosseg.asm, dossym.inc, devsym.inc, dpl.asm | CLOSE, CONST2, CRIT, IOCTL, MISC, MSCODE, MSDATA, MSDISP, NIBDOS, UTIL | DOSCODE, Whole Module Relocatable. The redispatch stack switch and external callbacks stay resident. |
 | TIME | dosseg.asm, dossym.inc, devsym.inc | CONST2, DEV, MSDATA, MSDISP, MSTABLE, NIBDOS | DOSCODE, Whole Module Relocatable. DATE16 packs FAT timestamps on the DOS stack. Clock-driver requests call DEV directly in DOSCODE. |
-| UTIL | dosseg.asm, dossym.inc, devsym.inc, bugtyp.asm | CONST2, MISC, NIBDOS | DOSCODE, Whole Module Relocatable. Three resident gateways preserve the boot and multiplex interfaces. |
+| UTIL | dosseg.asm, dossym.inc, devsym.inc, bugtyp.asm | CONST2, MISC, NIBDOS | DOSCODE, Whole Module Relocatable. Two resident gateways preserve the multiplex interfaces. |
 
 
 
