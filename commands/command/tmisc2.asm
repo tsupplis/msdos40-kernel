@@ -25,6 +25,7 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	PIPEFLAG:BYTE
 	EXTRN	RE_OUTSTR:BYTE
 	EXTRN	RE_OUT_APP:BYTE
+        extrn retcode:word
 DATARES 	ENDS
 
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
@@ -279,64 +280,85 @@ ASSUME	DS:RESGROUP
 
 REOUTEXISTS:
 	CMP	[RE_OUT_APP],0
-	JZ	REOUTCRT
+	jne	append_open
+	jmp	REOUTCRT
+append_open:
 ;
 ; The output redirection was for append.  We open for write and seek to the
 ; end.
 ;
-	MOV	DX,OFFSET RESGROUP:RE_OUTSTR
-	MOV	AX,(OPEN SHL 8) OR 2		;AC011; Open for read/write
-	PUSH	AX
-	INT	int_command
-	POP	BX
-	JC	OpenWriteError
+        ; DOS 6Ch opens an existing file or creates a missing one atomically.
+        ; Neither action truncates a file that appears during the open.
+        push    si
+        push    di
+        mov     si,offset resgroup:RE_OUTSTR
+        mov     di,-1
+        mov     ax,EXTOPEN shl 8
+        mov     bx,2
+        xor     cx,cx
+        mov     dx,11h
+        int     int_command
+        pop     di
+        pop     si
+        jc      append_error
+        mov     bx,ax
+        mov     ax,IOCTL shl 8
+        int     int_command
+        jc      append_handle_error
+        test    dl,devid_ISDEV
+        jnz     SET_REOUT
 
-	MOV	BX,AX
-	MOV	AX,IOCTL SHL 8			;AN035; Get attributes of handle
-	INT	int_command			;AN035;
-	TEST	DL,devid_ISDEV			;AN035; Is it a device?
-	JNZ	SET_REOUT			;AN035; Yes, don't read from it
+        xor     cx,cx
+        xor     dx,dx
+        mov     ax,(LSEEK shl 8) or 2
+        int     int_command
+        jc      append_handle_error
+        or      ax,dx
+        jz      SET_REOUT               ; already positioned on an empty file
+        call    back_one_byte
+        jc      append_handle_error
+        push    ds
+        push    cs
+        pop     ds
+        assume  ds:trangroup
+        mov     dx,offset trangroup:one_char_val
+        mov     cx,1
+        mov     ah,READ
+        int     int_command
+        pop     ds
+        assume  ds:resgroup
+        jc      append_handle_error
+        cmp     ax,1
+        mov     ax,error_read_fault
+        jne     append_handle_error
+        cmp     cs:[one_char_val],1ah
+        jne     SET_REOUT
+        call    back_one_byte
+        jnc     SET_REOUT
+append_handle_error:
+        push    ax
+        mov     ah,CLOSE
+        int     int_command
+        pop     ax
+append_error:
+        push    cs
+        pop     ds
+        assume  ds:trangroup
+        mov     es,resseg
+        assume  es:resgroup
+        mov     es:[retcode],1
+        push    cs
+        pop     es
+        jmp     OpenError
 
-	MOV	AX,(LSEEK SHL 8) OR 2
-	MOV	CX,-1				;AC011; MOVE TO EOF -1
-	MOV	DX,CX				;AC011;
-	INT	int_command
-	PUSH	CS				;AN011; Get transient seg to DS
-	POP	DS				;AN011;
-	assume	DS:Trangroup			;AN011;
-	MOV	AX,(READ SHL 8) 		;AN011; Read one byte from the
-	MOV	CX,1				;AN011;   file into one_char_val
-	MOV	DX,OFFSET Trangroup:ONE_CHAR_VAL;AN011;
-	INT	int_command			;AN011;
-	JC	OpenWriteError			;AN011; If error, exit
-	cmp	ax,cx				;AN017; Did we read 1 byte?
-	jnz	reout_0_length			;AN017; No - file must be 0 length
+back_one_byte:
+        mov     cx,-1
+        mov     dx,cx
+        mov     ax,(LSEEK shl 8) or 1
+        int     int_command
+        ret
 
-	cmp	one_char_val,01ah		;AN011; Was char an eof mark?
-	mov	DS,[resseg]			;AN011; Get resident segment back
-	assume	DS:Resgroup			;AN011;
-	JNZ	SET_REOUT			;AN011; No, just continue
-	MOV	AX,(LSEEK SHL 8) OR 1		;AN011; EOF mark found
-	MOV	CX,-1				;AN011; LSEEK back one byte
-	MOV	DX,CX				;AN011;
-	INT	int_command			;AN011;
-	JMP	SHORT SET_REOUT
-
-reout_0_length: 				;AN017; We have a 0 length file
-	mov	DS,[resseg]			;AN017; Get resident segment back
-	assume	DS:Resgroup			;AN017;
-	MOV	AX,(LSEEK SHL 8)		;AN017; Move to beginning of file
-	XOR	CX,CX				;AN017; Offset is 0
-	MOV	DX,CX				;AN017;
-	INT	int_command			;AN017;
-	JMP	SHORT SET_REOUT 		;AN017; now finish setting up redirection
-
-OpenWriteError:
-	CMP	AX,error_access_denied
-	STC					; preserve error
-	JNZ	REOUTCRT			;AN017; need long jump
-	JMP	REDIRERR			;AN017;
-
+        assume ds:resgroup
 REOUTCRT:
 	MOV	DX,OFFSET RESGROUP:RE_OUTSTR
 	XOR	CX,CX

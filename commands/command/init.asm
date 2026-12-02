@@ -28,6 +28,7 @@ CODERES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	DskErr:NEAR
 	EXTRN	endinit:near
 	EXTRN	INT_2E:NEAR
+	EXTRN	fatalret2:near
 	EXTRN	LODCOM:NEAR
 	EXTRN	RSTACK:WORD
 CODERES ENDS
@@ -87,7 +88,7 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	resmsgend:word		;AN000;
 	EXTRN	RSWITCHAR:BYTE
 	EXTRN	SINGLECOM:WORD
-	EXTRN HelpExit:BYTE
+	EXTRN retcode:word
 	EXTRN	SUM:WORD
 	EXTRN	TRNSEG:WORD
 	EXTRN	TrnMvFlg:BYTE
@@ -453,7 +454,6 @@ ASSUME	DS:RESGROUP,ES:RESGROUP 		;AN000;
         call help_argument
         pop si
         jnc normal_startup
-        mov HelpExit,1
         mov di,81h
         mov si,offset resgroup:command_help_line
         mov cx,command_help_size
@@ -476,7 +476,9 @@ parse_command_line:
 	call	init_parse			;AN054; call parser
 	mov	num_positionals,cx		;AN000; Save number of positionals
 	cmp	ax,end_of_line			;AC000; are we at end of line?
-	jz	ArgsDoneJ3			;AC000; yes - exit
+	jnz	check_parse_result
+	jmp	ArgsDone
+check_parse_result:
 	cmp	ax,result_no_error		;AN000; did an error occur
 	jz	parse_cont			;AN000; no - continue
 
@@ -516,10 +518,36 @@ init_chk_delim:
 parse_line_error_disp:
 	pop	ax				;AN057; restore error number
 	pop	si				;AN057; restore line position
-	mov	disp_class,parse_msg_class	;AN000; set up parse error msg class
-	mov	dx,ax				;AN000; get message number
-	call	print_message			;AN000; issue error message
-	jmp	short parse_command_line	;AN000; continue parsing
+        cmp     ax,BadSwt_Ptr
+        mov     ax,StartupParamErr
+        jne     startup_error
+        mov     ax,StartupSwitchErr
+startup_error:
+        push    cs
+        pop     es
+        ; The resident display service always uses DOS character output.
+        ; Retrieve the catalog text and write it to the inherited stderr.
+        mov     dh,util_msg_class
+        invoke  sysgetmsg
+        jc      startup_unwind
+        mov     dx,si                   ; SYSGETMSG returns DS:SI and CX
+        mov     bx,2
+        mov     ah,WRITE
+        int     int_command
+startup_unwind:
+        push    cs
+        pop     ds
+        ; Initialization has temporarily published this shell's messages and
+        ; disabled APPEND. Give both back before releasing its PSP.
+        mov     di,pars_msg_off
+        mov     es,pars_msg_seg
+        call    set_parse_2f
+        mov     ax,AppendSetState
+        mov     bx,append_state
+        int     2fh
+        mov     permcom,0
+        mov     retcode,1
+        jmp     fatalret2
 
 parse_cont:
 ;
@@ -543,9 +571,6 @@ parse_cont:
 SetMSwitchjmp:					;AN018; long jump needed
 	jmp	SetMswitch			;AN018;
 
-ArgsdoneJ3:					;AN018; long jump needed
-	jmp	ArgsDone			;AN018;
-
 SetFSwitch:
 	cmp	fFail,-1			;AN018; has fail switch been set?
 	jnz	failok				;AN018; no - set it
@@ -568,8 +593,6 @@ SetPSwitch:
 
 permcomok:
 	INC	[PERMCOM]
-	MOV	WORD PTR [oldTerm],OFFSET RESGROUP:LODCOM
-	MOV	WORD PTR [oldTerm+2],DS
 ;
 ; Make sure that we display the date and time.	If the flag was not
 ; initialized, set it to indicate yes, do prompt.
@@ -647,6 +670,10 @@ ARGSDONEJ:
 ; We have a non-switch character here.
 ;
 CHKOTHERARGS:
+        cmp     console_seen,0          ; a console device is the last positional
+        je      check_positional
+        jmp     bad_start_operand
+check_positional:
 	push	ds				;AN054;
 	push	si				;AC000; save place in command line
 	lds	si,comnd1_addr			;AN000; get address of filespec
@@ -659,6 +686,7 @@ CHKOTHERARGS:
 	MOV	BX,AX
 	MOV	AX,IOCTL SHL 8
 	INT	int_command
+	jc	BADSETCON
 	TEST	DL,80H
 	JNZ	ISADEVICE
 
@@ -673,6 +701,7 @@ ISADEVICE:
 	MOV	AX,(IOCTL SHL 8) OR 1
 	INT	int_command
 	JC	BADSETCON			;AN022; Can't set attributes - quit
+	mov	cs:console_seen,1
 	MOV	DX,BX				; Save new handle
 ;eg	POP	BX				; Throw away saved SI
 ;eg	POP	BX				; Throw away saved CX
@@ -699,7 +728,16 @@ RCCLLOOP:					; Close 0,1 and 2
 	pop	ds				;AN054;
 	JMP	parse_command_line		;AC000; continue parsing
 
-CHKSRCHSPEC:					; Not a device, so must be directory spec
+bad_positional:
+        pop     si
+        pop     ds
+bad_start_operand:
+        mov     ax,StartupParamErr
+        jmp     startup_error
+
+CHKSRCHSPEC:                            ; Only the first operand can be a directory
+        cmp     cs:num_positionals,1
+        ja      bad_positional
 
 	MOV	BYTE PTR [CHUCKENV],0		; If search specified -- no inheritance
 	MOV	AX,OFFSET RESGROUP:PATHSTRING	; Figure environment pointer
@@ -805,25 +843,22 @@ ARGSDONEJ2:
 	JMP	parse_command_line		;AC000; continue parsing command line
 
 SETCOMSRBAD:
-	MOV	DX,BADCOMLKMES_ptr		;AC000; get message number
-	invoke	triageError
-	cmp	ax, 65
-	jnz	doprt
-	mov	dx,BADCOMACCMES_ptr		;AC000; get error message number
-doprt:
-	call	print_message
-	MOV	SI,OFFSET RESGROUP:COMSPECT
-	MOV	DI,[ECOMLOC]
-	MOV	CX,14
-	REP	MOVSB				; Get my default back
+        pop     cx
+        jmp     bad_positional
 
-	JMP	SHORT SETCOMSRRET
+console_seen db 0
 
 ;*********************************
 ; PARSING ENDS HERE
 ;*********************************
 
 ARGSDONE:
+        cmp     ext_msg,set_extended_msg
+        jne     startup_valid
+        cmp     permcom,0
+        jne     startup_valid
+        jmp     bad_start_operand
+startup_valid:
         call    AddBootConfig
 	mov	es,[envirseg]			;AC000; get environment back
 	ASSUME	ES:ENVIRONMENT			;AN000;
@@ -857,6 +892,8 @@ ARGSDONE:
 	JZ	COMRETURNS
 
 ;AD060;process_permcom:
+	MOV	WORD PTR [oldTerm],OFFSET RESGROUP:LODCOM
+	MOV	WORD PTR [oldTerm+2],DS
 	PUSH	ES				; Save environment pointer
 	MOV	AH,SET_CURRENT_PDB
 	MOV	BX,DS

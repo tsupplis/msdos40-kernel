@@ -164,7 +164,8 @@ PARSE_COMMAND	LABEL	BYTE			;AN000;
 		DB	0			;AN000; no extra delimiter
 
 COMMAND_PARMS	LABEL	BYTE			;AN000;
-		DB	0,1			;AN000; 1 positional parm
+		DB	0,2			; optional directory, then console device
+		DW	RESGROUP:COMMAND_FILE
 		DW	RESGROUP:COMMAND_FILE	;AN000;
 		DB	6			;AN000; 6 switches
 		DW	RESGROUP:COMMAND_SWITCH1 ;AN000;

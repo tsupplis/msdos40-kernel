@@ -13,6 +13,10 @@
 .cref
 
 
+DATARES segment public byte
+        extrn retcode:word
+DATARES ends
+
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	extrn	string_buf_ptr:word
 	EXTRN	DEVWMES_ptr:word
@@ -50,6 +54,20 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	TPA:WORD
 	EXTRN	WRITTEN:WORD
 extrn charbuf:byte
+        extrn resseg:word
+        extrn desttail:word
+        public inplace
+inplace db ?
+; Before the first write, save the physical suffix that starts at append_pos.
+; Keep a short suffix in memory. Spill longer suffixes to a hidden file.
+append_saved db ?
+append_pos dd ?
+tail_handle dw ?
+tail_count dw ?
+append_time dw ?
+append_date dw ?
+tail_name db DIRSTRLEN+20+10 dup (?)
+tail_buf db 256 dup (?)
 TRANSPACE	ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE
@@ -63,6 +81,7 @@ ASSUME	CS:TRANGROUP,DS:TRANGROUP,ES:TRANGROUP,SS:NOTHING
 
 ; DS:SI is the destination. Carry set declines, including redirected EOF.
 confirm_replace proc near
+	push	ax
 	push	bx
 	push	cx
 	push	dx
@@ -113,6 +132,7 @@ replace_done:
 	pop	dx
 	pop	cx
 	pop	bx
+	pop	ax
  ret
 confirm_replace endp
 
@@ -146,6 +166,9 @@ flush_active:
 	JMP	EXISTS
 
 NOTEXISTS:
+	mov	inplace,0
+	mov	append_saved,0
+	mov	tail_handle,-1
 	invoke	BUILDDEST			; Find out all about the destination
 	invoke	COMPNAME			; Source and dest. the same?
 	JNZ	PROCDEST			; If not, go ahead
@@ -157,6 +180,7 @@ NOTEXISTS:
 	JMP	COPERR				;AC000;
 
 NO_CONCAT_ERR:					;AC000;
+	mov	inplace,1
 	MOV	[NOWRITE],1			; Flag not writting (just seeking)
 
 PROCDEST:
@@ -177,6 +201,7 @@ cont_no_xa:					;AN030;
 
 	CMP	[NOWRITE],0
 	jz	create_destination
+	mov	bl,2		; Preserve any physical data after an ASCII EOF.
 	test	allswitch,SwitchAsk
 	jz	DODESTOPEN
 	call	confirm_replace
@@ -254,7 +279,7 @@ TESTBOTH:
 	jmp	short EXISTS
 
 COPERRJ:
-	jmp	SHORT COPERR
+	jmp	COPERR
 
 EXSETA:
 ;
@@ -293,7 +318,19 @@ NOCHECKING:
 	JCXZ	RET60				; If Nothing to write, forget it
 	INC	[WRITTEN]			; Flag that we wrote something
 	CMP	[NOWRITE],0			; If NOWRITE set, just seek CX bytes
-	JNZ	SEEKEND
+	jz	write_chunk
+	jmp	SEEKEND
+write_chunk:
+	cmp	inplace,0
+	je	write_ready
+	cmp	append_saved,0
+	jne	write_ready
+	push	cx
+	call	save_append_tail
+	pop	cx
+	jnc	write_ready
+	jmp	xa_set_error
+write_ready:
 	XOR	DX,DX
 	PUSH	DS
 	MOV	DS,[TPA]
@@ -322,17 +359,27 @@ PUBLIC COPERR
 COPERR:
 	INVOKE	std_Eprintf			;AC022;
 
+public COPERRP
 COPERRP:
-	inc	[DESTCLOSED]
+        push    es
+        mov     es,resseg
+        assume  es:resgroup
+        mov     es:[retcode],1
+        pop     es
+        assume  es:trangroup
+	mov	[DESTCLOSED],1
 	cmp	[CFLAG],0
 	jz	ENDCOPYJ			; Never actually got it open
 	MOV	bx,[DESTHAND]
 	CMP	BX,0
 	JLE	NoClose
+	call	undo_append
 	MOV	AH,CLOSE			; Close the file
 	INT	int_command
 
 NoClose:
+	cmp	inplace,0
+	jne	ENDCOPYJ
 	MOV	DX,OFFSET TRANGROUP:DESTBUF
 	MOV	AH,UNLINK
 	INT	int_command			; And delete it
@@ -349,16 +396,206 @@ SEEKEND:
 	xchg	dx,cx				; cx:dx is seek location
 	mov	ax,(LSEEK SHL 8) OR 1
 	INT	int_command			; Seek ahead in the file
-	cmp	[RDEOF],0
-	retz
-;
-; If a ^Z has been read we must set the file size to the current
-; file pointer location
-;
-	MOV	AH,WRITE
-	INT	int_command			; CX is zero, truncates file
-	jc	xa_set_error_Jmp		;AC022; Failure
-	return
+        jc      xa_set_error_Jmp
+        return
+
+; A successful in-place ASCII copy may end before the old physical EOF.
+; Call with the destination still open, after flushing all buffered bytes.
+public finish_append
+finish_append proc near
+        cmp     append_saved,2
+        jb      finish_ok
+        mov     bx,desthand
+        xor     cx,cx
+        mov     ah,WRITE
+        int     int_command
+        ret
+finish_ok:
+        clc
+        ret
+finish_append endp
+
+save_append_tail proc near
+        mov     ax,FILE_TIMES shl 8
+        int     int_command
+        jc      save_ret
+        mov     append_time,cx
+        mov     append_date,dx
+        xor     cx,cx
+        xor     dx,dx
+        mov     ax,(LSEEK shl 8) or 1
+        int     int_command
+        jc      save_ret
+        mov     word ptr append_pos,ax
+        mov     word ptr append_pos+2,dx
+        mov     dx,offset trangroup:tail_buf
+        mov     cx,size tail_buf
+        mov     ah,READ
+        int     int_command
+        jc      save_ret
+        or      ax,ax
+        jz      save_empty
+        mov     tail_count,ax
+        cmp     ax,size tail_buf
+        je      save_long
+        call    seek_append_pos
+        jc      save_ret
+        mov     append_saved,2
+        ret
+save_empty:
+        mov     append_saved,1
+save_ret:
+        ret
+save_long:
+        ; Use a hidden sibling only for files with data beyond the EOF byte.
+        call    seek_append_pos
+        jc      save_ret
+        mov     si,offset trangroup:destbuf
+        mov     cx,desttail
+        sub     cx,si
+        mov     di,offset trangroup:tail_name
+        rep     movsb
+        ; DOS 5Ah appends a separator. Preserve drive-relative paths (B:.).
+        cmp     di,offset trangroup:tail_name
+        je      temp_current_dir
+        cmp     di,offset trangroup:tail_name+2
+        jne     temp_dir_ready
+        cmp     byte ptr [di-1],':'
+        jne     temp_dir_ready
+temp_current_dir:
+        mov     al,'.'
+        stosb
+temp_dir_ready:
+        mov     byte ptr [di],0
+        mov     dx,offset trangroup:tail_name
+        mov     cx,2
+        mov     ah,CreateTempFile
+        int     int_command
+        jc      save_ret
+        mov     tail_handle,ax
+        mov     si,desthand
+        mov     di,ax
+        call    transfer_tail
+        jc      discard_failed_save
+        mov     bx,desthand
+        call    seek_append_pos
+        jc      discard_failed_save
+        mov     append_saved,3
+        ret
+discard_failed_save:
+        push    ax
+        call    release_append
+        pop     ax
+        stc
+        ret
+save_append_tail endp
+
+seek_append_pos proc near
+        mov     dx,word ptr append_pos
+        mov     cx,word ptr append_pos+2
+        mov     ax,LSEEK shl 8
+        int     int_command
+        ret
+seek_append_pos endp
+
+; Copy the suffix between the two handles without disturbing COPY's pending
+; transfer buffer. A successful short DOS write is still a failed backup.
+transfer_tail proc near
+        mov     dx,offset trangroup:tail_buf
+tail_chunk:
+        mov     bx,si
+        mov     cx,size tail_buf
+        mov     ah,READ
+        int     int_command
+        jc      transfer_done
+        or      ax,ax
+        jz      transfer_done
+        mov     cx,ax
+        mov     bx,di
+        mov     ah,WRITE
+        int     int_command
+        jc      transfer_done
+        cmp     cx,ax
+        je      tail_chunk
+        mov     ax,error_write_fault
+        stc
+transfer_done:
+        ret
+transfer_tail endp
+
+public undo_append
+undo_append proc near
+        mov     bx,desthand
+        cmp     inplace,0
+        retz
+        cmp     append_saved,0
+        retz
+        call    seek_append_pos
+        jc      undo_failed
+        cmp     append_saved,2
+        jb      undo_length
+        jne     undo_long
+        mov     dx,offset trangroup:tail_buf
+        mov     cx,tail_count
+        mov     ah,WRITE
+        int     int_command
+        jc      undo_failed
+        cmp     ax,cx
+        jne     undo_failed
+        jmp     short undo_length
+undo_long:
+        mov     bx,tail_handle
+        xor     cx,cx
+        xor     dx,dx
+        mov     ax,LSEEK shl 8
+        int     int_command
+        jc      undo_failed
+        mov     si,bx
+        mov     di,desthand
+        call    transfer_tail
+        jc      undo_failed
+undo_length:
+        mov     bx,desthand
+        xor     cx,cx
+        mov     ah,WRITE
+        int     int_command
+        jc      undo_failed
+        mov     cx,append_time
+        mov     dx,append_date
+        mov     ax,(FILE_TIMES shl 8) or 1
+        int     int_command
+        jc      undo_failed
+        call    release_append
+        jmp     short undo_done
+undo_failed:
+        ; Keep the saved suffix if restoration itself failed.
+        mov     dx,offset trangroup:DEVWMES_ptr
+        invoke  std_eprintf
+        cmp     tail_handle,-1
+        je      undo_done
+        mov     dx,offset trangroup:tail_name
+        mov     string_ptr_2,dx
+        mov     dx,offset trangroup:string_buf_ptr
+        invoke  std_eprintf
+undo_done:
+        mov     bx,desthand
+        ret
+undo_append endp
+
+public release_append
+release_append proc near
+        cmp     tail_handle,-1
+        je      release_done
+        mov     bx,tail_handle
+        mov     ah,CLOSE
+        int     int_command
+        mov     tail_handle,-1
+        mov     dx,offset trangroup:tail_name
+        mov     ah,UNLINK
+        int     int_command
+release_done:
+        ret
+release_append endp
 
 TRANCODE ENDS
 	 END

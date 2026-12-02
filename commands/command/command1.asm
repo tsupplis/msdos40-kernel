@@ -442,6 +442,7 @@ DEFAULT_MESSAGE:
 	MOV	NUMBER_SUBST,AL 		;AN000;
 	MOV	SI,OFFSET RESGROUP:EXECEMES_BLOCK ;AN000; get address of subst block
 GOTEXECEMES:
+	mov	[retcode],1
 	PUSH	CS
 	POP	ES				;AC000; get resident segment into ES
 ASSUME	ES:RESGROUP				;AN000;

@@ -299,3 +299,18 @@ header in EXE2BIN, the intermediate I/O error branches in CHKDSK and the
 ### Verification
 
 The final DOS regression suite passed all 85 jobs with zero failures or skips. The four focused RESTORE tests passed under PCE, including the truncated append regression. Additional tests on disposable DOS images covered both supported CONTROL file-header sizes, fixed and removable targets, interrupted appends, shared files, and injected I/O and rename failures. The distribution build and media content check passed. The packaged BACKUP binary matched the tested build on the 360 KB and 1.44 MB images. The packaged RESTORE binary matched on the 1.44 MB image.
+
+## COMMAND
+
+| Priority | Area | Correction and DOS verification | Status |
+|---|---|---|---|
+| High | In-place COPY on a full disk | COPY records the append position and saves any physical suffix that ASCII mode would overwrite. A failed transfer restores the suffix and original length. Disk-full tests compared the original bytes for binary input, a trailing Ctrl-Z and a Ctrl-Z followed by 768 bytes. The destination disk contained only the original files after cleanup. | CLOSED |
+| High | In-place COPY confirmation | The overwrite prompt preserves the DOS open function. Yes appended the expected bytes and returned control to the batch. No left the destination intact. | CLOSED |
+| High | Missing concatenation source | COPY checks explicitly named additional sources before replacing the output and rejects a missing name during the copy. A missing middle operand returned failure and preserved both an in-place source and a separately named existing destination. An unmatched wildcard and timestamp-only `+,,` retained their behavior. | CLOSED |
+| Medium | External program exit status | The resident `/C` exit path returns the saved child status. A program exiting with 37 returned exactly 37 to its caller. The COMMAND help topic documents this behavior. | CLOSED |
+| Medium | Invalid startup arguments | Startup writes a COMMAND-prefixed catalog diagnostic to stderr, restores the parent’s shell state and exits with status 1. An unknown switch, duplicate `/D`, out-of-range `/E` and `/MSG` without `/P` stopped before the `/C` command. Redirected stdout remained empty. Bare COMMAND accepted EXIT and returned. | CLOSED |
+| Low | Startup directory and device | The parser accepts a directory followed by a console device as documented in DOSHELP. `COMMAND A:\ COM1 /C ECHO BOTH` delivered the marker to the serial console. | CLOSED |
+| High | Redirection filename bounds | The scanner reserves the terminator in each filename buffer. The last fitting output and input names worked. Each first overlong name produced a syntax error, and the next command redirected successfully. | CLOSED |
+| High | Append redirection errors | DOS opens or creates the target without truncation. COMMAND checks device detection, every seek and the EOF-byte read before installing stdout. Five injected open, seek and read failures returned failure and preserved all five target files byte for byte. Verified new, empty, ordinary and Ctrl-Z-terminated files and the NUL device. | CLOSED |
+
+The focused DOS regression is `test/check_command`. It boots a disposable image with the current COMMAND.COM and checks persisted FAT contents after the batch completes.

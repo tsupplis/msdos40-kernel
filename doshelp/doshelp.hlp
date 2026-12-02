@@ -139,7 +139,8 @@ COMMAND      Start another command interpreter.
    /MSG            With /P, retain extended error messages.
    /D              Skip startup date and time prompts.
    /F              Return Fail automatically on critical errors.
-   /C command      Run the remaining command line and exit.
+   /C command      Run the remaining command line and exit. An external
+                   program's exit status is returned to the caller.
 COMMENT=     Change the CONFIG.SYS comment character.
 
  COMMENT=character

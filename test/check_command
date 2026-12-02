@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Check COMMAND's startup, append redirection and COPY on disposable FAT media."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+
+
+def run(*args):
+    return subprocess.check_output(args)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    boot = folder / "source.img"
+    disk = folder / "full.img"
+    guest = folder / "guest"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    run("mcopy", "-o", "-i", boot, root / "commands/command/command.com", "::COMMAND.COM")
+    run("mformat", "-C", "-f", "1440", "-i", disk, "::")
+
+    def put(image, name, data):
+        path = folder / name
+        path.write_bytes(data)
+        run("mcopy", "-o", "-i", image, path, "::" + name)
+
+    run("nasm", "-f", "bin", root / "test/cmdio.asm", "-o", folder / "cmdio.com")
+    run("mcopy", "-i", boot, folder / "cmdio.com", "::")
+    put(boot, "ZERO.COM", bytes.fromhex("b8004ccd21"))
+    put(boot, "RC37.COM", bytes.fromhex("b8254ccd21"))
+    original = b"original"
+    tail = original + b"\x1a" + bytes(range(256)) * 3
+    put(boot, "ADD.DAT", b"XYZ")
+    put(boot, "BIG.DAT", b"x" * 8192)
+    put(boot, "YES.IN", b"Y\r\n")
+    put(boot, "NO.IN", b"N\r\n")
+    put(boot, "EXIT.IN", b"exit\r\n")
+    for name in ("YES.DAT", "NO.DAT", "KEEP.DAT", "STAMP.DAT"):
+        put(boot, name, original)
+    put(boot, "ASCII.DAT", tail)
+    put(boot, "EMPTY.TXT", b"")
+    put(boot, "EOF.TXT", b"orig\x1a")
+    for i in range(5):
+        put(boot, f"IO{i}.TXT", b"orig\x1a")
+    for name, data in [("BIN.DAT", original), ("MARK.DAT", original + b"\x1a"),
+                       ("TAIL.DAT", tail)]:
+        put(disk, name, data)
+    # Leave four clusters so the backup of the ASCII suffix can succeed
+    # and a failed append may already have written some new data.
+    listing = run("mdir", "-i", disk, "::").decode()
+    free = int(re.search(r"([\d ]+) bytes free", listing)[1].replace(" ", ""))
+    put(disk, "FILL.DAT", bytes(free - 2048))
+
+    lines = ["command <EXIT.IN", "echo RETURNED", "command /c",
+             "command /c rc37", "if not errorlevel 37 echo FAILED child-low",
+             "if errorlevel 38 echo FAILED child-high",
+             r"command A:\ COM1 /c echo BOTH",
+             "command /z /c echo BADRUN >ERR.OUT",
+             "if not errorlevel 1 echo FAILED startup-status",
+             "command /d /d /c echo BADRUN", "command /e:159 /c echo BADRUN",
+             "command /msg /c echo BADRUN",
+             "copy /b KEEP.DAT+MISSING.DAT+ADD.DAT KEEP.DAT",
+             "if not errorlevel 1 echo FAILED missing-source",
+             "copy /b KEEP.DAT+MISSING.DAT ADD.DAT",
+             "copy /b /-y YES.DAT+ADD.DAT YES.DAT <YES.IN",
+             "if errorlevel 1 echo FAILED confirmed-copy",
+             "copy /b /-y NO.DAT+ADD.DAT NO.DAT <NO.IN",
+             "copy /b KEEP.DAT+NONE*.XYZ+ADD.DAT WILD.DAT",
+             "copy STAMP.DAT+,,", "copy ASCII.DAT+ADD.DAT ASCII.DAT"]
+    for name, switches in [("BIN", "/b "), ("MARK", ""), ("TAIL", "")]:
+        lines += [fr"copy {switches}B:\{name}.DAT+A:\BIG.DAT B:\{name}.DAT",
+                  f"if not errorlevel 1 echo FAILED disk-full-{name}"]
+    lines += ["echo a>>NEW.TXT", "echo b>>NEW.TXT", "echo c>>EMPTY.TXT",
+              "echo d>>EOF.TXT", "echo device>>NUL", "cmdio"]
+    for i in range(5):
+        lines += ["zero", f"echo changed>>IO{i}.TXT", f"if not errorlevel 1 echo FAILED io-{i}"]
+    # Repeated current-directory components reach the buffer limits while
+    # still naming ordinary files. Test the final legal byte and its neighbor.
+    for size, name, prefix in [(79, "OUT.TXT", "echo fits>"), (82, "IN.DAT", "type ADD.DAT<")]:
+        path = ".\\" * ((size - len(name)) // 2) + name
+        assert len(path) == size
+        if name == "IN.DAT":
+            put(boot, name, original)
+        lines += [prefix + path, "zero"]
+        operator = ">" if size == 79 else "<"
+        lines.append("echo OVERFLOW" + operator + "x" * (size + 1))
+        lines += ["if not errorlevel 1 echo FAILED long-redirection"]
+    lines += ["echo ok>AFTER.TXT"]
+    batch = folder / "review.bat"
+    batch.write_text("\n".join(lines) + "\n")
+    result = subprocess.run([root / "test/run_tests", batch], stdout=subprocess.PIPE,
+                            env=dict(os.environ, IMG=str(boot), PCE_TEST_WORK=str(guest),
+                                     PCE_TEST_FLOPPY_B=str(disk)))
+    output = result.stdout.decode("cp437")
+    print(output, end="")
+    assert result.returncode == 0
+    assert "RETURNED\n" in output and "BOTH\n" in output and "BADRUN" not in output
+    assert "COMMAND: Invalid switch.\n" in output
+    assert output.count("COMMAND: Invalid parameter.\n") == 3
+    assert output.count("Syntax error\n") == 2 and "OVERFLOW" not in output
+    for image, expected in [
+        ("boot.img", {"ERR.OUT": b"", "YES.DAT": original + b"XYZ", "NO.DAT": original,
+                      "KEEP.DAT": original, "ADD.DAT": b"XYZ", "WILD.DAT": original + b"XYZ",
+                      "STAMP.DAT": original + b"\x1a", "ASCII.DAT": original + b"XYZ\x1a",
+                      "NEW.TXT": b"a\r\nb\r\n", "EMPTY.TXT": b"c\r\n",
+                      "EOF.TXT": b"origd\r\n", "OUT.TXT": b"fits\r\n",
+                      "AFTER.TXT": b"ok\r\n", **{f"IO{i}.TXT": b"orig\x1a" for i in range(5)}}),
+        ("b.img", {"BIN.DAT": original, "MARK.DAT": original + b"\x1a", "TAIL.DAT": tail})]:
+        for name, data in expected.items():
+            got = run("mtype", "-i", guest / image, "::" + name)
+            assert got == data, (name, len(got), got[:40], len(data), data[:40])
+    remaining = run("mdir", "-a", "-b", "-i", guest / "b.img", "::").splitlines()
+    assert len(remaining) == 4, remaining
+    print("PASS COMMAND startup, COPY recovery and redirection")

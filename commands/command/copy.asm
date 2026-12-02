@@ -43,6 +43,7 @@ TITLE	COMMAND COPY routines.
 
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
+	EXTRN	retcode:word
 	EXTRN	VERVAL:WORD
 	EXTRN	RSRC_XA_SEG:WORD	;AN030;
 DATARES ENDS
@@ -94,6 +95,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	MELCOPY:BYTE
 	EXTRN	MELSTART:WORD
 	EXTRN	msg_flag:byte		;AN022;
+	EXTRN	inplace:byte
 	EXTRN	NOWRITE:BYTE
 	EXTRN	NXTADD:WORD
 	EXTRN	objcnt:byte
@@ -134,6 +136,7 @@ TRANSPACE	ENDS
 TRANCODE	SEGMENT PUBLIC BYTE
 
 	EXTRN	CERROR:NEAR
+	EXTRN	COPERRP:NEAR
 	EXTRN	COPERR:NEAR
 	EXTRN	TCOMMAND:NEAR
 
@@ -149,6 +152,12 @@ COPY:
 ; initialize all internal variables
 ;
 	xor	ax,ax
+	push	es
+	mov	es,resseg
+	assume	es:resgroup
+	mov	es:[retcode],ax
+	pop	es
+	assume	es:trangroup
 	mov	copy_num,ax
 	mov	SrcPt,AX
 	mov	SrcTail,AX
@@ -166,6 +175,7 @@ COPY:
 	mov	DestVars,AL
 	mov	SrcVars,AL
 	mov	UserDir1,AL
+	mov	inplace,al
 	mov	NoWrite,AL
 	mov	RdEOF,AL
 	mov	SrcHand,AX
@@ -286,6 +296,30 @@ TESTP2:
 	jnz	GOTPLUS 			; Yes, not a separate arg
 	inc	[ARGC]				; found a real arg
 GOTPLUS:
+        test    bh,80h
+        jz      save_candidate
+        test    bh,2
+        jnz     save_candidate
+        jcxz    save_candidate          ; timestamp form (+,,)
+        push    di
+        mov     di,startel
+        cmp     byte ptr [di],0         ; directory or drive operand
+        pop     di
+        je      save_candidate
+        push    cx
+        mov     dx,offset trangroup:scanbuf
+        mov     ax,4300h
+        int     int_command
+        pop     cx
+        jnc     save_candidate
+        cmp     ax,error_file_not_found
+        je      absent_member
+        cmp     ax,error_path_not_found
+        jne     save_candidate          ; use normal device and FCB resolution
+absent_member:
+        mov     string_ptr_2,offset trangroup:scanbuf
+        jmp     report_missing_source
+save_candidate:
 	push	SI
 	mov	ax,[STARTEL]
 	mov	SI,offset trangroup:SCANBUF	; Adjust to copy
@@ -432,11 +466,15 @@ ENDCOPY2:
 
 SRCNONEXIST:
 	cmp	[CONCAT],0
-	jnz	NEXTSRC 			; If in concat mode, ignore error
+	jz	missing_source
+	test	srcinfo,2		; An unmatched wildcard may contribute no files.
+	jnz	NEXTSRC
+missing_source:
+	mov	string_ptr_2,offset trangroup:srcbuf ;AC046; get address of failed string
+report_missing_source:
 	mov	msg_disp_class,ext_msg_class	     ;AN000; set up extended error msg class
 	mov	dx,offset TranGroup:Extend_Buf_ptr   ;AC000; get extended message pointer
 	mov	Extend_Buf_ptr,error_file_not_found  ;AN000; get message number in control block
-	mov	string_ptr_2,offset trangroup:srcbuf ;AC046; get address of failed string
 	mov	Extend_buf_sub,one_subst	     ;AC046; put number of subst in control block
 	jmp	COPERR
 
@@ -478,7 +516,7 @@ SCANSRC:
 	cmp	comma,1 			;g  was +,, found last time?
 	jnz	nostamp 			;g  no - try for a file
 	mov	plus_comma,1			;g  yes - set flag
-	jmp	srcnonexist			;g  we know we won't find it
+	jmp	NEXTSRC			; +,, updates the timestamp without another source
 nostamp:					;g
 	mov	plus_comma,0			;g  reset +,, flag
 FIRSTENT:
@@ -738,11 +776,7 @@ error_on_source:				;AN022; we have a BAD error
 	jz	no_close_src			;AN022; no - don't close
 	call	closesrc			;AN022; clean up
 no_close_src:					;AN022;
-	cmp	[cflag],0			;AN022; was destination created?
-	jz	endcopyj3			;AN022; no - just cleanup and exit
-	jmp	endcopy 			;AN022; clean up concatenation and exit
-endcopyj3:					;AN022;
-	jmp	endcopy2			;AN022;
+	jmp	COPERRP
 no_copy_xa:
 	mov	bx,[srchand]			;AN022; get handle back
 	mov	ax,(IOCTL SHL 8)
@@ -813,6 +847,7 @@ CLOSESRC:
 	mov	bx,[SRCHAND]
 	mov	ah,CLOSE
 	INT	int_command
+	mov	srchand,0
 	return
 
 ;
@@ -866,6 +901,12 @@ ret_declined:
 	clc
 	ret
 no_forget:
+	cmp	inplace,0
+	je	copy_timestamp
+	invoke	finish_append
+	jnc	copy_timestamp
+	jmp	xa_cleanup_err
+copy_timestamp:
 	MOV	BX,[DESTHAND]
 	MOV	CX,[CPTIME]
 	MOV	DX,[CPDATE]
@@ -912,6 +953,12 @@ DODCLOSE:
 ; it.
 ;
 no_xa_cleanup_err:
+	cmp	inplace,0
+	je	check_dest_size
+	mov	ah,68h		; Commit while the rollback handle is still valid.
+	int	int_command
+	jc	xa_cleanup_err
+check_dest_size:
 	mov	ax,(lseek shl 8) + 2		; seek to EOF
 	xor	dx,dx
 	mov	cx,dx
@@ -929,9 +976,24 @@ no_xa_cleanup_err:
 	pop	dx
 	jnc	close_cont			;AN022; handle error on close
 	popf					;AN022; get the flags back
+        call    cleanuperr
+        cmp     inplace,0
+        je      closed_with_error
+        invoke  release_append
+        jmp     short closed_with_error
 xa_cleanup_err: 				;AN022;
 	call	cleanuperr			;AN022; attempt to delete the target
-	call	DestDelete			;AN022; attempt to delete the target
+	invoke	undo_append
+	mov	ah,CLOSE
+	int	int_command
+closed_with_error:
+	push	es
+	mov	es,resseg
+	assume	es:resgroup
+	mov	es:[retcode],1
+	pop	es
+	assume	es:trangroup
+	call	DestDelete			; delete only a separate output
 	jmp	short fileclosed		;AN022; close the file
 close_cont:					;AN022; no error - continue
 	popf
@@ -941,6 +1003,10 @@ close_cont:					;AN022; no error - continue
 	call	DestDelete
 	jmp	short FileClosed
 CloseDone:
+	cmp	inplace,0
+	je	count_copy
+	invoke	release_append
+count_copy:
 	INC	[FILECNT]
 FileClosed:
 	INC	[DESTCLOSED]
@@ -957,6 +1023,8 @@ FORGETIT:
 	JMP	RET50
 
 DestDelete:
+	cmp	inplace,0
+	retnz
 	MOV	DX,OFFSET TRANGROUP:DESTBUF
 	MOV	AH,UNLINK
 	INT	int_command			; And delete it

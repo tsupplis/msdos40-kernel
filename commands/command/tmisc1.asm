@@ -22,8 +22,6 @@ CodeRes 	ENDS
 
 DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN   RETCODE:WORD
-	EXTRN HelpExit:BYTE
-	EXTRN SINGLECOM:WORD
 	EXTRN	CALL_FLAG:BYTE
 	EXTRN	EchoFlag:BYTE
 	EXTRN	EXEC_BLOCK:BYTE
@@ -34,11 +32,13 @@ DATARES 	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	RESTDIR:BYTE
 	EXTRN	RE_OUT_APP:BYTE
 	EXTRN	RE_OUTSTR:BYTE
+	extrn	re_out_end:byte
 DATARES ENDS
 
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	BADDRV_PTR:WORD
 	EXTRN	BADNAM_PTR:WORD
+	extrn	syntmes_ptr:word
 	EXTRN	COMTAB:BYTE		;AC000;
 	EXTRN	extend_buf_ptr:word	;AN000;
 	EXTRN	msg_disp_class:byte	;AN000;
@@ -60,6 +60,7 @@ TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	PathPos:word
 	EXTRN	RESSEG:WORD
 	EXTRN	RE_INSTR:BYTE
+	extrn	re_in_end:byte
 	EXTRN	SPECDRV:BYTE
 	EXTRN	SWITCHAR:BYTE
 	EXTRN	switch_list:byte
@@ -234,15 +235,6 @@ abcd:
         call help_argument
         jnc ordinary_internal
 dispatch_help:
-        push es
-        mov es,RESSEG
-        assume es:RESGROUP
-        cmp es:[SINGLECOM],-1
-        jne help_line
-        mov es:[HelpExit],1
-help_line:
-        pop es
-        assume es:TRANGROUP
         mov di,offset trangroup:COMBUF+2
         mov si,offset trangroup:help_prefix
         mov cx,9
@@ -441,6 +433,12 @@ BADCOM:
         mov es:[RETCODE],1
         jmp TCOMMAND
 bad_program:
+        mov     es,RESSEG
+        assume  es:resgroup
+        mov     es:[retcode],1
+        push    cs
+        pop     es
+        assume  es:trangroup
 	MOV	DX,OFFSET TRANGROUP:BADNAM_ptr
 
 CERROR:
@@ -571,6 +569,7 @@ REOUT_ERRSET:					;AN040; set up for an error
 
 GOTREOFIL:
 	PUSH	DI
+	mov	bp,offset resgroup:re_out_end-1
 	MOV	DI,OFFSET RESGROUP:RE_OUTSTR
 	MOV	BX,DI
 	PUSH	ES
@@ -578,13 +577,13 @@ GOTREOFIL:
 SETREOUTSTR:					; Get the output redirection name
 	LODSB
 	CMP	AL,0DH
-	JZ	GOTRESTR
+	JZ	end_redir_name
 	INVOKE	DELIM
-	JZ	GOTRESTR
+	JZ	end_redir_name
 	CMP	AL,[SWITCHAR]
-	JZ	GOTRESTR
+	JZ	end_redir_name
 	CMP	AL,'"'                          ;AN033; Is the character a quote?
-	JZ	PIPEERRSYNJ5			;AN033; Yes - get out quick - or system crashes
+	JZ	bad_redir_name			;AN033; Yes - get out quick - or system crashes
 	CMP	AL,labracket			;AN002; Is char for input redirection
 	JZ	ABRACKET_TERM			;AN002; yes - end of string
 	CMP	AL,rabracket			;AN002; Is char for output redirection
@@ -593,12 +592,22 @@ SETREOUTSTR:					; Get the output redirection name
 abracket_term:					;AN002; have end of string by < or >
 	DEC	SI				;AN002; back up over symbol
 	MOV	AL,BLANK			;AN002; show delimiter as char
-	JMP	SHORT GOTRESTR			;AN002; go process it
+end_redir_name:
+	jmp	GOTRESTR			;AN002; go process it
 
-no_abracket:					;AN002; not at end of string
+no_abracket:
+	cmp	di,bp
+	jae	bad_redir_name
 	STOSB					; store it into resgroup
 	JMP	SHORT SETREOUTSTR
 
+bad_redir_name:
+        pop     es                      ; restore resident ES for pipe cleanup
+        pop     di
+        mov     es:[retcode],1
+        invoke  PipeOff                 ; prescan has not created pipe files yet
+        mov     dx,offset trangroup:syntmes_ptr
+        jmp     CERROR
 NOOUT:
 	CMP	AL,labracket
 	JNZ	CHKPIPE
@@ -616,6 +625,7 @@ REIN_ERRSET:					;AN040; set up for error
 
 GOTREIFIL:
 	PUSH	DI
+	mov	bp,offset trangroup:re_in_end-1
 	MOV	DI,OFFSET TranGROUP:RE_INSTR
 	MOV	BX,DI
 	PUSH	ES

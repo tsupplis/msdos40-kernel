@@ -455,9 +455,7 @@ COMDRV		DB	?			; DRIVE SPEC TO LOAD AUTOEXEC AND COMMAND
 MEMSIZ		DW	?
 SUM		DW	?
 EXTCOM		DB	1			; For init, pretend just did an external
-RETCODE 	DW	?
-	PUBLIC HelpExit
-HelpExit DB 0			; single-command help returns the viewer status
+RETCODE 	DW	0
 CRIT_ERR_INFO	DB	?			;G hold critical error flags for R,I,F
 rsrc_xa_seg	DW	-1			;AN030; holds segment of xa copy buffer
 
@@ -496,6 +494,8 @@ APPEND_FLAG	DB	0			;AN020; set if APPEND state valid
 
 RE_OUT_APP	DB	0
 RE_OUTSTR	DB	64+3+13 DUP (?)
+	public re_out_end
+re_out_end label byte
 
 ;
 ; We flag the state of COMMAND in order to correctly handle the ^Cs at

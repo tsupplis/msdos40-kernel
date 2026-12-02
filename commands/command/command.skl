@@ -65,6 +65,9 @@
 :def 465 "Specified COMMAND search directory bad",CR,LF ;AC025;
 :def 466 "Specified COMMAND search directory bad access denied",CR,LF ;AC025;
 
+:def 467 "COMMAND: Invalid switch.",CR,LF
+:def 468 "COMMAND: Invalid parameter.",CR,LF
+
 :class C			;AC000; Parse messages
 
 :use PARSE1			;AC000; "Too many parameters"

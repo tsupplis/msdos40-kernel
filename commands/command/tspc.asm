@@ -211,6 +211,8 @@ COMBUF		DB	COMBUFLEN+3 DUP(?)	; Cooked console buffer
 USERDIR1	DB	DIRSTRLEN+3 DUP(?)	; Storage for users current directory
 EXECPATH	DB	COMBUFLEN+3 DUP(?)	; Path for external command
 RE_INSTR	DB	DIRSTRLEN+3+13 DUP (?)	; path for input to redirection
+	public re_in_end
+re_in_end label byte
 
 	PUBLIC	LOADHIGH_FLAG
 LOADHIGH_FLAG	DB	?		; Request upper memory for this external command
