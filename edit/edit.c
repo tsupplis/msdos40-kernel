@@ -946,33 +946,34 @@ static void editorRefreshScreen(void)
     screenCursor(cursor_row, (int)(cursor % E.width));
 }
 
-/* All lines fit the 40-column display. The caller redraws its own view. */
+/* Two aligned columns (16-character keys) that fit the 40-column display.
+   The caller redraws its own view. */
 static void editorHelp(void)
 {
     static const char *lines[] = {"EDIT Help",
-                                  "Saves use DOS (CRLF) line endings.",
                                   "Up / Down       Move one display row",
-                                  "Home / End      Start / end of line",
+                                  "Home / End      Line start / end",
                                   "PgUp / PgDn     Move one screen",
-                                  "Lines wrap on screen. Enter splits.",
+                                  "Enter           Split line",
                                   "Backspace / Del Delete left / at cursor",
-                                  "",
                                   "Shift+movement  Extend selection",
                                   "Esc             Clear selection",
                                   "Ctrl-C / Ctrl-X Copy / cut selection",
                                   "Ctrl-V          Paste at cursor or",
-                                  "                replace selection",
-                                  "",
+                                  "                over selection",
+                                  "Ctrl-Z          Undo (five edits)",
                                   "Ctrl-F          Find exact text",
                                   "Ctrl-Shift-F    Find ignoring case",
-                                  "In Find: arrows visit each match.",
-                                  "Enter accepts. Esc restores position.",
+                                  "  Arrows        Visit each match",
+                                  "  Enter / Esc   Accept / go back",
+                                  "F3 / Shift-F3   Next / previous match",
                                   "Ctrl-R          Replace all",
                                   "Ctrl-Shift-R    Replace ignoring case",
-                                  "Ctrl-Z          Undo (five edits)",
-                                  "Ctrl-S Save   Ctrl-Shift-S Save As",
-                                  "Ctrl-O Open   F3/Shift-F3 Next/Prev",
-                                  "Ctrl-Q          Quit (twice if unsaved)"};
+                                  "Ctrl-O          Open file",
+                                  "Ctrl-S          Save",
+                                  "Ctrl-Shift-S    Save as",
+                                  "Ctrl-Q          Quit (twice if unsaved)",
+                                  "Lines wrap on screen; saves use CRLF."};
     int row, key;
     const char *line;
     for (row = 0; row < E.height + 1; ++row) {
