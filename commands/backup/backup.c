@@ -2470,6 +2470,12 @@ void open_source_file()
 
 /*EAEAEAEAEA   get_extended_attributes(handle_source);	/*;AN000;3 Get extended attributes for this file  */
 
+               /* The search result predates the deny-write open. A changed
+                  length would make both the header and the archive-bit clear unsafe. */
+               if (lseek(handle_source,EOFILE,0L) != dta.file_size || rc)
+                   error_exit(LASTNOTBACKUP);
+               lseek(handle_source,BOFILE,0L);
+               if (rc) error_exit(LASTNOTBACKUP);
 	       put_new_fh();				/* Write the file header to the control file */
 
 /*EAEAEAEAE    if (ext_attrib_flg)			/*;AN000;3 If the file has extended attributes */
