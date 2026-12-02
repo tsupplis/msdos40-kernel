@@ -82,7 +82,9 @@ InterruptRoutine:
 		les		bx, cs:[fpRequestHeader]
 		mov		al, es:[bx+bRH_Command]
 		test	al, al
-		jz		Install
+		jnz		DeviceCommand
+		jmp		Install
+DeviceCommand:
 
 		cmp		al, 10h
 		jbe		NotImplemented
@@ -101,6 +103,32 @@ Return:
 		retf
 
 
+; The high bit of the paragraph count marks a grant. A UMB above A000h
+; fits in the remaining 15 bits. Keep its segment so release can find it.
+UMBrelease:
+        push    si
+        mov     si, cs:[FreeListOperand]
+ReleaseNext:
+        mov     ax, cs:[si]
+        or      ax, ax
+        jz      InvalidUMB
+        cmp     ax, dx
+        jne     ReleaseSkip
+        test    word ptr cs:[si+2], 8000h
+        jz      InvalidUMB
+        and     word ptr cs:[si+2], 7FFFh
+        mov     ax, 1
+        pop     si
+        retf
+ReleaseSkip:
+        add     si, 4
+        jmp     short ReleaseNext
+InvalidUMB:
+        xor     ax, ax
+        mov     bl, 0B2h
+        pop     si
+        retf
+
 UMBController:
 ; The first 5 bytes of Himem handlers are special and must not be changed.
 		jmp		SHORT CheckIfUMBorXMSrequest
@@ -109,15 +137,15 @@ UMBController:
 		nop
 
 CheckIfUMBorXMSrequest:
+		cmp		ah, 11h
+		je		UMBrelease
 		cmp		ah, 10h
 		je		UMBrequest
 
 JMPtoOurXMShandler:
-		jmp		SHORT XMSrequest		; This jump is patched out during init if an existing XMS handler is detected
-fpOldXMShandler	equ	JMPtoOurXMShandler+1
-		db		3
-		db		0
-		db		0
+        jmp     SHORT XMSrequest        ; patched to a far jump when chaining
+fpOldXMShandler equ JMPtoOurXMShandler+1
+        db      3, 0, 0
 
 UMBrequest:
 		push	si
@@ -131,15 +159,14 @@ FreeListOperand	dw		0						; Offset filled in during init
 		xchg	dx, cx					; DX = 0, CX = Requested block size
 
 Search:
-		db	2Eh		; CS override for LODSW
-		lodsw							; Load start address of range
-		test	ax, ax					; Are we at the end of the list?
-		jz		NoBlockFound		; Jump if so
-		mov		bx, ax					; Segment is returned in BX
-		inc		ax						; Block already given away?
-		db	2Eh		; CS override for LODSW
-		lodsw							; Load length of block
-		jz		Search			; If yes, get next block
+        mov     ax, cs:[si]
+        or      ax, ax
+        jz      NoBlockFound
+        mov     bx, ax
+        mov     ax, cs:[si+2]
+        add     si, 4
+        test    ax, 8000h
+        jnz     Search
 		cmp		dx, ax					; Is it larger than the largest found so far?
 		ja		CheckSize		; If not, check size to see if it's large enough
 		mov		dx, ax					; It is so save it as the largest so far
@@ -148,7 +175,7 @@ CheckSize:
 		cmp		cx, ax					; Large enough to fulfill request?
 		ja		Search			; Jump if not
 
-		mov		WORD PTR cs:[si-4], 0FFFFh	; Mark as given away
+		or      WORD PTR cs:[si-2], 8000h ; Mark this block as granted
 		mov		dx, 1					; Return Success in AX and size of block in DX
 		xchg	dx, ax
 		pop		cx						; Remove BX from stack
@@ -171,9 +198,10 @@ XMSrequest:
 		test	ah, ah					; Get XMS version?
 		jnz		NotGetVersion
 
-		xor		bx, bx					; Internal revision number
-		cwd								; HMA not present
-		jmp		SHORT XmsReturn
+        mov     ax, 0200h               ; XMS 2.0 UMB interface
+        xor     bx, bx                  ; internal revision
+        xor     dx, dx                  ; no HMA
+        retf
 
 NotGetVersion:
 		cmp		ah, 8					; Query extended memory?
@@ -404,6 +432,8 @@ CheckRanges:
 NextRange:
 		cmp		di, bx
 		jae		RangesChecked
+		cmp		WORD PTR cs:[di], 0A000h
+		jb		RangesChecked		; carry set: conventional memory
 		mov		si, cs:[FreeListOperand]
 EarlierRange:
 		cmp		si, di

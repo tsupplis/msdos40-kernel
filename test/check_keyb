@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Check KEYB definition reads, diagnostic handles, and the resident PSP in DOS."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+run = subprocess.check_output
+
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    boot = folder / "source.img"
+    guest = folder / "guest"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    assert run(["mtype", "-i", boot, "::KEYB.COM"]) == (root / "commands/keyb/keyb.com").read_bytes()
+    layout = run(["mtype", "-i", boot, "::KEYBOARD.SYS"])
+    # The 28-byte header ends with the language count. Use the shipped layout's signature.
+    for name, data in [("HEADER", layout[:27]), ("TABLE", layout[:29]),
+                       ("EMPTY", layout[:26] + bytes(2)), ("COUNT", layout[:26] + bytes([51, 0]))]:
+        file = folder / (name + ".SYS")
+        file.write_bytes(data)
+        run(["mcopy", "-i", boot, file, "::"])
+    probe = folder / "keybhand.com"
+    run(["nasm", "-f", "bin", root / "test/keybhand.asm", "-o", probe])
+    run(["mcopy", "-i", boot, probe, "::"])
+    lines = ["echo input>INPUT.TXT", r"KEYB FR,,A:\KEYBOARD.SYS <INPUT.TXT",
+             "if errorlevel 1 echo FAILED install", "KEYBHAND",
+             "if errorlevel 1 echo FAILED resident handles"]
+    errors = {"CODE": "ZZ", "SWITCH": "/bad"}
+    errors["IDTABLE"] = r"FR,,A:\TABLE.SYS /ID:120"
+    for name in ("HEADER", "TABLE", "EMPTY", "COUNT"):
+        errors[name] = fr"FR,,A:\{name}.SYS"
+    for name, operand in errors.items():
+        lines += [f"KEYB {operand} >{name}.OUT", f"if not errorlevel 1 echo FAILED {name}"]
+    lines += ["KEYB >FR.OUT", r"KEYB FR,,A:\KEYBOARD.SYS /ID:120",
+              "if errorlevel 1 echo FAILED valid ID", r"KEYB US,,A:\KEYBOARD.SYS", "if errorlevel 1 echo FAILED switch",
+              "KEYB >US.OUT"]
+    batch = folder / "keyboard.bat"
+    batch.write_text("\n".join(lines) + "\n")
+    result = subprocess.run([root / "test/run_tests", batch], stdout=subprocess.PIPE,
+                            env=dict(os.environ, IMG=str(boot), PCE_TEST_WORK=str(guest)))
+    output = result.stdout.decode("cp437")
+    assert result.returncode == 0, output
+    assert "KEYB: Invalid keyboard code" in output and "KEYB: Invalid switch" in output, output
+    assert output.count("KEYB: Bad or missing Keyboard Definition File") == 5, output
+    for name in errors:
+        assert run(["mtype", "-i", guest / "boot.img", "::" + name + ".OUT"]) == b"", name
+    for layout in ("FR", "US"):
+        query = run(["mtype", "-i", guest / "boot.img", "::" + layout + ".OUT"])
+        assert ("Current keyboard code: " + layout).encode() in query, query
+    print("PASS KEYB definition reads, redirected diagnostics, layouts and resident handles")

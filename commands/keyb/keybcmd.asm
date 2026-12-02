@@ -686,7 +686,11 @@ VALID4: 			       ;;
 				       ;AN000;	 ;; must be a language
 ID_TYPED:			       ;AN000;
 
-	call  SCAN_ID		       ;AN000;	 ;; scan the table for the ID
+	call  SCAN_ID
+        cmp   ERR4ID,0
+        je    IdTableRead
+        jmp   ERROR4
+IdTableRead:
 	cmp   ID_FOUND,1	       ;AN000;	 ;; if a legal ID check and see if
 	jne   LOST_ID		       ;AN000;	 ;; it is a first or fourth parm
 	cmp   FTH_PARMID,1	       ;AN000;	 ;; if it is a fourth parm go
@@ -705,8 +709,7 @@ GET_LANG:				  ;; Must be a language/or a 1st parm ID
 	XOR   DI,DI		       ;; Set number
 	LEA   CX,[DI].KH_NUM_LANG+2    ;;	 bytes to read header
 				       ;;
-	MOV   AH,3FH		       ;; Read header of the Keyb Def file
-	INT   21H		       ;;
+	CALL  READ_KEY_TABLE
 	JNC   VALID5		       ;; If no error in opening file then
 	JMP   ERROR4		       ;;
 				       ;;;;
@@ -720,18 +723,21 @@ VALID5: 				 ;;
 	JMP   ERROR4		       ;;;;
 				       ;; READ the language table
 LANGUAGE_SPECIFIED:		       ;;
-	MOV   AX,FB.KH_NUM_LANG        ;;
+	MOV   AX,FB.KH_NUM_LANG
+        or    ax,ax
+        jz    BadLangCount
+        cmp   ax,FILE_BUFFER_SIZE / (SIZE KEYBSYS_LANG_PTRS)
+        jbe   LangCountOK
+BadLangCount:
+        jmp   ERROR4
+LangCountOK:
 	MOV   NUM_LANG,AX	       ;; Save the number of languages
 	MUL   LANG_PTR_SIZE	       ;; Determine # of bytes to read
 	MOV   DX,OFFSET FILE_BUFFER    ;; Establish beginning of buffer
 	MOV   CX,AX		       ;;
-	CMP   CX,FILE_BUFFER_SIZE      ;; Make sure buffer is not to small
-	JBE   READ_LANG_TAB	       ;;
-	JMP   ERROR4		       ;;
-				       ;;
+
 READ_LANG_TAB:			       ;;
-	MOV   AH,3FH		       ;; Read language table from
-	INT   21H		       ;;	       Keyb Def file
+	CALL  READ_KEY_TABLE
 	JNC   READ_VALID	       ;; If no error in opening file then
 	JMP   ERROR4		       ;; Else display ERROR message
 				       ;;
@@ -780,8 +786,7 @@ LSEEK_VALID:				      ;;
 	MOV   CX,SIZE KEYBSYS_LANG_ENTRY-1    ;; Set number
 					      ;;	bytes to read header
 	MOV   DX,OFFSET FILE_BUFFER    ;;;;;;;;;
-	MOV   AH,3FH		       ;; Read language entry in
-	INT   21H		       ;;	 Keyb Def file
+	CALL  READ_KEY_TABLE
 	JNC   VALID6a		       ;; If no error in file then
 	JMP   ERROR4		       ;;;;;;;;;;
 ;**************************** CNS **********************************************
@@ -801,6 +806,13 @@ valid6a:
 	cmp	 FOURTH_PARM,1		;AN000;;; if set only for the switch proceed
 	jne	 CHK1N4 		;AN000;;; if not must be a positional
 	mov	 cl,fb.kl_num_id	;AN000;;; get the number of IDs available from the table
+        or      cx,cx
+        jz      InvalidIdGroup
+        cmp     cx,NUM_ID               ; entries left from the matching ID
+        jbe     IdGroupOK
+InvalidIdGroup:
+        jmp     ERROR4
+IdGroupOK:
 	mov	 FTH_PARMID,0		;AN000;;; turn switch flag off so the table
 					;AN000;;; counter will not be reset
 
@@ -876,7 +888,10 @@ CODE_PAGE_SPECIFIED:		       ;;  Then
 	MOV   Al,FB.KL_NUM_CP	       ;AN000;;;
 ;************************** CNS ***********************************************
 	MOV   NUM_CP,AX 	       ;; Save the number of code pages
-	MUL   CP_PTR_SIZE	       ;; Determine # of bytes to read
+	or    ax,ax
+        jnz   @F
+        jmp   ERROR4
+@@:     MUL   CP_PTR_SIZE	       ;; Determine # of bytes to read
 	MOV   DX,OFFSET FILE_BUFFER    ;; Establish beginning of buffer
 	MOV   CX,AX		       ;;
 	CMP   CX,FILE_BUFFER_SIZE      ;; Make sure buffer is not to small
@@ -884,8 +899,7 @@ CODE_PAGE_SPECIFIED:		       ;;  Then
 	JMP   ERROR4		       ;;
 				       ;;
 VALID7: 			       ;;
-	MOV   AH,3FH		       ;; Read code page table from
-	INT   21H		       ;;	       Keyb Def file
+	CALL  READ_KEY_TABLE
 	JNC   VALID8		       ;; If no error in opening file then
 	JMP   ERROR4		       ;;
 				       ;;
@@ -1192,11 +1206,11 @@ SKIP_CTRL_COPY: 		       ;;
 ERR1ID: 			       ;AN000;
 ;;***************************************************************************
 	MOV   AX,INV_I		       ;AN000;;; WGR invalid ID message 			;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,INVALID_PARMS	       ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1204,11 +1218,11 @@ ERR1ID: 			       ;AN000;
 ERR2ID:
 ;;***************************************************************************
 	MOV   AX,INV_COMBO	       ;AN000;;; WGR invalid combination message		;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,INVALID_PARMS	       ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1217,11 +1231,11 @@ ERR2ID:
 ERROR1:
 ;;***************************************************************************
 	MOV   AX,INV_L		       ;AN000;;; WGR invalid language code			;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,INVALID_PARMS	       ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1229,11 +1243,11 @@ ERROR1:
 ERROR2:
 ;;***************************************************************************
 	MOV   AX,INV_CP 	       ;AN000;;; WGR invalid code page message			;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,INVALID_PARMS	       ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1241,7 +1255,7 @@ ERROR2:
 ERROR3:
 ;;***************************************************************************
 	MOV   AX,INV_S		       ;AN000;;; WGR invalid syntax message			;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 ;***CNS
 
 	LEA   DI,STRING_HOLDER	      ;AN003;Set PTR to look at the STRING
@@ -1276,7 +1290,7 @@ ERROR3:
 ;	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR parse error message			;AN000
 	MOV   DH,PARSE_ERR_CLASS      ;AN000;;; WGR parse error message 		       ;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,INVALID_PARMS	       ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1284,11 +1298,11 @@ ERROR3:
 ERROR4:
 ;;***************************************************************************
 	MOV   AX,INV_FN 	       ;AN000;;; WGR bad or missing file message		;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,BAD_KEYB_DEF_FILE     ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1296,11 +1310,11 @@ ERROR4:
 ERROR5:
 ;;***************************************************************************
 	MOV   AX,INV_CON_Q	       ;AC000;;; WGR CON code page not available.		;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,CONSOLE_ERROR	       ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1308,11 +1322,11 @@ ERROR5:
 ERROR5A:
 ;;***************************************************************************
 	MOV   AX,MEMORY_OVERF	       ;AC000;;; WGR not enough resident memory.		;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,MEMORY_OVERFLOW       ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1320,11 +1334,11 @@ ERROR5A:
 ERROR6:
 ;;***************************************************************************
 	MOV   AX,NOT_DESIG	       ;AC000;;; WGR code page not prepared.			;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	XOR   CX,CX		       ;AN000;;; WGR no substitutions				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR display message				;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR display message				;AN000
 	MOV   AL,CP_NOT_DESIGNATED     ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1335,12 +1349,12 @@ ERROR6A:
 	LEA   SI,NUMBER_HOLDER	       ;AN000;;; WGR sublist points to...			;AN000
 	MOV   PTR_TO_NUMBER,SI	       ;AN000;;; WGR code page word				;AN000
 	MOV   AX,NOT_VALID	       ;AN000;;; WGR display 'Code page requested....'          ;AN000
-	MOV   BX,STDOUT 	       ;AN000;;; WGR to standard out				;AN000
+	MOV   BX,STDERR
 	MOV   CX,1		       ;AN000;;; WGR one replacement				;AN000
 	MOV   DH,UTILITY_MSG_CLASS     ;AN000;;; WGR utility message				;AN000
 	XOR   DL,DL		       ;AN000;;; WGR no input					;AN000
 	LEA   SI,SUBLIST_NUMBER        ;AN000;;; WGR ptr to sublist				;AN000
-	CALL  SYSDISPMSG	       ;AN000;;; WGR						;AN000
+	CALL  KEYB_ERROR_MSG	       ;AN000;;; WGR						;AN000
 	MOV   AL,KEYB_TABLE_NOT_LOAD   ;AN000;;;				   |
 	MOV   EXIT_RET_CODE,AL	       ;AN000;;;				   |
 ;;***************************************************************************
@@ -1386,6 +1400,33 @@ KEYB_EXIT3:			       ;;;;;;;;;;;
 	INT   21H		       ;;;;;;;;;;;
 				       ;;
 KEYB_COMMAND  ENDP		       ;;
+
+keyb_prefix db 'KEYB: '
+KEYB_ERROR_MSG PROC NEAR
+        push  ax
+        push  cx
+        push  dx
+        mov   dx,offset keyb_prefix
+        mov   cx,6
+        mov   ah,40h
+        int   21h
+        pop   dx
+        pop   cx
+        pop   ax
+        jmp   SYSDISPMSG
+KEYB_ERROR_MSG ENDP
+
+PUBLIC READ_KEY_TABLE
+; DS:DX buffer, BX file, CX requested bytes. CF set on error or short read.
+READ_KEY_TABLE PROC NEAR
+        mov   ah,3fh
+        int   21h
+        jc    ReadTableDone
+        cmp   ax,cx                     ; a short read leaves carry set
+ReadTableDone:
+        ret
+READ_KEY_TABLE ENDP
+
 				       ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;;
@@ -1693,8 +1734,7 @@ OUTPUT: 			       ;;
 					 ;
 	lea	cx,[di].kh_num_ID+4	 ;AN000;; set number of bytes to read header
 					 ;
-	mov	ah,3fh			 ;AN000;;
-	int	21h			 ;AN000;;
+	CALL  READ_KEY_TABLE
 	jnc	VAL5ID			 ;AN000;;
 	jmp	BAD_TAB 		 ;AN000;;;bad table message
 					  ;
@@ -1712,7 +1752,13 @@ OUTPUT: 			       ;;
  ID_SPECIFIED:				 ;AN000; ;
 					  ;
 	mov	ax,FB.KH_NUM_ID 	 ;AN000; ;;;;;;;;;;;;;;;
-	mov	NUM_ID,ax		 ;AN000; ;save # of IDs
+	or      ax,ax
+        jz      FINALE
+        cmp     ax,FILE_BUFFER_SIZE / (SIZE KEYBSYS_ID_PTRS)
+        ja      BAD_TAB
+        cmp     FB.KH_NUM_LANG,FILE_BUFFER_SIZE / (SIZE KEYBSYS_LANG_PTRS)
+        ja      BAD_TAB
+        mov	NUM_ID,ax		 ;AN000; ;save # of IDs
 	mul	ID_PTR_SIZE		 ;AN000; ;determine # of bytes to read
 	push	ax			 ;AN000; ;save current # of bytes to read for
 					 ;AN000; ;ID values only
@@ -1731,8 +1777,7 @@ OUTPUT: 			       ;;
   READ_ID_TAB:				 ;AN000; ;
 					  ;
 	mov	dx,offset FILE_BUFFER	 ;AN000; ;
-	mov	ah,3fh			;;AN000;read language table from
-	int	21h			;;AN000;keyb defn file
+	CALL  READ_KEY_TABLE
 	jnc	READ_IDVAL		;;AN000;
 	jmp	BAD_TAB 		;;AN000;
 					;
@@ -1761,6 +1806,7 @@ OUTPUT: 			       ;;
 						 ;
    ID_HERE:				 ;AN000;	;
 						 ;
+        mov     NUM_ID,cx               ; remaining complete ID records
 	mov	ID_FOUND,1	;AN000;;reset ptr for	;
 				;AN000;;current country ;
 						 ;
@@ -2000,8 +2046,7 @@ FIND_FIRST_BEGIN:			      ;;
 	MOV   CX,SIZE KEYBSYS_LANG_ENTRY-1    ;; Set number
 					      ;;	bytes to read header
 	MOV   DX,OFFSET FILE_BUFFER    ;;;;;;;;;
-	MOV   AH,3FH		       ;; Read language entry in
-	INT   21H		       ;;	 keyboard definition file
+	CALL  READ_KEY_TABLE
 	JNC   FIND_FIRST_VALID4        ;; If no error in opening file then
 	JMP   FIND_FIRST_CP_ERROR4     ;;
 				       ;;
@@ -2010,7 +2055,10 @@ FIND_FIRST_VALID4:		       ;;
 	xor   ah,ah		       ;AC000;;;
 	MOV   Al,FB.KL_NUM_CP	       ;AC000;;;
 ;************************** CNS *******;;
-	MUL   CP_PTR_SIZE	       ;; Determine # of bytes to read
+	or    ax,ax
+        jnz   @F
+        jmp   FIND_FIRST_CP_ERROR4
+@@:     MUL   CP_PTR_SIZE	       ;; Determine # of bytes to read
 	MOV   DX,OFFSET FILE_BUFFER    ;; Establish beginning of buffer
 	MOV   CX,AX		       ;;
 	CMP   CX,FILE_BUFFER_SIZE      ;; Make sure buffer is not to small
@@ -2018,8 +2066,7 @@ FIND_FIRST_VALID4:		       ;;
 	JMP   FIND_FIRST_CP_ERROR4     ;;
 				       ;;
 FIND_FIRST_VALID5:		       ;;
-	MOV   AH,3FH		       ;; Read code page table from
-	INT   21H		       ;;	     keyboard definition file
+	CALL  READ_KEY_TABLE
 	JNC   FIND_FIRST_VALID6        ;; If no error in opening file then
 	JMP   FIND_FIRST_CP_ERROR4     ;;
 				       ;;

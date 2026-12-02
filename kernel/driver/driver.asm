@@ -1037,14 +1037,16 @@ formfcont:
 ;NotHardFF:
 ;AC000; End of deletion.
 	cmp	bl,ff48tpi
-	jnz	Got_80_cyln
+	jnz	CopyFormBPB
+	test	cs:switches,flagcyln	; use 40 tracks only when /T is absent
+	jnz	CopyFormBPB
 IF iTEST
 	mov	dx,offset msg48tpi
 	call	message
 ENDIF
 	mov	cx,40
 	mov	cs:[cyln],cx
-Got_80_cyln:
+CopyFormBPB:
 	shl	bx,1			; bx is word index into table of BPBs
 	mov	si,offset BPBTable
 	mov	si,word ptr [si+bx]	; get address of BPB
@@ -1148,28 +1150,63 @@ Got_Correct_Mediad:
 	mov	ax,word ptr [di].Ccyln
 	mov	bx,word ptr [di].RHdLim
 	mul	bx
-	mov	bx,word ptr [di].RSecLim
+	jc	BadGeometry
+	mul	word ptr [di].RSecLim
+	jc	BadGeometry		; floppy BPB has a 16-bit sector count
+	mov	[di].RDrvLim,ax
+
+	cmp	byte ptr [di].FormFactor,ffOther
+	jne	SizeFloppyFAT
+	; Preserve the custom format's 224-entry root and original FAT allowance.
+	mov	[di].RCDir,224
+	dec	ax
+	mov	bx,3
 	mul	bx
-; AX contains the total number of sectors on the disk
-	mov	word ptr [di].RDrvLim,ax
-;J.K. For ffOther type of media, we should set Sec/FAT, and # of Root directory
-;J.K. accordingly.
-	cmp	byte ptr [di].FormFactor, ffOther  ;AN005;
-	jne	Set_All_Ok			;AN005;
-	xor	dx, dx				;AN005;
-	dec	ax				;AN005; DrvLim - 1.
-	mov	bx, 3				;AN005; Assume 12 bit fat.
-	mul	bx				;AN005;  = 1.5 byte
-	mov	bx, 2				;AN005;
-	div	bx				;AN005;
-	xor	dx, dx				;AN005;
-	mov	bx, 512 			;AN005;
-	div	bx				;AN005;
-	inc	ax				;AN005;
-	mov	[di].RCSecFat, ax		;AN005;
-	mov	[di].RCDir, 0E0h		;AN005; directory entry # = 224
-Set_All_Ok:					;AN005;
+	mov	bx,1024			; 512-byte sectors, 12 bits per entry
+	div	bx
+	inc	ax
+	mov	[di].RCSecFat,ax
+
+SizeFloppyFAT:
+	; All floppy templates have two FATs and 16 root entries per sector.
+	mov	ax,[di].RCDir
+	mov	cl,4
+	shr	ax,cl
+	add	ax,[di].RResSec
+	mov	si,[di].RDrvLim
+	sub	si,ax			; sectors available to the FATs and data
+	jbe	BadGeometry
+	xor	bx,bx
+	mov	bl,[di].RSecPerClus
+CheckFatCapacity:
+	mov	ax,si
+	sub	ax,[di].RCSecFat
+	jbe	BadGeometry
+	sub	ax,[di].RCSecFat
+	jbe	BadGeometry
+	xor	dx,dx
+	div	bx			; whole data clusters
+	or	ax,ax
+	jz	BadGeometry
+	mov	cx,ax
+	add	ax,2			; include the two reserved FAT entries
+	mov	dx,3
+	mul	dx
+	add	ax,1023
+	adc	dx,0
+	mov	bp,1024
+	div	bp			; ceil(entries * 12 / (512 * 8))
+	cmp	[di].RCSecFat,ax
+	jae	FatFits
+	inc	[di].RCSecFat		; both FAT copies reduce the data area
+	jmp	short CheckFatCapacity
+FatFits:
+	cmp	cx,4085			; DOS switches to FAT16 at max_cluster 4086
+	jae	BadGeometry
 	clc
+	ret
+BadGeometry:
+	stc
 Set_All_Done:
 	RET
 
@@ -1185,11 +1222,11 @@ Handle_Switches:
 	jz	done_handle		    ; if drive not specified, exit
 	mov	al,cs:[drivenumb]
 	mov	byte ptr [di].DriveNum,al
-;	 test	 cs:switches,flagcyln
-;	 jz	 no_cyln
+	mov	ax,cs:switches
+	and	ax,fCHANGELINE
+	or	[di].Flags,ax
 	mov	ax,cs:[cyln]
 	mov	word ptr [di].cCyln,ax
-no_cyln:
 	test	cs:switches,flagseclim
 	jz	no_seclim
 	mov	ax,cs:[slim]

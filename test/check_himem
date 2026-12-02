@@ -76,6 +76,8 @@ with tempfile.TemporaryDirectory() as tmp:
         for name, drivers, command, expected in (
                 ("control", [], "xmsdisc", 0),
                 ("native", [native], "xmsdisc", 1),
+                ("reject conventional UMB range", ["DEVICE=UMBS.SYS D200-D210 9FFF-A000"], "xmsdisc", 0),
+                ("reject overlapping UMB ranges", ["DEVICE=UMBS.SYS D200-D220 D210-D230"], "xmsdisc", 0),
                 ("existing provider", [umb, native], "xmsdisc", 2),
                 ("UMB chaining", [native, umb], "xmsdisc", 3),
                 ("A20", [native], "a20", 0),

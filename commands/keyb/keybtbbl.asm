@@ -786,8 +786,7 @@ FIND_BEGIN:                                   ;;
         MOV   CX,SIZE KEYBSYS_LANG_ENTRY-1    ;; Set number
                                               ;;        bytes to read header
         MOV   DX,OFFSET FILE_BUFFER    ;;;;;;;;;
-        MOV   AH,3FH                   ;; Read language entry in
-        INT   21H                      ;;        KEYBOARD.SYS file
+        CALL  READ_KEY_TABLE
         JNC   FIND_VALID4              ;; If no error in opening file then
         JMP   FIND_CP_ERROR4           ;;
                                        ;;
@@ -796,6 +795,8 @@ FIND_VALID4:                           ;;
         xor   ah,ah
         mov   al,FB.KL_NUM_CP
 ;****************************** CNS *******************************************
+        or    ax,ax
+        jz    FIND_CP_ERROR4
         MOV   NUM_CP,AX                ;; Save the number of code pages
         MUL   CP_PTR_SIZE              ;; Determine # of bytes to read
         MOV   DX,OFFSET FILE_BUFFER    ;; Establish beginning of buffer
@@ -805,8 +806,7 @@ FIND_VALID4:                           ;;
         JMP   FIND_CP_ERROR4           ;;
                                        ;;
 FIND_VALID5:                           ;;
-        MOV   AH,3FH                   ;; Read code page table from
-        INT   21H                      ;;              KEYBOARD.SYS file
+        CALL  READ_KEY_TABLE
         JNC   FIND_VALID6              ;; If no error in opening file then
         JMP   FIND_CP_ERROR4           ;;
                                        ;;

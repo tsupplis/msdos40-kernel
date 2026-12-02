@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Check XCOPY finalization, disk-full rollback, and batch status on disposable FAT media."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+run = subprocess.check_output
+
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    boot = folder / "source.img"
+    disk = folder / "target.img"
+    guest = folder / "guest"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    assert run(["mtype", "-i", boot, "::XCOPY.EXE"]) == (root / "commands/xcopy/xcopy.exe").read_bytes()
+    run(["mformat", "-C", "-f", "1440", "-i", disk, "::"])
+    run(["mmd", "-i", disk, "::DEST"])
+
+    def put(image, name, data):
+        file = folder / Path(name).name
+        file.write_bytes(data)
+        run(["mcopy", "-o", "-i", image, file, "::" + name])
+
+    original = b"original destination\r\n"
+    payload = bytes(range(256)) * 32
+    for name in ("FULL", "CLOSE", "STAMP", "SWAP", "OK"):
+        put(boot, name + ".DAT", payload)
+        put(disk, "DEST/" + name + ".DAT", original)
+    put(disk, "DEST/GWBASIC.EXE", original)
+    put(disk, "DEST/XC000001.TMP", b"unrelated file")
+    free = int(re.search(rb"([\d ]+) bytes free", run(["mdir", "-i", disk, "::"]))[1].replace(b" ", b""))
+    put(disk, "FILL.DAT", bytes(free - 2048))
+    helper = folder / "xcpfault.com"
+    run(["nasm", "-f", "bin", root / "test/xcpfault.asm", "-o", helper])
+    run(["mcopy", "-i", boot, helper, "::"])
+    batch = folder / "xcopy.bat"
+    lines = [r"xcopy A:\MISSING.XYZ B:\DEST >MISS.OUT",
+             "if errorlevel 2 echo FAILED missing status high", "if not errorlevel 1 echo FAILED missing status",
+             r"xcopy FULL.DAT B:\DEST /M",
+             "if errorlevel 5 echo FAILED disk-full status high", "if not errorlevel 4 echo FAILED disk-full status",
+             r"del B:\FILL.DAT"]
+    for name, mode in (("STAMP", "T"), ("CLOSE", "C"), ("SWAP", "R")):
+        lines += ["xcpfault " + mode, fr"xcopy {name}.DAT B:\DEST /M",
+                  "if not errorlevel 4 echo FAILED finalization status"]
+    lines += [r"xcopy OK.DAT B:\DEST /M", "if errorlevel 1 echo FAILED replacement",
+              r"md B:\NEW", r"xcopy OK.DAT B:\NEW", "if errorlevel 1 echo FAILED new file",
+              r"xcopy GWBASIC.EXE B:\DEST", "if errorlevel 1 echo FAILED large replacement"]
+    lines += [r"md A:\EMPTY", r"md A:\EMPTY\CHILD", r"md B:\TREE",
+              r"xcopy A:\EMPTY B:\TREE /S /E >TREE.OUT",
+              "if errorlevel 1 echo FAILED empty tree",
+              r"xcopy A:\EMPTY\ABSENT.XYZ B:\TREE /S /E >NONE.OUT",
+              "if errorlevel 2 echo FAILED missing tree operand status high",
+              "if not errorlevel 1 echo FAILED missing tree operand status"]
+    batch.write_text("\n".join(lines) + "\n")
+    result = subprocess.run([root / "test/run_tests", batch], env=dict(os.environ, IMG=str(boot),
+                 PCE_TEST_WORK=str(guest), PCE_TEST_FLOPPY_B=str(disk)), stdout=subprocess.PIPE)
+    output = result.stdout.decode("cp437")
+    assert result.returncode == 0, output
+    assert output.count("Injected XCOPY failure") == 3, output
+    assert output.count("0 File(s) copied") == 4 and output.count("1 File(s) copied") == 3, output
+    assert "File not found - MISSING.XYZ" in output and "Insufficient disk space" in output, output
+    assert b"File not found" not in run(["mtype", "-i", guest / "boot.img", "::MISS.OUT"])
+    assert output.count("File not found") == 2 and "File not found - ABSENT.XYZ" in output, output
+    assert b"0 File(s) copied" in run(["mtype", "-i", guest / "boot.img", "::TREE.OUT"])
+    tree = run(["mdir", "-b", "-i", guest / "b.img", "::TREE/"]).splitlines()
+    assert tree == [b"::/TREE/CHILD/"], tree
+    for name in ("FULL", "STAMP", "CLOSE", "SWAP", "OK"):
+        target = run(["mtype", "-i", guest / "b.img", "::DEST/" + name + ".DAT"])
+        assert target == (payload if name == "OK" else original), name
+        attrs = run(["mattrib", "-i", guest / "boot.img", "::" + name + ".DAT"]).split(b"::")[0]
+        assert (b"A" in attrs) == (name != "OK"), name
+    assert run(["mtype", "-i", guest / "b.img", "::NEW/OK.DAT"]) == payload
+    assert run(["mtype", "-i", guest / "b.img", "::DEST/XC000001.TMP"]) == b"unrelated file"
+    assert len(run(["mdir", "-a", "-b", "-i", guest / "b.img", "::DEST/"]).splitlines()) == 7
+    assert run(["mtype", "-i", guest / "b.img", "::DEST/GWBASIC.EXE"]) == run(["mtype", "-i", boot, "::GWBASIC.EXE"])
+    print("PASS XCOPY empty tree, missing source, disk full, timestamp, close, rename rollback and /M")

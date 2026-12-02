@@ -20,6 +20,7 @@
 ;;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
                                               ;;
+        EXTRN    READ_KEY_TABLE      :NEAR
         EXTRN    KEYB_COMMAND        :NEAR    ;;
                                               ;;
         EXTRN    KEYBSYS_FILE_HANDLE:WORD     ;;

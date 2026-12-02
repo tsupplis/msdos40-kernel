@@ -105,7 +105,7 @@ NO_FREEDOM:
 	     mov  ah,3eh			  ;AN004;     ;
 	     int  21h				  ;AN004;     ;
 	     dec  bx				  ;AN004;     ;
-	.UNTIL <BX eq 0>			  ;AN004;     ;
+	.UNTIL <BX eq 0FFFFh>			  ;AN004;     ;
 
 		 pop	 bx			  ;AN004;
 		 pop	 ax			  ;AN004;

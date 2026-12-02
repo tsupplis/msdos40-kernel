@@ -334,6 +334,7 @@ DGROUP	GROUP	DSEG,DSEG_INIT		;FOR CONVENIENT ADDRESSIBLITY OF
 DSEG	SEGMENT PARA PUBLIC		; DATA Segment
 ;--- EXTERNAL VARIABLES ---
 EXTRN	PARM_FLAG: BYTE
+EXTRN	PARM1_FLAG: BYTE
 EXTRN	COMMAND_LINE: BYTE		;AN000;THE COMMAND LINE FOR THE PARSER
 ;--- PUBLIC VARIABLES ---
 PUBLIC	ERRORLEVEL
@@ -454,7 +455,16 @@ T_TEMPLATE DB	15 DUP (0)		;if global chr entered, this will be used instead of f
 T_PARENT LABEL	BYTE
 T_DRV_2 DB	'B:'
 T_PARENT_1 DB	'..',0
-T_HANDLE DW	0			;target handle created
+; Absolute names remain valid across buffer flushes and source directory changes.
+; T_WORK names the file this invocation may remove, T_BACKUP holds the original
+; only between the two DOS renames. DOS rename never replaces an existing name.
+T_FINAL  DB 96 DUP (0)
+T_STAGE  DB 96 DUP (0)
+T_BACKUP DB 96 DUP (0)
+T_WORK   DW 0
+T_SAVED  DB 0
+T_SERIAL DB 'XC000000.TMP',0
+T_HANDLE DW	-1			;target handle created
 T_MKDIR_LVL DB	0			;# of target starting directories created.
 ;
 ;------------------------------------------
@@ -759,6 +769,7 @@ MAIN_EXIT_A:
 	MOV	BX, DGROUP
 	MOV	DS, BX			;re initialize ds, es
 	MOV	ES, BX			;exit here if the status of source, target or default drv has been changed.
+	CALL    DISCARD_OUTPUT
 	CALL	CHK_MKDIR_LVL		;starting target directory has been created?
 	CALL	ORG_S_T_DEF		;restore original target, source, default drv, and verify status
 
@@ -780,6 +791,9 @@ $$IF7:
 	MOV	AL, ERRORLEVEL		;set return code whatever
 	INT	21H
 CTRL_BREAK_EXIT:
+        mov     ax,DGROUP
+        mov     ds,ax
+        mov     es,ax
 	MOV	ERRORLEVEL, 2		;set errorlevel to 2 for control break
 	JMP	MAIN_EXIT_A
 
@@ -1943,7 +1957,7 @@ WFB_FILE:				;Handling a file
 	JC	WFB_ERROR		;file creation error?
 WFB_WRITE:
 	CALL	WRITE_A_FILE
-	JC	WFB_EXIT_A		;target file has been already deleted.
+	JC	WFB_EXIT_A		; finish /M on the earlier completed files
 	CMP	DS:CONTINUE_INFO, 0
 ;	$IF	E,OR			;if continue_info = 0 or 3
 	JE $$LL111
@@ -1953,11 +1967,17 @@ WFB_WRITE:
 $$LL111:
 	    MOV     BX, ES:T_HANDLE
 	    CALL    SET_FILE_DATE_TIME	;then set file's date, time
-	    PUSH    DS			;AN005;SAVE THE BUFFER PTR
-	    PUSH    ES			;AN005;WE NEED THE DATA PTR
-	    POP     DS			;AN005;DS = THE DATA PTR
-	    CALL    CLOSE_A_FILE	;and close the handle
-	    POP     DS			;AN005;DS = THE BUFFER PTR AGAIN
+            jc      WFB_FINAL_ERROR
+            push    ds
+            push    es
+            pop     ds
+            call    CLOSE_A_FILE
+            jc      WFB_CLOSE_ERROR
+            mov     T_HANDLE,-1
+            call    INSTALL_OUTPUT
+WFB_CLOSE_ERROR:
+            pop     ds
+            jc      WFB_FINAL_ERROR
 	    CALL    RESTORE_FILENAME_FOUND ;if filename_found has been changed, restore it for reset_s_archieve.
 	    AND     ES:FILE_FLAG, RESET_CREATED ;and reset created_flag
 	    CALL    INC_FILE_COUNT	;increase file count
@@ -1968,6 +1988,9 @@ $$IF111:
 	JE	WFB_EXIT_A		;then exit
 	MOV	DS, DS:NEXT_PTR 	;else set ds to the next ptr
 	JMP	WFB_CHATT		;handle the next header
+WFB_FINAL_ERROR:
+        call    OUTPUT_ERROR
+        jmp     short WFB_EXIT_A
 WFB_ERROR:
 	jmp	main_exit		;meaningful when MKDIR failed because
 					;of there already exist same named file,
@@ -1979,7 +2002,7 @@ WFB_EXIT_A:
 WFB_EXIT_B:
 	test	ES:copy_status, mkdir_error_flag ;mkdir error happened?
 	JNZ	WFB_ERROR		;yes, exit
-	test	ES:copy_status, disk_full_flag ;disk full happened?
+	test	ES:copy_status, disk_full_flag OR write_error_flag ; stop after a failed output
 	JNZ	WFB_ERROR		;yes, exit
 WFB_EXIT:
 	MOV	ES:OLD_BUFFER_PTR, CS	;set old_buffer_ptr to CS
@@ -2065,7 +2088,7 @@ RESET_S_ARCHIEVE PROC NEAR
 ;INPUT: DS - buffer
 ;	ES - data seg
 
-	TEST	ES:COPY_STATUS, DISK_FULL_FLAG ;called when disk full?
+	TEST	ES:COPY_STATUS, DISK_FULL_FLAG OR WRITE_ERROR_FLAG ; exclude the failed file
 	JZ	RSA_START		;no, just goto start
 					;else disk_full.
 	MOV	AX, DS			;current DS when called
@@ -2393,19 +2416,63 @@ $$EN146:
 ; Use extended open DOS call to create the target file, use attribute list
 ; obtained from the previous Get Extended attribute DOS call
 ;-------------------------------------------------------------------------
-	MOV	AX, Ext_Open		;AN000; = 6Ch
-	MOV	BX,CREATE_MODE		;AN000;CREATE MODE = 0002H
-	MOV	CX,CREATE_ATTR		;AN000; attribute = 0
-	MOV	DX,CREATE_FLAG		;AN000; flag = 0112H
-	MOV	SI,OFFSET TARGET_DRV_LET ;AN005; DS:SI-->NAME TO CREATE
-	MOV	DI,NUL_LIST		;AN012; ES:DI = -1
-	INT	21H			;AN000; create file
-
-	JC	CAF_ERROR		;AN000;
-	MOV	ES:T_HANDLE, AX 	;AN000;save handle
-
-	CALL	CHK_T_RES_DEVICE	;check target handle is a reserved dev
-
+        ; Save the final name once. Continuation headers may carry the source name.
+        push    ds
+        push    es
+        pop     ds
+        mov     di,offset T_FINAL
+        call    TARGET_PREFIX
+        pop     ds
+        mov     si,offset FILENAME_FOUND
+CAF_NAME:
+        lodsb
+        stosb
+        or      al,al
+        jnz     CAF_NAME
+        mov     ax,Ext_Open
+        mov     bx,CREATE_MODE
+        mov     cx,CREATE_ATTR
+        mov     dx,CREATE_FLAG          ; open existing without truncation, or create
+        mov     si,offset TARGET_DRV_LET
+        mov     di,NUL_LIST
+        int     21h
+        jc      CAF_ERROR
+        mov     es:T_HANDLE,ax
+        push    cx                      ; DOS action: 1 opened, 2 created
+        call    CHK_T_RES_DEVICE
+        pop     cx
+        cmp     cx,2
+        jne     CAF_REPLACE
+        mov     es:T_WORK,offset T_FINAL
+        jmp     short CAF_ATTRIBUTES
+CAF_REPLACE:
+        push    ds
+        push    es
+        pop     ds
+        mov     bx,T_HANDLE
+        mov     ah,Close
+        int     21h
+        jc      CAF_STAGE_DONE
+        mov     T_HANDLE,-1
+        mov     dx,offset T_FINAL
+        mov     ax,4300h
+        int     21h
+        jc      CAF_STAGE_DONE
+        test    cl,7                    ; DOS create protects read-only, hidden, system
+        jz      CAF_STAGE
+        mov     ax,5
+        stc
+        jmp     short CAF_STAGE_DONE
+CAF_STAGE:
+        mov     di,offset T_STAGE
+        call    UNIQUE_SIBLING
+        jc      CAF_STAGE_DONE
+        mov     T_HANDLE,ax
+        mov     T_WORK,offset T_STAGE
+CAF_STAGE_DONE:
+        pop     ds
+        jc      CAF_ERROR
+CAF_ATTRIBUTES:
 	MOV	AX,SET_ATTRIB		;AN012;5704H
 	CALL	SWITCH_DS_ES		;AN013;now ds - data, es - buffer
 	MOV	BX,T_HANDLE		;AC013;THE FILE HANDLE
@@ -2417,12 +2484,17 @@ $$EN146:
 	OR	ES:FILE_FLAG, CREATED_FLAG ;set created_flag
 	JMP	CAF_EXIT
 CAF_ERROR:
-	PUSH	DS
-	PUSH	ES
-	POP	DS
-	OR	COPY_STATUS, CREATE_ERROR_FLAG
-	CALL	EXTENDED_ERROR_HANDLER
-	POP	DS
+        push    es
+        pop     ds
+        mov     ERRORLEVEL,4
+        cmp     ax,2
+        jne     CAF_DOS_ERROR
+        mov     ax,MSG_FILE_CREATE_ERR
+        call    SHOW_MESSAGE
+        jmp     MAIN_EXIT
+CAF_DOS_ERROR:
+        call    SHOW_ERROR_MESSAGE
+        jmp     MAIN_EXIT
 CAF_EXIT:
 	POP	ES
 	POP	DS
@@ -2633,13 +2705,11 @@ WRITE_A_FILE PROC NEAR
 	JNE	WAF_DISKFULL
 	JMP	WAF_EXIT
 WAF_ERROR:
-	CALL	CLOSE_DELETE_FILE	;close delete troubled file
-	OR	COPY_STATUS, WRITE_ERROR_FLAG
-	CALL	SWITCH_DS_ES		;AN000;DS = DATA SEG, ES = BUFFER
-	CALL	EXTENDED_ERROR_HANDLER
-	CALL	SWITCH_DS_ES		;AN000;ES = DATA SEG, DS = BUFFER
+        call    OUTPUT_ERROR
+        stc
+        ret
 WAF_DISKFULL:
-	MOV	ERRORLEVEL, 4		;set errorlevel
+        mov     es:ERRORLEVEL,4
 
 ; Set message parameters
 ; Target disk full, critical error
@@ -2655,12 +2725,23 @@ WAF_DISKFULL:
 	CALL	PRINT_STDERR		;AN000; display error message
 	OR	COPY_STATUS, DISK_FULL_FLAG ;set disk_full_flag
 	POP	DS			;AN000;RESTORE DS = BUFFER
-	CALL	CLOSE_DELETE_FILE
 	STC				;set carry and return to caller
 WAF_EXIT:
 	RET
 WRITE_A_FILE ENDP
 ;
+OUTPUT_ERROR PROC NEAR
+; AX is the DOS error. Preserve the buffer segment for the /M completion walk.
+        push    ds
+        push    es
+        pop     ds
+        mov     ERRORLEVEL,4
+        or      COPY_STATUS,WRITE_ERROR_FLAG
+        call    SHOW_ERROR_MESSAGE
+        pop     ds
+        ret
+OUTPUT_ERROR ENDP
+
 SET_FILE_DATE_TIME PROC NEAR
 ;input: BX - target file handle
 ;
@@ -2845,18 +2926,24 @@ CHK_FILE_NOT_FOUND PROC NEAR
 ; then show "File not found" msg
 ;INPUT: ES, DS = data seg
 
-	TEST	PARM_FLAG, INIT_ERROR_FLAG
-;	$IF	Z,AND			;no init error
-	JNZ $$IF169
-	CMP	FILE_CNT_LOW, 0
-;	$IF	E,AND
-	JNE $$IF169
-	CMP	FILE_CNT_HIGH, 0
-;	$IF	E,AND
-	JNE $$IF169
-	CMP	FOUND_FILE_FLAG, 0
-;	$IF	E
-	JNE $$IF169
+	test	PARM_FLAG,INIT_ERROR_FLAG
+	jnz	NoMissingFile
+	cmp	FILE_CNT_LOW,0
+	jne	NoMissingFile
+	cmp	FILE_CNT_HIGH,0
+	jne	NoMissingFile
+	cmp	FOUND_FILE_FLAG,0
+	jne	NoMissingFile
+	; A directory-only /S /E copy can succeed without matching any files.
+	mov	al,OPTION_FLAG
+	and	al,SLASH_S OR SLASH_E
+	cmp	al,SLASH_S OR SLASH_E
+	jne	ReportMissingFile
+	test	PARM1_FLAG,S_FILE_FLAG
+	jnz	ReportMissingFile
+NoMissingFile:
+	ret
+ReportMissingFile:
 	    MOV     ES, PSP_SEG 	;use PSP area for parsing
 	    MOV     DI, PSPFCB1_DRV
 	    MOV     SI, OFFSET S_FILE
@@ -2883,10 +2970,11 @@ CHK_FILE_NOT_FOUND PROC NEAR
 	    MOV     SUBST_COUNT,PARM_SUBST_ONE ;AN000; substitution count
 	    MOV     MSG_CLASS,UTILITY_MSG_CLASS ;AN000; message class
 	    MOV     INPUT_FLAG,NO_INPUT ;AN000; no input
-	    CALL    PRINT_STDOUT	;AN000; display message
-;	$ENDIF
-$$IF169:
-
+	    cmp     ERRORLEVEL,0
+            jne     MissingReported
+            mov     ERRORLEVEL,1
+MissingReported:
+            CALL    PRINT_STDERR	;AN000; display message
 	RET
 
 CHK_FILE_NOT_FOUND ENDP
@@ -3694,10 +3782,8 @@ SHOW_ERROR_MESSAGE PROC NEAR
 	CMP	AX, 82			;no more directory entry to create a file?
 	JE	FILE_CREATE_ERR_MESSAGE
 
-	STC				;else set carry
-
-
-	JMP	GOTO_MAIN_EXIT		;and exit
+        mov     ax,MSG_GENERAL_FAIL     ; unmapped DOS error
+        jmp     short SHOW_MESSAGE
 
 ACCESS_DENIED_MESSAGE:
 	MOV	AX, MSG_ACCESS_DENIED	;AN000;
@@ -3806,22 +3892,150 @@ SHOW_S_PATH_FILE_ERR ENDP
 ;
 
 
-CLOSE_DELETE_FILE PROC NEAR
-;when writing error occurs, then this routine is called to
-;clean up the troubled target file.
-;INPUT: DS - buffer seg
-;	ES - data seg
+TARGET_PREFIX PROC NEAR
+; DS = ES = data. Append a sibling name at the returned ES:DI.
+        mov     si,offset T_DRV_PATH
+        cld
+TP_COPY:
+        lodsb
+        stosb
+        or      al,al
+        jnz     TP_COPY
+        dec     di
+        cmp     T_PATH,0                ; root already ends in a separator
+        je      TP_DONE
+        mov     al,Path_delim
+        stosb
+TP_DONE:
+        ret
+TARGET_PREFIX ENDP
 
-	MOV	BX, ES:T_HANDLE 	;close target file
-	PUSH	DS			;AN005;SAVE THE BUFFER PTR
-	PUSH	ES			;AN005;WE NEED THE DATA PTR
-	POP	DS			;AN005;DS = THE DATA PTR
-	CALL	CLOSE_A_FILE		;and close the handle
-	POP	DS			;AN005;DS = THE BUFFER PTR AGAIN
-	LEA	DX, DS:target_drv_let	;target drv, filename
-	CALL	DELETE_A_FILE		;delete it
-	RET
-CLOSE_DELETE_FILE ENDP
+UNIQUE_SIBLING PROC NEAR
+; DS = ES = data. DI selects T_STAGE (exclusive create) or T_BACKUP
+; (rename the original). Probe name collisions without removing other files.
+        push    bp
+        mov     bp,di
+        call    TARGET_PREFIX
+        mov     bx,di
+US_NEXT:
+        mov     si,offset T_SERIAL+7
+US_DIGIT:
+        inc     byte ptr [si]
+        cmp     byte ptr [si],'9'
+        jbe     US_NAME
+        mov     byte ptr [si],'0'
+        dec     si
+        cmp     si,offset T_SERIAL+2
+        jae     US_DIGIT
+        mov     ax,Error_File_Exists
+        stc
+        jmp     short US_DONE
+US_NAME:
+        mov     di,bx
+        mov     si,offset T_SERIAL
+        mov     cx,13
+        rep     movsb
+        mov     dx,bp
+        mov     ax,4300h
+        int     21h
+        jnc     US_NEXT
+        cmp     ax,2                    ; only a missing name is available
+        jne     US_ERROR
+        cmp     bp,offset T_STAGE
+        jne     US_RENAME
+        xor     cx,cx
+        mov     ah,5bh                  ; create new, fail if the name now exists
+        int     21h
+        jmp     short US_DONE
+US_RENAME:
+        mov     dx,offset T_FINAL
+        mov     di,bp
+        mov     ah,56h
+        int     21h
+        jmp     short US_DONE
+US_ERROR:
+        stc
+US_DONE:
+        pop     bp
+        ret
+UNIQUE_SIBLING ENDP
+
+INSTALL_OUTPUT PROC NEAR
+; All data and timestamps have reached a successfully closed file.
+        cmp     T_WORK,offset T_STAGE
+        jne     IO_INSTALLED
+        mov     di,offset T_BACKUP
+        call    UNIQUE_SIBLING
+        jc      IO_DONE
+        mov     T_SAVED,1
+        mov     dx,offset T_STAGE
+        mov     di,offset T_FINAL
+        mov     ah,56h
+        int     21h
+        jc      IO_DONE                 ; DISCARD_OUTPUT restores the original
+        mov     T_WORK,0
+        mov     T_SAVED,0               ; the final name now holds the new file
+        mov     dx,offset T_BACKUP
+        call    DELETE_A_FILE
+        jc      IO_KEEP
+IO_INSTALLED:
+        mov     T_WORK,0
+        clc
+IO_DONE:
+        ret
+IO_KEEP:
+        push    ax
+        call    REPORT_BACKUP
+        pop     ax
+        stc
+        ret
+INSTALL_OUTPUT ENDP
+
+DISCARD_OUTPUT PROC NEAR
+; Common cleanup for failed writes, finalization, source errors and Ctrl-Break.
+        cmp     T_HANDLE,-1
+        je      DO_CLOSED
+        mov     bx,T_HANDLE
+        mov     T_HANDLE,-1
+        mov     ah,Close
+        int     21h
+DO_CLOSED:
+        mov     dx,T_WORK
+        or      dx,dx
+        jz      DO_RESTORE
+        mov     T_WORK,0
+        call    DELETE_A_FILE
+DO_RESTORE:
+        cmp     T_SAVED,0
+        je      DO_DONE
+        mov     dx,offset T_BACKUP
+        mov     di,offset T_FINAL
+        mov     ah,56h
+        int     21h
+        jnc     DO_RESTORED
+        call    REPORT_BACKUP
+DO_RESTORED:
+        mov     T_SAVED,0
+DO_DONE:
+        ret
+DISCARD_OUTPUT ENDP
+
+REPORT_BACKUP PROC NEAR
+; Display the path of the retained original using the path-only message.
+        lea     si,SUBLIST1
+        mov     [si].DATA_OFF,offset T_BACKUP
+        mov     [si].DATA_SEG,ds
+        mov     [si].MSG_ID,1
+        mov     [si].FLAGS,010h
+        mov     [si].MAX_WIDTH,0
+        mov     [si].MIN_WIDTH,0
+        mov     MSG_NUM,DISPLAY_S_PATH
+        mov     SUBST_COUNT,PARM_SUBST_ONE
+        mov     MSG_CLASS,UTILITY_MSG_CLASS
+        mov     INPUT_FLAG,NO_INPUT
+        call    PRINT_STDERR
+        ret
+REPORT_BACKUP ENDP
 ;
 ;
 

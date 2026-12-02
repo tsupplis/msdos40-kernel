@@ -135,6 +135,15 @@ EXTRN	INPUT_DATE:WORD
 EXTRN	INPUT_TIME:WORD
 ;
 ;
+; The final copy status also needs the parsed source operand type.
+PUBLIC	PARM1_FLAG
+PARM1_FLAG DB	0
+;	inv_s_path_flag equ	01h	;invalid source path (path not found)
+;	inv_t_path_flag equ	02h	;invalid target path
+;	s_file_flag equ     04h 	;source filename entered
+;	t_file_flag equ     08h 	;target filename entered
+;	INV_SW_flag equ     10h 	;AN004;DUPLICATE OR INVALID SW ENTERED
+;
 DSEG	ENDS
 ;
 DSEG_INIT SEGMENT PARA PUBLIC		;AN000;
@@ -158,13 +167,6 @@ PARM_FLAG DB	0
 ;	inv_date_flag equ     40h	;invalid date
 ;	init_error_flag equ    80h	;critical initialization error. Should abort.
 
-PARM1_FLAG DB	0
-;	inv_s_path_flag equ	01h	;invalid source path (path not found)
-;	inv_t_path_flag equ	02h	;invalid target path
-;	s_file_flag equ     04h 	;source filename entered
-;	t_file_flag equ     08h 	;target filename entered
-;	INV_SW_flag equ     10h 	;AN004;DUPLICATE OR INVALID SW ENTERED
-;
 TEMP_T_FILENAME DB 15 DUP (0)		;temporary target filename holder
 FILENAME_FOR_PROMPT DB 15 DUP (0)	;upper case lettered TEMP_T_FILENAME for prompts
 ;** The following definitions are used for "Does ... specify a file name

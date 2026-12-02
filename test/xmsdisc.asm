@@ -17,7 +17,9 @@ org 100h
         cmp ax,0300h
         je pce
         cmp ax,0200h
-        jne other
+        jne bad
+        or dx,dx
+        jz standalone
         cmp bx,0401h              ; HIMEM compatibility revision, not XMS level
         jne bad
         cmp dx,1
@@ -38,6 +40,7 @@ org 100h
         jz bad
         cmp bl,0
         jne bad
+query_umb:
         mov ah,10h
         mov dx,0ffffh             ; ask for more than the largest UMB
         call far [entry]
@@ -58,34 +61,55 @@ org 100h
         jne bad
         cmp dx,100h
         jne bad
-        mov dx,bx
-        mov ah,11h                ; UMBS gives ranges away for this boot
-        call far [entry]
-        test ax,ax
-        jnz bad
-        cmp bl,80h
-        jne bad
-        mov dx,1
+        mov dx,1                  ; no block remains while the grant is live
         mov ah,10h
         call far [entry]
-        test ax,ax
+        or ax,ax
         jnz bad
         cmp bl,0b1h
         jne bad
-        test dx,dx
+        or dx,dx
         jnz bad
-        mov al,3
+        mov dx,0d001h             ; only the start segment can be released
+        call release
+        call check_invalid
+        mov dx,0d000h
+        call release
+        cmp ax,1
+        jne bad
+        call release
+        call check_invalid
+        mov dx,100h
+        mov ah,10h
+        call far [entry]
+        cmp ax,1
+        jne bad
+        cmp bx,0d000h
+        jne bad
+        cmp dx,100h
+        jne bad
+        mov al,[umb_result]
         jmp done
+standalone:
+        or bx,bx                  ; standalone UMBS revision, no HMA
+        jnz bad
+        mov byte [umb_result],2
+        jmp query_umb
+release:
+        mov ah,11h
+        call far [entry]
+        ret
+check_invalid:
+        or ax,ax
+        jnz bad
+        cmp bl,0b2h
+        jne bad
+        ret
 pce:    cmp bx,0300h
         jne bad
         cmp dx,1
         jne bad
         mov al,5
-        jmp done
-other:  or ax,bx                   ; UMBS returns version and revision zero
-        or ax,dx
-        jnz bad
-        mov al,2
         jmp done
 native: mov al,1
         jmp done
@@ -100,4 +124,5 @@ done:
 %endif
         mov ah,4ch
         int 21h
+umb_result db 3                   ; native HIMEM through UMBS
 entry dd 0

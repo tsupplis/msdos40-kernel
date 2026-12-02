@@ -320,3 +320,45 @@ The final DOS regression suite passed all 85 jobs with zero failures or skips. T
 | Medium | Input and output redirection status | Opening a missing input and creating output below a missing directory each stopped the command and set a failing ERRORLEVEL. | CLOSED |
 
 The focused DOS regression is `test/check_command`. It boots a disposable image with the current COMMAND.COM and checks persisted FAT contents after the batch completes.
+
+## KEYB
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Keyboard definition reads (`keybcmd.asm`, `GET_LANG` and `READ_LANG_TAB`) | The language table scan accepted a short header or table and used an unchecked record count. KEYB now bounds the count before multiplication, requires complete reads, and bounds an ID group by the remaining records. Truncated headers and tables, a zero language count, and a count above buffer capacity all returned a definition-file error and preserved the active French layout. A truncated ID table was rejected and the shipped French layout loaded with /ID:120. | CLOSED |
+| Medium | Resident standard input (`keybcpsd.asm`, `COPY_SD_AREA`) | The resident PSP retained redirected handle 0. The close loop now includes handle 0. After installation with redirected input, the DOS probe verified that all five standard handle slots were closed. | CLOSED |
+| Low | Diagnostic stream (`keybcmd.asm`, `ERROR1` through `ERROR4`) | Argument and definition-file errors now use stderr with the KEYB prefix. With stdout redirected, invalid layout, invalid switch, and bad definition files left the output files empty. Bare queries still reported the active FR and US layouts on stdout. | CLOSED |
+
+The focused regression is `test/check_keyb`. It boots the packaged KEYB.COM, checks the resident PSP in DOS, and inspects the redirected files on the scratch FAT image.
+
+## XCOPY
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Replacing an existing destination (`xcopy.asm`, `CREATE_A_FILE` and `INSTALL_OUTPUT`) | XCOPY used to truncate an existing destination before writing and delete it on a short write. Replacements now use a sibling file. After successful close, DOS renames the original aside and installs the replacement. A full floppy and a failed installation rename both preserved the original bytes. A successful replacement larger than 64 KiB matched the source. | CLOSED |
+| High | Disk-full exit status (`xcopy.asm`, `WAF_DISKFULL`) | The short-write path stored ERRORLEVEL through the transfer-buffer segment. It now writes to the program data segment. On a nearly full floppy the copy returned ERRORLEVEL 4, reported insufficient disk space, and counted zero files. | CLOSED |
+| High | Final close and `/M` (`xcopy.asm`, `WFB_WRITE`) | A failed timestamp or destination close previously counted the copy and could clear the source archive bit. XCOPY now checks both operations before publishing or counting a replacement. Injected timestamp and close errors preserved the destination and archive bit. A successful /M control cleared the bit. | CLOSED |
+| Medium | Missing source (`xcopy.asm`, `CHK_FILE_NOT_FOUND`) | A missing source previously reported success and printed the diagnostic on stdout. It now returns ERRORLEVEL 1, names the missing file on stderr, and leaves the copy count on stdout. | CLOSED |
+| Medium | Empty directory tree with `/S /E` (`xcopy.asm`, `CHK_FILE_NOT_FOUND`) | XCOPY created the empty child but reported “File not found” and returned 1. It now uses the parsed source type when no files were copied. The DOS regression verified the child on the destination disk, a zero-file count, no missing-file diagnostic and ERRORLEVEL 0. An explicit missing filename with the same switches still returned 1 and was named on stderr. | CLOSED |
+
+The focused regression is `test/check_xcopy`. It checks DOS status, file contents, archive attributes, and temporary-file cleanup on disposable FAT media. Replacing an existing file requires enough free space for the staged copy.
+
+## DRIVER.SYS
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Explicit track count (`driver.asm`, `SetDrvParms`) | The 48-TPI default overwrote an explicit `/T:80` with 40. Initialization now applies the 40-track default only when `/T` is absent. DOS reports 40 cylinders and 720 sectors for `/F:0`, and 80 cylinders and 1,440 sectors with `/F:0 /T:80`. | CLOSED |
+| High | FAT capacity after a track override (`driver.asm`, `SetDrvParms`) | The 80-track override retained a 1,024-byte FAT for 1,074 bytes of entries. Initialization now sizes each FAT for the final data area. DOS IOCTL 440Dh/0860h reported three 512-byte sectors per FAT for `/F:0 /T:80` and two for the 40-track default. The boot regression also verified that geometries exceeding the FAT12 cluster limit or the 16-bit sector count consumed no drive letter. | CLOSED |
+| Medium | Change-line override (`driver.asm`, `Handle_Switches`) | The parser recorded `/C`, but the registered drive omitted the flag. Initialization now copies the change-line bit into the descriptor before BIOS registration. On a physical drive with the bit clear, DOS reported it clear on the first alias, set on the alias with `/C`, and inherited on a subsequent alias without `/C`. | CLOSED |
+
+The original boot probe also confirmed that omitting `/D` registered no alias. The permanent `d_driver` regression reads the recommended parameters through DOS IOCTL 440Dh/0860h. It then uses IOCTL 440Fh to select the alias before reading a marker written through B:. This avoids the BIOS disk-swap prompt during headless testing. A separate boot with the original single-alias configuration verified both `DIR C:` and the marker contents after selecting C:.
+
+## UMBS.SYS
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Range validation before initialization (`umbs.asm`, `CheckRanges` and `InitNextBlock`) | The initialization pass accepted conventional RAM. It now checks every start segment against A000h before clearing any configured range. The AT boot rejected a list containing a conventional-memory range after a valid range and also rejected overlapping ranges. | CLOSED |
+| Medium | UMB ownership and release (`umbs.asm`, `CheckIfUMBorXMSrequest`) | Allocation previously discarded the granted segment, so release returned 80h. The resident list now retains the segment and marks its length as allocated. The XMS probe verified exhaustion, rejected an interior segment and a double release with B2h, and reacquired the same 4 KiB block after release. | CLOSED |
+| Medium | Standalone XMS version (`umbs.asm`, `XMSrequest`) | Standalone UMBS previously returned AX=0000h. It now reports XMS 2.0 with no HMA. In the chained configuration the native HIMEM version, HMA, and extended-memory services remained available. | CLOSED |
+
+The existing `test/check_himem` regression exercises range rejection and the XMS interface on AT boots. Its discovery probe checks release and reuse with UMBS alone and with native HIMEM underneath.
