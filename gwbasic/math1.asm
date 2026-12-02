@@ -1500,8 +1500,7 @@ DExpReduce:
         ret
 
 DExpOver:
-        mov byte ptr $FAC+1,0
-        jmp $OVFLS
+        jmp OVERR               ; double EXP raises a BASIC run-time error
 DExpUnder:
         jmp $DZERO
 
@@ -3286,8 +3285,7 @@ DPowBase:
         jne DPowSign
         test byte ptr $FAC-1,80h
         jz DPowZero
-        xor bx,bx
-        jmp $DIV0S
+        jmp DV0ERR
 DPowZero:
         jmp $DZERO
 DPowSign:
@@ -3314,6 +3312,12 @@ DPowSign:
         pop ax
         test al,80h
         jz DPowUseInteger
+        mov al,byte ptr $FAC-1
+        test dl,1
+        jnz DPowSaveSign
+        xor al,al               ; an even power is positive
+DPowSaveSign:
+        push ax                 ; sign if the positive power underflows to zero
         mov ax,offset DPowInvert
         push ax                 ; reciprocal after integer exponentiation
 DPowUseInteger:
@@ -3397,9 +3401,12 @@ DPowDone:
         add sp,10D
         ret
 DPowInvert:
+        pop ax
         cmp byte ptr $FAC,0
         jne DPowReciprocal
-        jmp DExpOver            ; positive magnitude underflowed before inversion
+        mov byte ptr $FAC+1,al
+        mov bh,1                ; select signed saturation in the overflow handler
+        jmp $OVFLS
 DPowReciprocal:
         mov bx,offset $DP00
         call $MOVAC

@@ -194,6 +194,21 @@ with tempfile.TemporaryDirectory() as tmp:
             matrix = guest / "gwmatrix.bas"
             matrix.write_bytes(dos_text(root / "test" / matrix.name) + b"\x1a")
             guest_env = dict(env, EMU2_DRIVE_C=str(guest))
+            # With no handler, double EXP and zero to a negative power stop
+            # the program. Integer-power overflow can warn and continue.
+            for expr, expected_error_output in (
+                ("EXP(89#)", b"Overflow"),
+                ("0#^(-1#)", b"Division by zero"),
+                ("(-.01#)^(-101#)", b"Overflow\r\nCONTINUED-1"),
+            ):
+                (guest / "powerr.bas").write_bytes(
+                    f'10 V#={expr}:PRINT "CONTINUED";SGN(V#):SYSTEM\r\n'.encode("ascii"))
+                output = subprocess.check_output(
+                    [emu, "basic.exe", "powerr.bas", "/D"], input=b"SYSTEM\r\n",
+                    cwd=guest, env=guest_env, timeout=5)
+                if output.rstrip() != expected_error_output:
+                    raise SystemExit(f"{interpreter.name}: {expr} produced {output!r}")
+            print(f"PASS {interpreter.name} double-precision untrapped errors")
             for argv, stdin in [([lang.name], b""), ([matrix.name], b""), ([], prog.read_bytes())]:
                 subprocess.run([emu, "basic.exe", *argv], cwd=guest, env=guest_env,
                                input=stdin, stdout=subprocess.DEVNULL, check=True, timeout=15)
