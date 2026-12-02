@@ -155,7 +155,7 @@ COPY:
 	push	es
 	mov	es,resseg
 	assume	es:resgroup
-	mov	es:[retcode],ax
+	mov	es:[retcode],1		; Parser errors may jump directly to CERROR.
 	pop	es
 	assume	es:trangroup
 	mov	copy_num,ax
@@ -310,8 +310,16 @@ GOTPLUS:
         mov     dx,offset trangroup:scanbuf
         mov     ax,4300h
         int     int_command
+        jc      member_attr_error
+        mov     ax,cx
         pop     cx
-        jnc     save_candidate
+        test    al,attr_directory       ; directories expand to their contents
+        jnz     save_candidate
+        test    al,attr_hidden+attr_system ; ordinary FCB searches exclude both
+        jz      save_candidate
+        jmp     short absent_member
+member_attr_error:
+        pop     cx
         cmp     ax,error_file_not_found
         je      absent_member
         cmp     ax,error_path_not_found
@@ -431,6 +439,12 @@ ASSUME	DS:TRANGROUP
 	MOV	AX,(SET_VERIFY_ON_WRITE SHL 8) OR 1 ; Set verify
 	INT	int_command
 NOVERIF:
+	push	es
+	mov	es,resseg
+	assume	es:resgroup
+	mov	es:[retcode],0		; All operands and switches passed validation.
+	pop	es
+	assume	es:trangroup
 	xor	bp,bp				; no switches
 	mov	si,81H
 	mov	bl,plus_chr			; include '+' as a delimiter
@@ -958,6 +972,9 @@ no_xa_cleanup_err:
 	mov	ah,68h		; Commit while the rollback handle is still valid.
 	int	int_command
 	jc	xa_cleanup_err
+	push	bx
+	invoke	release_append
+	pop	bx
 check_dest_size:
 	mov	ax,(lseek shl 8) + 2		; seek to EOF
 	xor	dx,dx
@@ -977,9 +994,6 @@ check_dest_size:
 	jnc	close_cont			;AN022; handle error on close
 	popf					;AN022; get the flags back
         call    cleanuperr
-        cmp     inplace,0
-        je      closed_with_error
-        invoke  release_append
         jmp     short closed_with_error
 xa_cleanup_err: 				;AN022;
 	call	cleanuperr			;AN022; attempt to delete the target
@@ -1003,10 +1017,6 @@ close_cont:					;AN022; no error - continue
 	call	DestDelete
 	jmp	short FileClosed
 CloseDone:
-	cmp	inplace,0
-	je	count_copy
-	invoke	release_append
-count_copy:
 	INC	[FILECNT]
 FileClosed:
 	INC	[DESTCLOSED]

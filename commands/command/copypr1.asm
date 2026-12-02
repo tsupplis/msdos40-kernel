@@ -14,7 +14,7 @@
 
 
 DATARES segment public byte
-        extrn retcode:word
+        extrn retcode:word,append_abort_seg:word
 DATARES ends
 
 TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
@@ -416,6 +416,12 @@ finish_ok:
 finish_append endp
 
 save_append_tail proc near
+        push    es
+        mov     es,resseg
+        assume  es:resgroup
+        mov     es:[append_abort_seg],cs
+        pop     es
+        assume  es:trangroup
         mov     ax,FILE_TIMES shl 8
         int     int_command
         jc      save_ret
@@ -430,14 +436,21 @@ save_append_tail proc near
         mov     word ptr append_pos+2,dx
         mov     dx,offset trangroup:tail_buf
         mov     cx,size tail_buf
+        mov     tail_count,0
+save_read:
         mov     ah,READ
         int     int_command
         jc      save_ret
         or      ax,ax
-        jz      save_empty
-        mov     tail_count,ax
-        cmp     ax,size tail_buf
-        je      save_long
+        jz      save_eof
+        add     tail_count,ax
+        add     dx,ax
+        sub     cx,ax
+        jnz     save_read               ; a positive short read is progress
+        jmp     short save_long
+save_eof:
+        cmp     tail_count,0
+        je      save_empty
         call    seek_append_pos
         jc      save_ret
         mov     append_saved,2
@@ -523,13 +536,24 @@ transfer_done:
         ret
 transfer_tail endp
 
+; Called only for an active internal COPY, with its DOS handles still open.
+public abort_append
+abort_append proc far
+        push    cs
+        pop     ds
+        push    cs
+        pop     es
+        call    undo_append
+        ret
+abort_append endp
+
 public undo_append
 undo_append proc near
         mov     bx,desthand
         cmp     inplace,0
         retz
         cmp     append_saved,0
-        retz
+        je      undo_release            ; interrupt during backup creation
         call    seek_append_pos
         jc      undo_failed
         cmp     append_saved,2
@@ -565,9 +589,14 @@ undo_length:
         mov     ax,(FILE_TIMES shl 8) or 1
         int     int_command
         jc      undo_failed
+        mov     ah,Commit               ; keep the saved suffix until the restore is durable
+        int     int_command
+        jc      undo_failed
+undo_release:
         call    release_append
         jmp     short undo_done
 undo_failed:
+        call    disarm_append
         ; Keep the saved suffix if restoration itself failed.
         mov     dx,offset trangroup:DEVWMES_ptr
         invoke  std_eprintf
@@ -584,18 +613,30 @@ undo_append endp
 
 public release_append
 release_append proc near
+        mov     append_saved,0          ; rollback finished or destination committed
         cmp     tail_handle,-1
         je      release_done
         mov     bx,tail_handle
         mov     ah,CLOSE
         int     int_command
-        mov     tail_handle,-1
         mov     dx,offset trangroup:tail_name
         mov     ah,UNLINK
         int     int_command
+        mov     tail_handle,-1
 release_done:
+        call    disarm_append
         ret
 release_append endp
+
+disarm_append proc near
+        push    es
+        mov     es,resseg
+        assume  es:resgroup
+        mov     es:[append_abort_seg],0
+        pop     es
+        assume  es:trangroup
+        ret
+disarm_append endp
 
 TRANCODE ENDS
 	 END

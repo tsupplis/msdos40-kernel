@@ -32,6 +32,7 @@ RSTACK	LABEL	WORD
 CODERES ENDS
 
 TRANCODE	SEGMENT PUBLIC BYTE	;AC000;
+	extrn	abort_append:far
 	EXTRN	COMMAND:NEAR
 TRANCODE	ENDS
 
@@ -455,6 +456,9 @@ COMDRV		DB	?			; DRIVE SPEC TO LOAD AUTOEXEC AND COMMAND
 MEMSIZ		DW	?
 SUM		DW	?
 EXTCOM		DB	1			; For init, pretend just did an external
+	public	append_abort_ptr,append_abort_seg
+append_abort_ptr dw	offset trangroup:abort_append
+append_abort_seg dw	0		; Nonzero while COPY owns a rollback record.
 RETCODE 	DW	0
 CRIT_ERR_INFO	DB	?			;G hold critical error flags for R,I,F
 rsrc_xa_seg	DW	-1			;AN030; holds segment of xa copy buffer

@@ -329,6 +329,7 @@ CODERES 	SEGMENT PUBLIC BYTE	;AC000;
 CODERES ENDS
 
 DATARES SEGMENT PUBLIC BYTE
+	extrn	append_abort_ptr:word,append_abort_seg:word
 	EXTRN	EXEC_BLOCK:BYTE
 	EXTRN	BATCH:WORD
 	EXTRN	ECHOFLAG:BYTE
@@ -375,6 +376,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 TRANDATA	ENDS
 
 TRANSPACE	SEGMENT PUBLIC BYTE
+	extrn	stack:word
 TRANSPACE	ENDS
 
 TRANTAIL	SEGMENT PUBLIC PARA
@@ -674,11 +676,25 @@ NOSETSING:
 ; are doing an external, let DOS abort the process.  In both cases, we are
 ; now done with the ^C processing.
 ;
-	AND	InitFlag,NOT initCtrlC
 	CMP	[EXTCOM],AL
-	JNZ	DODAB				; Internal ^C
+	JNZ	DODAB
+	mov	ax,append_abort_seg
+	or	ax,ax
+	jz	break_reload
+	; The interrupted internal command is abandoned. Give its cleanup a
+	; fresh transient stack before HEADFIX closes its DOS handles.
+	mov	ss,ax
+	mov	sp,offset trangroup:stack
+	cld
+	call	dword ptr [append_abort_ptr]
+	push	cs
+	pop	ds
+	mov	[retcode],1
+break_reload:
+	AND	InitFlag,NOT initCtrlC
 	JMP	LODCOM1
 DODAB:
+	AND	InitFlag,NOT initCtrlC
 	STC					; Tell DOS to abort
 	RET					; Leave flags on stack
 ContC	ENDP

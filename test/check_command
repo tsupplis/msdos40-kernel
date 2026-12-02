@@ -28,8 +28,10 @@ with tempfile.TemporaryDirectory() as tmp:
         path.write_bytes(data)
         run("mcopy", "-o", "-i", image, path, "::" + name)
 
-    run("nasm", "-f", "bin", root / "test/cmdio.asm", "-o", folder / "cmdio.com")
-    run("mcopy", "-i", boot, folder / "cmdio.com", "::")
+    for helper in ("cmdio", "copyio"):
+        binary = folder / (helper + ".com")
+        run("nasm", "-f", "bin", root / "test" / (helper + ".asm"), "-o", binary)
+        run("mcopy", "-i", boot, binary, "::")
     put(boot, "ZERO.COM", bytes.fromhex("b8004ccd21"))
     put(boot, "RC37.COM", bytes.fromhex("b8254ccd21"))
     original = b"original"
@@ -42,6 +44,20 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ("YES.DAT", "NO.DAT", "KEEP.DAT", "STAMP.DAT"):
         put(boot, name, original)
     put(boot, "ASCII.DAT", tail)
+    for name, flag in [("HIDDEN.DAT", "+h"), ("SYSTEM.DAT", "+s")]:
+        put(boot, name, b"private")
+        run("mattrib", "-i", boot, flag, "::" + name)
+    run("mmd", "-i", boot, "::HIDDIR")
+    run("mcopy", "-i", boot, folder / "ADD.DAT", "::HIDDIR/ONE.DAT")
+    run("mattrib", "-i", boot, "+h", "::HIDDIR")
+    # Isolate rollback files so a leaked hidden backup is observable.
+    run("mmd", "-i", boot, "::RECOVER")
+    for name in ("SHORT.DAT", "BREAK.DAT"):
+        path = folder / name
+        path.write_bytes(tail)
+        run("mcopy", "-i", boot, path, "::RECOVER/" + name)
+    run("mmd", "-i", boot, "::FLUSH")
+    run("mcopy", "-i", boot, folder / "BREAK.DAT", "::FLUSH/DEST.DAT")
     put(boot, "EMPTY.TXT", b"")
     put(boot, "EOF.TXT", b"orig\x1a")
     for i in range(5):
@@ -71,6 +87,22 @@ with tempfile.TemporaryDirectory() as tmp:
              "copy /b /-y NO.DAT+ADD.DAT NO.DAT <NO.IN",
              "copy /b KEEP.DAT+NONE*.XYZ+ADD.DAT WILD.DAT",
              "copy STAMP.DAT+,,", "copy ASCII.DAT+ADD.DAT ASCII.DAT"]
+    for operand in ("HIDDEN.DAT", "SYSTEM.DAT"):
+        lines += ["zero", f"copy /b KEEP.DAT+{operand} ADD.DAT",
+                  f"if not errorlevel 1 echo FAILED preflight-{operand}"]
+    lines += ["copy /b KEEP.DAT+HIDDIR DIRSUM.DAT", "if errorlevel 1 echo FAILED hidden-dir"]
+    for cmd in ("copy /q", "command /c copy /q", "copy", "copy a b c"):
+        lines += ["zero", cmd, "if not errorlevel 1 echo FAILED copy-syntax"]
+    lines += ["set COPYCMD=/Q", "zero", "copy ADD.DAT KEEP.DAT",
+              "if not errorlevel 1 echo FAILED copy-default", "set COPYCMD="]
+    for op in ("<ABSENT.DAT", r">ABSENT\FILE.TXT"):
+        lines += ["zero", "echo BADRUN" + op, "if not errorlevel 1 echo FAILED redirection"]
+    lines += ["cd RECOVER", r"A:\COPYIO R", r"copy SHORT.DAT+..\ADD.DAT SHORT.DAT",
+              "if not errorlevel 1 echo FAILED short-read", r"A:\COPYIO C",
+              r"A:\COMMAND.COM /c copy BREAK.DAT+..\ADD.DAT BREAK.DAT",
+              "if not errorlevel 1 echo FAILED copy-break", "cd .."]
+    lines += ["cd FLUSH", r"A:\COPYIO F", r"copy DEST.DAT+..\ADD.DAT DEST.DAT",
+              "if not errorlevel 1 echo FAILED rollback-commit", "cd .."]
     for name, switches in [("BIN", "/b "), ("MARK", ""), ("TAIL", "")]:
         lines += [fr"copy {switches}B:\{name}.DAT+A:\BIG.DAT B:\{name}.DAT",
                   f"if not errorlevel 1 echo FAILED disk-full-{name}"]
@@ -104,6 +136,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert output.count("Syntax error\n") == 2 and "OVERFLOW" not in output
     for image, expected in [
         ("boot.img", {"ERR.OUT": b"", "YES.DAT": original + b"XYZ", "NO.DAT": original,
+                      "DIRSUM.DAT": original + b"XYZ", "RECOVER/SHORT.DAT": tail, "RECOVER/BREAK.DAT": tail,
                       "KEEP.DAT": original, "ADD.DAT": b"XYZ", "WILD.DAT": original + b"XYZ",
                       "STAMP.DAT": original + b"\x1a", "ASCII.DAT": original + b"XYZ\x1a",
                       "NEW.TXT": b"a\r\nb\r\n", "EMPTY.TXT": b"c\r\n",
@@ -113,6 +146,14 @@ with tempfile.TemporaryDirectory() as tmp:
         for name, data in expected.items():
             got = run("mtype", "-i", guest / image, "::" + name)
             assert got == data, (name, len(got), got[:40], len(data), data[:40])
+    recovered = run("mdir", "-a", "-b", "-i", guest / "boot.img", "::RECOVER/").splitlines()
+    assert len(recovered) == 2, recovered
+    image = guest / "boot.img"
+    entries = run("mdir", "-a", "-b", "-i", image, "::FLUSH/").decode().splitlines()
+    backups = [path for path in entries if Path(path).name != "DEST.DAT"]
+    assert len(backups) == 1, ("expected retained rollback file", entries)
+    assert run("mtype", "-i", image, backups[0]) == tail[len(original):]
+    assert Path(backups[0]).name.upper() in output.upper(), ("missing recovery filename", backups)
     remaining = run("mdir", "-a", "-b", "-i", guest / "b.img", "::").splitlines()
     assert len(remaining) == 4, remaining
     print("PASS COMMAND startup, COPY recovery and redirection")

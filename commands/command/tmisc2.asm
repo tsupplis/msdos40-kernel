@@ -242,6 +242,7 @@ ASSUME	DS:RESGROUP
 ; appropriate message should be; BX has the system call that failed
 ;
 REDIRERR:
+	mov	[retcode],1		; Preserve DOS carry and error code for TriageError.
 	PUSH	CS
 	POP	DS
 	Call	TriageError
