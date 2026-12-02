@@ -75,7 +75,6 @@ LF		equ	0ah
 ;******************************************************************************
 _DATA	SEGMENT
 extrn	P_TABLE_CNT:abs
-extrn	ELOff:word		; offset of LL buffer
 extrn	_emm_brk:word
 _DATA	ENDS
 
@@ -94,7 +93,7 @@ extrn	IDTLEN:abs
 IDT	ENDS
 
 TSS	SEGMENT
-extrn	TSSLEN:abs
+extrn	TSSLEN:abs, TSSDataLen:abs
 TSS	ENDS
 
 PAGESEG SEGMENT
@@ -207,15 +206,6 @@ VDM_Init	proc	near
 	and	byte ptr ES:[TSS_GSEL + 5], 11111101B
 
 ;
-;  dword align the LL buffer (move foward)
-;
-	mov	ax,[ELOff]
-	and	ax,0003h		; MOD 4
-	mov	bx,4
-	sub	bx,ax			; BX = amount to add to dword align
-	add	[ELOff],bx		;  dword align it...
-
-;
 ; and return
 ;
 	pop	es
@@ -267,6 +257,7 @@ InitGdt proc near
 	mov	bx,TSS_GSEL
 	call	SetSegDesc		; Set up TSS descriptor
 
+	mov	cx,TSSDataLen
 	mov	ah,D_DATA0
 	mov	bx,TSSD_GSEL
 	call	SetSegDesc		; Set up TSS alias descriptor

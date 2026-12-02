@@ -11,12 +11,14 @@ import tempfile
 import time
 
 from hmaprobe import install_probe
+from loadall import check_loadall
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback", "limcopyfail", "ptfallback",
                                      "umb", "umbhigh", "umbnone", "umbprior", "noems", "noemshigh",
                                      "ramhma", "noemshma", "ramrange", "noemsrange", "raminclude",
-                                     "emsonlyrange", "framex", "lim40", "memems", "exestack", "vcpi", "vcpiram", "novcpi"),
+                                     "emsonlyrange", "framex", "lim40", "memems", "exestack", "vcpi", "vcpiram", "novcpi",
+                                     "loadall", "llfallback"),
                     nargs="?", default="active")
 case = parser.parse_args().mode
 vcpi_test = case in ("vcpi", "vcpiram", "novcpi")
@@ -69,7 +71,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     subprocess.run(["mformat", "-C", "-f", "1440", "-i", data, "::"], check=True)
     subprocess.run(["mcopy", "-i", data, folder / "payload.bin", "::PAYLOAD.BIN"], check=True)
     held_check = []
-    if case in ("held", "rollback", "limcopyfail", "ptfallback"):
+    if case in ("held", "rollback", "limcopyfail", "ptfallback", "llfallback"):
         flags = ["-DCHECK_DATA"]
         if case == "held":
             flags.append("-DCHECK_OUTS")
@@ -77,7 +79,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
             flags.append("-DFAIL_INSTALL")
         if case == "limcopyfail":
             flags.append("-DFAIL_LIM_COPY")
-        if case == "ptfallback":
+        if case in ("ptfallback", "llfallback"):
             move_gdt = re.search(r"\b[0-9A-F]+:([0-9A-F]+) +gdt_mb\b",
                                  (root / "kernel/memm/memm/emm386.map").read_text())[1]
             flags.append("-DTABLE_MOVE_GDT=0x" + move_gdt)
@@ -88,6 +90,9 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         drivers.append("device=xmshold.sys")
         held_check = ["emsheld", "if errorlevel 2 goto outsbad", "if errorlevel 1 goto heldbad",
                       "echo XMS DATA OK"]
+    if case in ("loadall", "llfallback"):
+        check_loadall(root, folder, boot, drivers, case == "llfallback")
+        raise SystemExit(0)
     umb_check = []
     if umb:
         flags = ["-DDOS_UMB"] if high else []
@@ -252,7 +257,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         def result_file(name):
             return subprocess.check_output(["mtype", "-i", data, "::" + name])
 
-        def check_resident(report, limit=24 * 1024):
+        def check_resident(report, limit):
             row = re.search(r"^EMM386\s+[\d,]+ \([^)]*\)\s+([\d,]+) \(", report, re.M)
             if not row or int(row[1].replace(",", "")) > limit:
                 raise SystemExit(f"MEM /C: expected EMM386 at or below {limit} conventional bytes; "
@@ -261,10 +266,10 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
 
         if case == "exestack":
             # DOS also charges the TSR its PSP and environment.
-            check_resident(result_file("class.txt").decode("cp437"), 24 * 1024 + 320)
+            check_resident(result_file("class.txt").decode("cp437"), 23856 + 320)
         elif case == "noems":
             summary = result_file("absent.txt")
-            check_resident(summary.decode("cp437"))
+            check_resident(summary.decode("cp437"), 23184)
             if b"Memory Type" not in summary or b"Expanded (EMS)" in summary:
                 raise SystemExit(f"Unexpected MEM report in NOEMS: {summary!r}")
             print("MEM: no EMS pool in NOEMS mode")
@@ -293,7 +298,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
                 if not all(row in report.splitlines() for row in samples_held_rows):
                     raise SystemExit(f"{command}: EMS totals differ from MEM")
                 if command == "MEM /C":
-                    check_resident(report)
+                    check_resident(report, 23856)
                 print(f"\nA:\\>{command}\n{report}")
             detail = report
             named = [line for line in detail.splitlines() if "MEMPROBE" in line]

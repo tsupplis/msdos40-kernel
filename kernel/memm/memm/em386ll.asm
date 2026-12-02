@@ -150,9 +150,9 @@ CurCopy 	MACRO
 ;			L O C A L   D A T A   A R E A
 ;******************************************************************************
 
-_DATA	 segment
-extrn	ELOff:word		; offset of 386 loadall buffer
-_DATA	 ends
+TSS	segment
+	extrn	LLBuffer:byte
+TSS	ends
 
 
 R_CODE	segment
@@ -221,11 +221,11 @@ EM386ll proc	near
 
 ;   Point ES:EDI to start of our 386 loadall buffer
 
-	mov	ax,VDMD_GSEL
+	mov	ax,TSSD_GSEL
 	mov	es,ax
 	OP32
 	xor	di,di			; clear EDI
-	mov	di,ES:[ELOff]		; ES:EDI pts to our 386 loadall buffer
+	mov	di,offset TSS:LLBuffer		; ES:EDI pts to our 386 loadall buffer
 ;
 	cld
 
@@ -246,14 +246,10 @@ EM386ll proc	near
 ;(0.02)	call	Em386_Err		;   Y: error
 ;
 CR0_OK:
-	MOV_ECX_CR0
-	OP32
-	and	cx,0011h		; and ECX,80000011h
-	dw	8000h			; save only PG,ET, & PE bits
-	OP32
-	or	ax,cx			; or EAX,ECX
-	OP32
-	stosw				;  store CR0 for 386 buffer
+	mov	ecx,cr0
+	and	ecx,80000011h		; retain the monitor's PG, ET and PE bits
+	or	eax,ecx
+	stosd				; first DWORD in the 386 LOADALL image
 	XOR_ECX_ECX			; clear ECX
 ;
 ;  EFLAGS
@@ -358,7 +354,7 @@ CopyCac:				; ES:DI pts to our 386 buf cache entry
 
 	OP32
 	xor	di,di			    ; XOR EDI,EDI - clear EDI
-	mov	di,ES:[ELOff]		    ; ES:EDI pts to loadall buffer
+	mov	di,offset TSS:LLBuffer		    ; ES:EDI pts to loadall buffer
 	dw	LODAL386		    ; execute 386 LOADALL
 
 	ASSUME	DS:DGROUP

@@ -46,6 +46,7 @@ NAME	tabdef
 	include VDMsel.inc
 	include desc.inc
 	include page.inc
+	include loadall.inc
 .list
 
 
@@ -174,6 +175,14 @@ IOBitMap	label	byte
 
 	public	TSSLEN
 TSSLEN		equ	$ - tss
+
+; The hardware TSS ends at the bitmap terminator. Its writable data alias
+; also spans the aligned LOADALL image, which follows the TSS on either
+; outcome of the BIOS relocation.
+		db	(-TSSLEN AND 3) dup (0)
+	public	LLBuffer, TSSDataLen
+LLBuffer	LoadAllBuf386	<>
+TSSDataLen	equ	$ - tss
 
 TSS	ends
 

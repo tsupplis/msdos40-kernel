@@ -49,7 +49,6 @@ page	58,132
 ;******************************************************************************
 ;
 	public	EM286ll
-	public	ELOff
 ;
 	page
 ;******************************************************************************
@@ -158,15 +157,9 @@ _TEXT	ends
 ;			L O C A L   D A T A   A R E A
 ;******************************************************************************
 
-_DATA	 segment
-
-ELOff	dw		offset ELbuff	; offset of 386 loadall buffer
-ELbuff	LoadAllBuf386	<>		; 386 loadall buffer
-	dd		0		; filler - allow dword align
-
-;(0.03)extrn	A20watch:byte			; Loadall/KBD A20 disable flag
-
-_DATA	 ends
+TSS	segment
+	extrn	LLBuffer:byte
+TSS	ends
 
 	page
 ;******************************************************************************
@@ -203,9 +196,9 @@ EM286ll proc	near
 	mov	ds,bx			; DS:0 points to 286 loadall buffer
 	ASSUME	DS:L286BUFF
 ;
-	mov	ax,VDMD_GSEL
+	mov	ax,TSSD_GSEL
 	mov	es,ax
-	mov	di,ES:[ELOff]		; ES:DI pts to 386 loadall buffer
+	mov	di,offset TSS:LLBuffer		; ES:DI pts to 386 loadall buffer
 ;
 	cld
 ;
@@ -349,7 +342,7 @@ CopyCac:				; ES:DI pts to our 386 ll cache entry
 
 	OP32
 	xor	di,di			; clear EDI
-	mov	di,ES:[ELOff]		; ES:EDI pts to loadall buffer
+	mov	di,offset TSS:LLBuffer		; ES:EDI pts to loadall buffer
 	dw	LODAL386		; execute 386 LOADALL
 
 	ASSUME	DS:DGROUP

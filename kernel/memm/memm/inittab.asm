@@ -82,7 +82,7 @@ IDT	segment
 IDT	ends
 
 TSS	segment
-	extrn	TSSLEN:abs
+	extrn	TSSLEN:abs, TSSDataLen:abs
 TSS	ends
 
 PAGESEG segment
@@ -325,7 +325,7 @@ IT_pdir:
 	mov	ax,seg TSS		; compute # of paras from begin of _TEXT
 	sub	ax,seg _TEXT		; to begin of TSS
 	shl	ax,4			; convert it to bytes
-	add	ax,TSSLEN		; and add in length of TSS
+	add	ax,TSSDataLen		; include the LOADALL image after the TSS
 					; AX=length of _TEXT,GDT,IDT, & TSS segs
 	add	ax,P_SIZE-1		; round up to nearest page boundary
 	shr	ax,12			; AX = # of 4k pages for these tables
@@ -413,6 +413,7 @@ IT_move_tables:
 	mov	bx,TSS_GSEL
 	call	SetSegDesc		; Set up TSS descriptor
 
+	mov	cx,TSSDataLen
 	mov	ah,D_DATA0
 	mov	bx,TSSD_GSEL
 	call	SetSegDesc		; Set up TSS alias descriptor
@@ -588,6 +589,7 @@ set_entries:
 	mov	ah,D_386TSS0
 	mov	bx,TSS_GSEL
 	call	SetSegDesc
+	mov	cx,TSSDataLen
 	mov	ah,D_DATA0
 	mov	bx,TSSD_GSEL
 	call	SetSegDesc
