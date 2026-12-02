@@ -8,7 +8,15 @@ from pcecfg import write_config
 
 # Cases exercised at the live Ok prompt. The audit supplies the same input
 # sequences to its historical and PCE runners.
-cases = {53, 294, 295, 297, 299, 301, 358, 389, 390, 393}
+cases = {53, 294, 295, 297, 299, 301, 302, 304, 358, 389, 390, 392, 393}
+
+# Case 304: one logical line of 87 characters, 80 on the first screen row.
+WRAPPED = "10 rem " + "abcdefghij" * 8
+
+
+def counter(screen):
+    rows = screen.split("\n")
+    return rows[2].strip() if len(rows) > 2 else ""
 
 
 def key_names(sequence):
@@ -45,6 +53,16 @@ def editor_results(folder, boot, data, sequences, put, read):
                         '50 PRINT "HITS";H:END\n'
                         '100 H=H+1:KEY(15) OFF:RETURN\n'
                         f'200 PRINT "ERROR";ERR:PRINT "{ready}":RESUME 30\n')
+            if case == 302:
+                # Loops until direct mode changes F; no timing assumption.
+                body = (f'10 KEY OFF:CLS:PRINT "{ready}"\n'
+                        '20 IF F=0 THEN 20\n'
+                        '30 PRINT "DONE";F\n')
+            if case == 392:
+                # A running counter shows whether input suspends the program.
+                body = (f'10 KEY OFF:CLS:PRINT "{ready}"\n'
+                        '20 FOR I=1 TO 2500:LOCATE 3,1:PRINT I:NEXT\n'
+                        '30 PRINT "DONE"\n')
             put(data, folder, program, body)
             if case == 53:
                 batch.extend(["a:", r"cd \GWFILES", f"b:{version} b:{program}", "cd ..", "b:"])
@@ -93,17 +111,64 @@ def editor_results(folder, boot, data, sequences, put, read):
             for version, observations in zip(("ref", "exe"), results):
                 for case, sequence in sequences.items():
                     ready = f"{version[0].upper()}{case:04d}"
-                    expect(ready if case == 358 else ready + "\nOk")
+                    expect(ready if case in (302, 358, 392) else ready + "\nOk")
+                    if case == 392:
+                        # Record transitions, not counts: the interpreters differ in speed.
+                        # Ctrl-S is ordinary input to a running program; Ctrl-Num Lock
+                        # holds it until another key is pressed.
+                        def sample(cycles):
+                            return counter(snapshot(cycles)["screen"])
+
+                        first, second = sample(200000), sample(200000)
+                        key("+Ctrl s -Ctrl")
+                        after_s, later_s = sample(200000), sample(400000)
+                        key("+Ctrl NumLock -Ctrl")
+                        held, later = sample(400000), sample(2000000)
+                        key("Space")
+                        resumed = sample(400000)
+                        expect("DONE\nOk")  # Unconsumed keys may follow the prompt.
+                        obs = snapshot(200000)
+                        obs["screen"] = obs["screen"].replace(ready, "READY", 1)
+                        obs["pause"] = {"running": first != second, "ctrl-s held": after_s == later_s,
+                                        "pause held": held == later, "resumed": resumed != later}
+                        observations.append(obs)
+                        key("esc")  # Discard unconsumed keys left on the Ok line.
+                        for name in "system":
+                            key(name)
+                        key("Return")
+                        continue
                     if case == 393:
                         port = folder / "par1.out"
                         port_start = port.stat().st_size
                     intermediate = []
+                    if case == 302:
+                        # Ctrl-Break is Ctrl-Scroll Lock on the XT keyboard. CONT must
+                        # resume line 20 with the value assigned in direct mode.
+                        snapshot(200000)
+                        key("+Ctrl ScrollLock -Ctrl")
+                        expect("Break in 20", ending="\nOk")
+                        sequence = "f|Equal|7|Return|c|o|n|t|Return"
+                    if case == 304:
+                        # Pace input so the 15-key BIOS buffer cannot overflow, and
+                        # require both rows before editing across the wrap.
+                        for start in range(0, len(WRAPPED), 10):
+                            for char in WRAPPED[start:start + 10]:
+                                key("Space" if char == " " else char)
+                            snapshot(200000)
+                        expect(WRAPPED[:80] + "\n" + WRAPPED[80:])
+                        sequence = "backspace|Z|up|X|Return|l|i|s|t|Space|1|0|Return"
                     for name in key_names(sequence):
                         key(name)
                         if case in (294, 295, 297) and name in ("+Shift x -Shift", "up"):
                             step = snapshot(100000)
                             step["screen"] = step["screen"].replace(ready, "READY", 1)
                             intermediate.append(step)
+                    if case == 302:
+                        expect("DONE 7", ending="\nOk")
+                    if case == 304:
+                        # Return on the first row stores the whole edited logical line.
+                        listed = "10 REM X" + WRAPPED[8:80] + "\n" + WRAPPED[80:-1] + "Z"
+                        expect(listed + "\nOk")
                     if case == 53:
                         expect("\nfiles\n", ending="\nOk")
                     if case == 358:

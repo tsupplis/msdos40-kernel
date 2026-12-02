@@ -2393,7 +2393,7 @@ DeviceStatus dw 0
 DeviceNameLen db 0
 DeviceName db 8D dup (0)
 DSEG ENDS
-        public SaveDosError,ResetDosErrors,ExtErrFunc,ErDevFunc
+        public SaveDosError,ResetDosErrors,ResetDeviceError,ExtErrFunc,ErDevFunc
 SaveDosError:
         push ax
         push bx
@@ -2428,6 +2428,9 @@ ResetDosErrors:
         mov DosErrorFields+2,ax
         mov DosErrorFields+4,ax
         mov DosErrorFields+6,ax
+; RUN and CLEAR keep EXTERR, as 3.23 does; only RESUME clears it.
+ResetDeviceError:
+        xor ax,ax
         mov DeviceStatus,ax
         mov DeviceNameLen,al
         ret

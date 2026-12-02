@@ -326,6 +326,15 @@ DSEG	ENDS
 	MOV	BYTE PTR F_EDIT,AL
 	CALL	OUTDO		; Move cursor to end of logical line
 	MOV	BYTE PTR F_EDIT,LOW 0	; Reset edit mode
+	MOV	AX,CURLIN		; Like 3.23, echo ^C only when a
+	AND	AL,AH		; running program is interrupted
+	INC	AL
+	JZ	EDTBRD
+	MOV	AL,LOW "^"
+	CALL	OUTDO
+	MOV	AL,LOW "C"
+	CALL	OUTDO
+EDTBRD:
 	CALL	CRDO		; Move cursor to next physical line
 	POP	AX
 	MOV	BYTE PTR AUTFLG,LOW 0	; Reset AUTO mode

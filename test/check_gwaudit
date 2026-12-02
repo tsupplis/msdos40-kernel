@@ -80,14 +80,14 @@ editor = {
     299: 'ABCDE|esc|XYZ',
     300: 'ABC|tab|X|shift-tab',
     301: 'f1|esc|f2|esc|f3|esc|f4|esc|f5|esc|f6|esc|f7|esc|f8|esc|f9|esc|f10',
-    302: '10 goto 10|ret|run|ret|ctrl-pause',
+    302: '',  # PCE breaks a running loop, assigns F in direct mode, then CONT
     303: 'ABC DEF|ctrl-b|X',
-    304: 'abcdef'*14+'|backspace|Z',
+    304: '',  # PCE types gweditpce.WRAPPED, then edits across the wrap
     358: "a|a|z",
     389: 'ABCDE|left|left|ctrl-end',
     390: 'ABCDE|ctrl-home|Q',
     391: 'ABC|ctrl-ret|XYZ',
-    392: 'ABC|ctrl-s|space|XYZ',
+    392: 'ctrl-s|ctrl-numlock|space',  # PCE runs a counter; see gweditpce.py
     393: 'ctrl-KP_Star|ABC|ctrl-KP_Star|DEF|+Shift KP_Star -Shift|G',
     394: 'ctrl-g',
 }
@@ -195,10 +195,10 @@ def read(image, name):
 share_cases = {249, 250}
 grouped = {
     5, 8, 27, 30, 31, 32, 33, 35, 45, 46, 51, 57, 58, 61, 63, 68, 69, 73, 105, 110,
-    111, 119, 122, 123, 128, 133, 134, 135, 164, 166, 167, 168,
+    111, 119, 122, 123, 128, 133, 134, 135, 160, 164, 166, 167, 168,
     191, 192, 193, 194, 196, 198, 215, 216, 217, 218, 219, 220, 221, 223, 224, 225, 226, 227, 228, 230, 231, 232, 233, 234, 241, 242, 243, 247, 251, 255,
     259, 263, 264, 265, 266, 267, 271, 272, 273, 274, 305, 307, 308, 328, 329, 343, 344, 348, 351, 354, 356, 362, 373, 374, 375, 376, 377, 379, 381,
-    385, 386, 387, 388, 395, 396, 397, 399, 400, 401, 402,
+    385, 386, 387, 388, 395, 396, 397, 398, 399, 400, 401, 402, 403,
 }
 
 
@@ -324,7 +324,7 @@ def pce_group(ids, folder, image, data):
     commands = ["b:", "date 01-03-2001"]
     if set(requested) == grouped | command_inputs.keys():
         commands.insert(0, "REM @seconds 45")
-    serial = bool({233, 395, 396, 397}.intersection(ids))
+    serial = bool({233, 395, 396, 397, 398}.intersection(ids))
     if serial:
         commands.append("ctty con")  # Release COM1 while BASIC configures the UART.
     if args.share:

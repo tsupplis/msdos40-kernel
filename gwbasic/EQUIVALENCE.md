@@ -4,7 +4,7 @@ Target: the project’s 3.23 DOS binary and 4.01N under identical inputs. The al
 
 Sources: [Microsoft GW-BASIC User’s Reference and Guide, July 1987](https://bitsavers.computerhistory.org/pdf/microsoft/msdos_3.3/MS-DOS_GW-BASIC_198707.pdf), [1989 guide and command-line reference](https://bitsavers.trailing-edge.com/pdf/microsoft/gw-basic/Microsoft_GW-BASIC_Users_Guide_and_Reference_1989.pdf). Supplementary syntax must be verified against the project’s executable.
 
-399 work items: 388 matched, 2 different, 6 inconclusive, 3 intentional.
+402 work items: 394 matched, 1 different, 1 inconclusive, 6 intentional.
 
 ## Evidence
 
@@ -21,19 +21,19 @@ Matched applies to the input, configuration and observations listed in the row. 
 
 ## Running the paired regression
 
-With `gwbasic/gwbasic.ref` present, root `make check` invokes `test/check_gwaudit --quick --check`. This runs 115 probes on both binaries in one headless PCE boot, using the project's `test/run_tests` runner. Select a headless `pce-ibmpc` via PATH. Set `IMG` to pin all comparisons to a private DOS boot image. Each interpreter runs the BASIC fixtures in succession and writes its observations on the scratch floppy. Root checks also run `test/check_gwaudit --editor --check`: ten interactive comparisons share a second PCE boot. They record VGA text cells and the BIOS cursor at the live Ok prompt. Case 301 also records all ten macro expansions through INKEY$.
+With `gwbasic/gwbasic.ref` present, root `make check` invokes `test/check_gwaudit --quick --check`. This runs 117 probes on both binaries in one headless PCE boot, using the project's `test/run_tests` runner. Select a headless `pce-ibmpc` via PATH. Set `IMG` to pin all comparisons to a private DOS boot image. Each interpreter runs the BASIC fixtures in succession and writes its observations on the scratch floppy. Root checks also run `test/check_gwaudit --editor --check`: thirteen interactive comparisons share a second PCE boot. They record VGA text cells and the BIOS cursor at the live Ok prompt. Case 301 also records all ten macro expansions through INKEY$.
 
 Root checks repeat case 110 and run two locking fixtures together with DOS SHARE installed (`test/check_gwaudit --share --check`). Cases 374–377 exercise whole-file and range operations with SHARE absent. Ordinary disk I/O uses DOS handles in both configurations. The separate 4.01N regression `test/check_gwbasic --pce` checks handle exhaustion (BASIC error 67, DOS error 4), protection against deleting an open file, and byte-exact recovery after a disk-full write and RESUME.
 
 PCE is the default for the paired audit, including timer and PLAY handler delivery and single cases such as `test/check_gwaudit --check 216`. For program probes, `PCE_VIDEO=ega` or `PCE_VIDEO=vga` selects the adapter. Interactive editor probes use VGA. The remaining historical probe runner requires explicit `--qemu`; it covers additional observations such as BIOS keyboard input and cursor position.
 
-For the selected IDs, the gate checks each case marked **Matched** against both the live 3.23 run and its recorded output. Incomplete observations fail in every category. The three default PCE batches rerun 126 of the 251 recorded case IDs. The other 125 retain earlier observations. Across all 251 records the matrix lists 243 matched, 2 different and 6 inconclusive cases. The 2 Different rows count classified probes. Additional differences described within rows include the mode change after case 216 and extended-error state after case 46. A known difference that now matches is reported for review. After verifying a fix, update that case’s JSONL record, matrix status and counts together. Root checks also run `test/check_gwega` on both binaries with four EGA profiles (64K/256K, color/monochrome) and VGA. This requires a PCE build with configurable EGA memory. The remaining inventory rows use the other evidence listed above.
+For the selected IDs, the gate checks each case marked **Matched** against both the live 3.23 run and its recorded output. Incomplete observations fail in every category. The three default PCE batches rerun 131 of the 252 recorded case IDs. The other 121 retain earlier observations. Across all 252 records the matrix lists 249 matched, 1 different, 1 inconclusive and 1 intentional case. The Different row counts a classified probe. A known difference that now matches is reported for review. After verifying a fix, update that case’s JSONL record, matrix status and counts together. Root checks also run `test/check_gwega` on both binaries with four EGA profiles (64K/256K, color/monochrome) and VGA. This requires a PCE build with configurable EGA memory. The remaining inventory rows use the other evidence listed above.
 
 Case 46 exercises both a write-protected floppy and a DOS character driver that rejects writes. Under RESUME NEXT both interpreters report out of paper at PRINT and again at explicit CLOSE, with matching ERL, ERR, ERDEV, ERDEV$ and EXTERR(0). When the active handler issues an unqualified CLOSE, both invoke it again with ERL = 65535 and error 27. The paired regression checks both forms.
 
 A separate handler using `IF ERL=65535 THEN RESUME 140` produced syntax diagnostics in both versions. The transcripts differed in their line numbers and Ok prompts. That compound error path remains open.
 
-Starting another program with RUN after the nested fault also leaves EXTERR(0) at 28 in 3.23 and 0 in 4.01N. The audit starts a fresh interpreter after case 46 so later fixtures have independent initial conditions.
+Both interpreters keep EXTERR across RUN and CLEAR issued from an error handler, and clear it at RESUME (case 403). The audit starts a fresh interpreter after case 46 so later fixtures have independent initial conditions.
 
 Case 396 holds CTS low from OPEN and checks the modem status before writing. Both interpreters report error 24. In a separate test that lowered CTS immediately before a one-byte write, 3.23 sometimes accepted the byte and 4.01N reported error 24. Timing equivalence during a signal transition remains open.
 
@@ -61,7 +61,7 @@ Each row below groups failed observations for investigation. The count measures 
 
 | Work area | Rows | Inventory IDs |
 |---|---:|---|
-| Startup switches | 2 | 280, 286 |
+| Startup switches | 1 | 280 |
 
 ## Numbered matrix
 
@@ -117,7 +117,7 @@ Each row below groups failed observations for investigation. The count measures 
 | 048 | `ERR` | DOS | Matched | L |
 | 049 | `ERROR` | DOS | Matched | L |
 | 050 | `EXP` | DOS | Matched | L |
-| 051 | `EXTERR` | DOS | Matched | PCE, case 51. DOS code, class, action and locus after failed OPEN and CHDIR, invalid selector and RESUME. The cross-program case following a nested device error is described above. |
+| 051 | `EXTERR` | DOS | Matched | PCE, case 51. DOS code, class, action and locus after failed OPEN and CHDIR, invalid selector and RESUME. Case 403 covers RUN and CLEAR. |
 | 052 | `FIELD` | DOS | Matched | L |
 | 053 | `FILES` | DOS | Matched | PCE, case 53. Bare `FILES` typed at the `Ok` prompt in a mixed directory matches the reference screen and cursor. Redirected output matches byte for byte for `CONFIG.SYS`, `*`, `*.*`, `*.BAS` and `MATCH?.BAS` at the tested widths (40 and 80 columns). The runner independently checks the free-byte count. |
 | 054 | `FIX` | DOS | Matched | L |
@@ -226,7 +226,7 @@ Each row below groups failed observations for investigation. The count measures 
 | 157 | `TAB` | DOS | Matched | Q, case 157 |
 | 158 | `TAN` | DOS | Matched | A |
 | 159 | `TIME$ read` | DOS | Matched | L |
-| 160 | `TIME$ assignment` | DOS | Inconclusive | Q, case 160; RTC tick boundary |
+| 160 | `TIME$ assignment` | DOS | Matched | PCE, case 160. Setting TIME$ two hours ahead and reading TIMER returns the set time within 2 seconds; the original time is then restored. |
 | 161 | `TIMER function` | DOS | Matched | L |
 | 162 | `TROFF` | DOS | Matched | Q, case 162 |
 | 163 | `TRON` | DOS | Matched | Q, case 163 |
@@ -280,7 +280,7 @@ Each row below groups failed observations for investigation. The count measures 
 | 213 | `SCREEN 8` | Display | Matched | X |
 | 214 | `SCREEN 9` | Display | Matched | [Paired PCE display regression](../test/check_gwega). Available on 64K/256K color EGA and VGA. Both return error 5 on monochrome EGA. |
 | 215 | `SCREEN 10` | Display | Matched | PCE, case 215 and paired display regression. Available on 64K/256K monochrome EGA (0x0a). Both return error 5 on color EGA (0x09) and VGA. |
-| 216 | `SCREEN active and visible pages` | Display | Matched | PCE EGA and VGA, case 216; both read 0 on page 0 and 3 on page 1. After this page-1 sequence, a subsequent SCREEN 1 with omitted pages raises error 5 in 3.23 and succeeds in 4.01N. Case 217 explicitly selects page zero. |
+| 216 | `SCREEN active and visible pages` | Display | Matched | PCE EGA and VGA, case 216; both read 0 on page 0 and 3 on page 1. With pages omitted, SCREEN keeps the active page, shows it, and validates both against the new mode first: from page 1, SCREEN 1 and SCREEN 2 raise error 5 and leave mode 13; SCREEN 0, 7, 8 and 9 keep page 1. Both start on page 0 even when a previous program left another page displayed (`test/check_gwega` runs 3.23 first). Case 217 explicitly selects page zero. |
 | 217 | `VIEW graphics` | Display | Matched | PCE, case 217, reversed viewport corners, fill, border and bounded CGA flood fill |
 | 218 | `VIEW SCREEN` | Display | Matched | PCE, case 218, absolute screen coordinates and clipping |
 | 219 | `VIEW reset` | Display | Matched | PCE, case 219, viewport clear and clipped diagonal, followed by full-screen reset |
@@ -350,7 +350,7 @@ Each row below groups failed observations for investigation. The count measures 
 | 283 | `/F:n` | DOS startup | Matched | Q, case 283. Both accepted /F:6 and ran the program. This probe never reaches the file-number limit. |
 | 284 | `/S:n` | DOS startup | Matched | Q, case 284. Both accepted /S:256 and ran the program. This probe never opens a random file. |
 | 285 | `/M:n` | DOS startup | Matched | Q, case 285. Both accepted /M:49152 and ran the program. This probe does not measure available memory. |
-| 286 | `/M:n,maximum block` | DOS startup | Different | PCE, case 286. With /M:49152 the 3071/3072-paragraph boundary matches. For the tiny program, 3.23 fails at 328 and starts at 329 paragraphs. 4.01N starts at 300 and 328. With /I/F:2/S:64, 3.23 starts at 297 paragraphs and 4.01N at 298. |
+| 286 | `/M:n,maximum block` | DOS startup | Intentional | PCE, case 286. With /M:49152 the 3071/3072-paragraph boundary matches. Only the minimum memory needed to start differs. For the tiny program, 3.23 fails at 328 and starts at 329 paragraphs; 4.01N starts at 300 because it allocates file buffers on demand. With /I/F:2/S:64, 3.23 starts at 297 paragraphs and 4.01N at 298. Behavior after startup is unaffected. |
 | 287 | `Startup banner` | DOS startup | Intentional | 4.01N startup extension |
 | 288 | `/NOBANNER` | DOS startup | Intentional | 4.01N startup extension |
 | 289 | `/NORUN` | DOS startup | Intentional | 4.01N startup extension |
@@ -366,9 +366,9 @@ Each row below groups failed observations for investigation. The count measures 
 | 299 | `Escape line cancellation` | Screen editor | Matched | PCE, case 299. Esc discards ABCDE before entering XYZ. |
 | 300 | `Tab and backtab` | Screen editor | Matched | Q, case 300 |
 | 301 | `Function keys F1–F10` | Screen editor | Matched | PCE, case 301. All ten default macro byte strings and the final Ok screen after F10. |
-| 302 | `Ctrl-Break and continuation` | Screen editor | Inconclusive | Ctrl-Pause produced a break in 4.01N. The reference had not reached a prompt at the snapshot; repeat with a guest-side completion marker. |
+| 302 | `Ctrl-Break and continuation` | Screen editor | Matched | PCE, case 302. Ctrl-Break (Ctrl-Scroll Lock) interrupts a running loop; both print `^C`, then `Break in 20`. After `f=7` in direct mode, CONT resumes and prints `DONE 7`. |
 | 303 | `Control-key editing shortcuts` | Screen editor | Matched | Q, case 303 |
-| 304 | `Logical line wrapping` | Screen editor | Inconclusive | Input and cursor snapshots did not establish that the intended full-length logical line was received. Repeat with BIOS-buffer synchronization. |
+| 304 | `Logical line wrapping` | Screen editor | Matched | PCE, case 304. Paced input fills an 87-character logical line across two rows. Replacing the last character, editing the first row and pressing Return there stores the whole edited line; LIST 10 shows it identically. Screen and cursor match. |
 | 305 | `Integer, single and double literals` | Language | Matched | Q, case 305 |
 | 306 | `Hex and octal constants` | Language | Matched | L |
 | 307 | `String literals` | Language | Matched | Q, case 307 |
@@ -455,9 +455,9 @@ Each row below groups failed observations for investigation. The count measures 
 | 389 | `Clear to end of line` | Screen editor | Matched | PCE, case 389. Ctrl-End truncates ABCDE at column four. |
 | 390 | `Clear screen and home cursor` | Screen editor | Matched | PCE, case 390. Ctrl-Home clears the screen and homes the cursor before typing Q. |
 | 391 | `Insert logical line break` | Screen editor | Matched | Q, case 391 |
-| 392 | `Pause and resume` | Screen editor | Inconclusive | Ctrl-S entered at the Ok prompt produced the same cells. This does not demonstrate suspension of a running program. |
+| 392 | `Pause and resume` | Screen editor | Matched | PCE, case 392. A running counter advances, stops after Ctrl-Num Lock and resumes after Space. Ctrl-S does not pause either interpreter; it remains in the keyboard buffer and appears at the next Ok prompt. Final screen and cursor match. |
 | 393 | `Printer echo and print screen` | Screen editor | Matched | PCE, case 393. Both echo ABC to LPT1, disable echo for DEF, and print the screen on Shift-PrtSc. The gate compares printer lines, visible text and final cursor after the following G is delivered. |
-| 394 | `Bell` | Screen editor | Inconclusive | Q, case 394; speaker output uncaptured |
+| 394 | `Bell` | Screen editor | Matched | Q, case 394. Screen and cursor match; the bell was confirmed by listening to both interpreters. |
 | 395 | `COM port, baud, parity, data and stop bits` | RS-232 | Matched | PCE, case 395. COM2 at 2400 E72. Both set divisor 48 and line control 1Eh, drop modem control on CLOSE and reject baud rate 1234 with error 64. |
 | 396 | `COM RS, CS, DS and CD options` | RS-232 | Matched | PCE, case 396. RS suppresses RTS. CS0, DS0 and CD0 allow loopback with all three signals low. With CS100, a write with CTS held low reports error 24. |
 | 397 | `COM LF and PE options` | RS-232 | Matched | PCE, case 397. LF,PE opens successfully. UART loopback returns Q, CR and LF from PRINT. A physical parity error has yet to be injected. |
@@ -466,6 +466,9 @@ Each row below groups failed observations for investigation. The count measures 
 | 400 | `LCOPY` | Reference dictionary | Matched | PCE, case 400, optional byte accepted and negative argument gives error 5 |
 | 401 | `MOTOR` | Reference dictionary | Matched | PCE, case 401, toggle and explicit byte accepted and 256 gives error 5. Physical motor untested |
 | 402 | `GO TO spelling` | Reference dictionary | Matched | Q, case 402 |
+| 403 | `EXTERR after RUN and CLEAR` | DOS | Matched | PCE, case 403. After a trapped file-not-found error, RESUME and a non-DOS ERROR leave EXTERR(0) at 0. RUN and then CLEAR issued from the handler keep 2. |
+| 404 | `SHELL command length` | DOS | Intentional | 4.01N accepts at most 123 command bytes so that /C and the terminating carriage return fit the PSP. With 124–127 bytes, 3.23 passes a command tail without room for the terminator or the entire command. See the SHELL notes above. |
+| 405 | `ENVIRON value containing NUL` | DOS | Intentional | 4.01N returns error 5 before changing the environment. 3.23 accepts the value and exposes the suffix as a separate entry. See the case 40 notes above. |
 
 ## Tokenizer cross-check
 

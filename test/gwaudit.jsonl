@@ -60,7 +60,7 @@
 {"exe": {"CAPTURE.OUT": "A    B", "RESULT.TXT": "DONE"}, "id": 149, "ref": {"CAPTURE.OUT": "A    B", "RESULT.TXT": "DONE"}}
 {"exe": {"CAPTURE.OUT": "Break", "RESULT.TXT": ""}, "id": 151, "ref": {"CAPTURE.OUT": "Break", "RESULT.TXT": ""}}
 {"exe": {"CAPTURE.OUT": "A      B", "RESULT.TXT": "DONE"}, "id": 157, "ref": {"CAPTURE.OUT": "A      B", "RESULT.TXT": "DONE"}}
-{"exe": {"RESULT.TXT": "22:13:16\nDONE"}, "id": 160, "ref": {"RESULT.TXT": "22:13:17\nDONE"}}
+{"exe": {"RESULT.TXT": "-1 \nDONE"}, "id": 160, "ref": {"RESULT.TXT": "-1 \nDONE"}}
 {"exe": {"CAPTURE.OUT": "", "RESULT.TXT": "TRACE OFF\nDONE"}, "id": 162, "ref": {"CAPTURE.OUT": "", "RESULT.TXT": "TRACE OFF\nDONE"}}
 {"exe": {"CAPTURE.OUT": "[110][120]", "RESULT.TXT": " 2 \nDONE"}, "id": 163, "ref": {"CAPTURE.OUT": "[110][120]", "RESULT.TXT": " 2 \nDONE"}}
 {"exe": {"RESULT.TXT": " 123 \nDONE"}, "id": 164, "ref": {"RESULT.TXT": " 123 \nDONE"}}
@@ -102,7 +102,7 @@
 {"exe": {"RESULT.TXT": " 2 \nDONE"}, "id": 210, "ref": {"RESULT.TXT": " 2 \nDONE"}}
 {"exe": {"RESULT.TXT": " 1 \nDONE"}, "id": 211, "ref": {"RESULT.TXT": " 1 \nDONE"}}
 {"exe": {"RESULT.TXT": "ERROR 5  100 "}, "id": 215, "ref": {"RESULT.TXT": "ERROR 5  100 "}}
-{"exe": {"RESULT.TXT": " 0 \n 3 \nDONE"}, "id": 216, "ref": {"RESULT.TXT": " 0 \n 3 \nDONE"}}
+{"exe": {"RESULT.TXT": " 0 \n 3 \nERR 5  120 S1 13  1  1 \nERR 5  130 S2 13  1  1 \nS0 1  1  1 \nS8 14  1  1 \nS9 16  1  1 \nS9B 16  1  1 \nS7 13  1  1 \nDONE"}, "id": 216, "ref": {"RESULT.TXT": " 0 \n 3 \nERR 5  120 S1 13  1  1 \nERR 5  130 S2 13  1  1 \nS0 1  1  1 \nS8 14  1  1 \nS9 16  1  1 \nS9B 16  1  1 \nS7 13  1  1 \nDONE"}}
 {"exe": {"RESULT.TXT": " 1             3             2             2             0 \nDONE"}, "id": 217, "ref": {"RESULT.TXT": " 1             3             2             2             0 \nDONE"}}
 {"exe": {"RESULT.TXT": "-1             3 \n 0             3 \nDONE"}, "id": 218, "ref": {"RESULT.TXT": "-1             3 \n 0             3 \nDONE"}}
 {"exe": {"RESULT.TXT": " 2             0             3             160           100 \nDONE"}, "id": 219, "ref": {"RESULT.TXT": " 2             0             3             160           100 \nDONE"}}
@@ -185,9 +185,9 @@
 {"exe": {"cursor": [3, 2], "screen": "READY\nOk\nXYZ"}, "id": 299, "ref": {"cursor": [3, 2], "screen": "READY\nOk\nXYZ"}}
 {"exe": {"cursor": [9, 2], "screen": "READY\nOk\nABC     X"}, "id": 300, "ref": {"cursor": [9, 2], "screen": "READY\nOk\nABC     X"}}
 {"exe": {"cursor": [0, 1], "macros": ["LIST ", "RUN\r", "LOAD\"", "SAVE\"", "CONT\r", ",\"LPT1:\"\r", "TRON\r", "TROFF\r", "KEY ", "SCREEN 0,0,0\r"], "screen": "Ok"}, "id": 301, "ref": {"cursor": [0, 1], "macros": ["LIST ", "RUN\r", "LOAD\"", "SAVE\"", "CONT\r", ",\"LPT1:\"\r", "TRON\r", "TROFF\r", "KEY ", "SCREEN 0,0,0\r"], "screen": "Ok"}}
-{"exe": {"cursor": [0, 7], "screen": "READY\nOk\n10 goto 10\nrun\n\nBreak in 10\nOk"}, "id": 302, "ref": {"cursor": [0, 4], "screen": "READY\nOk\n10 goto 10\nrun"}}
+{"exe": {"cursor": [0, 9], "screen": "READY\n^C\nBreak in 20\nOk\nf=7\nOk\ncont\nDONE 7\nOk"}, "id": 302, "ref": {"cursor": [0, 9], "screen": "READY\n^C\nBreak in 20\nOk\nf=7\nOk\ncont\nDONE 7\nOk"}}
 {"exe": {"cursor": [5, 2], "screen": "READY\nOk\nABC XEF"}, "id": 303, "ref": {"cursor": [5, 2], "screen": "READY\nOk\nABC XEF"}}
-{"exe": {"cursor": [4, 3], "screen": "READY\nOk\nabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefab\ncdeZ"}, "id": 304, "ref": {"cursor": [4, 3], "screen": "READY\nOk\nabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefab\ncdeZ"}}
+{"exe": {"cursor": [0, 8], "screen": "READY\nOk\n10 rem Xbcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabc\ndefghiZ\nlist 10\n10 REM Xbcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabc\ndefghiZ\nOk"}, "id": 304, "ref": {"cursor": [0, 8], "screen": "READY\nOk\n10 rem Xbcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabc\ndefghiZ\nlist 10\n10 REM Xbcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabc\ndefghiZ\nOk"}}
 {"exe": {"RESULT.TXT": " 1             1             1 \nDONE"}, "id": 305, "ref": {"RESULT.TXT": " 1             1             1 \nDONE"}}
 {"exe": {"RESULT.TXT": " 4 \nDONE"}, "id": 307, "ref": {"RESULT.TXT": " 4 \nDONE"}}
 {"exe": {"RESULT.TXT": " 2             2.25          3.125        X\nDONE"}, "id": 308, "ref": {"RESULT.TXT": " 2             2.25          3.125        X\nDONE"}}
@@ -238,7 +238,7 @@
 {"exe": {"cursor": [3, 2], "screen": "READY\nOk\nABC"}, "id": 389, "ref": {"cursor": [3, 2], "screen": "READY\nOk\nABC"}}
 {"exe": {"cursor": [1, 0], "screen": "Q"}, "id": 390, "ref": {"cursor": [1, 0], "screen": "Q"}}
 {"exe": {"cursor": [3, 3], "screen": "READY\nOk\nABC\nXYZ"}, "id": 391, "ref": {"cursor": [3, 3], "screen": "READY\nOk\nABC\nXYZ"}}
-{"exe": {"cursor": [8, 2], "screen": "READY\nOk\nABC\u0013 XYZ"}, "id": 392, "ref": {"cursor": [8, 2], "screen": "READY\nOk\nABC\u0013 XYZ"}}
+{"exe": {"cursor": [1, 5], "pause": {"ctrl-s held": false, "pause held": true, "resumed": true, "running": true}, "screen": "READY\n\n 2500\nDONE\nOk\n\u0013"}, "id": 392, "ref": {"cursor": [1, 5], "pause": {"ctrl-s held": false, "pause held": true, "resumed": true, "running": true}, "screen": "READY\n\n 2500\nDONE\nOk\n\u0013"}}
 {"exe": {"cursor": [7, 2], "printer": ["ABC", "READY", "Ok\u00a0", "ABCDEF", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""], "screen": "READY\nOk\nABCDEFG"}, "id": 393, "ref": {"cursor": [7, 2], "printer": ["ABC", "READY", "Ok\u00a0", "ABCDEF", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""], "screen": "READY\nOk\nABCDEFG"}}
 {"exe": {"cursor": [0, 2], "screen": "READY\nOk"}, "id": 394, "ref": {"cursor": [0, 2], "screen": "READY\nOk"}}
 {"exe": {"RESULT.TXT": " 30  48  9 \n 0 \nERROR 64  130 "}, "id": 395, "ref": {"RESULT.TXT": " 30  48  9 \n 0 \nERROR 64  130 "}}
@@ -249,3 +249,4 @@
 {"exe": {"RESULT.TXT": "VALID\nERROR 5  110 "}, "id": 400, "ref": {"RESULT.TXT": "VALID\nERROR 5  110 "}}
 {"exe": {"RESULT.TXT": "VALID\nERROR 5  110 "}, "id": 401, "ref": {"RESULT.TXT": "VALID\nERROR 5  110 "}}
 {"exe": {"RESULT.TXT": "GOTO\nDONE"}, "id": 402, "ref": {"RESULT.TXT": "GOTO\nDONE"}}
+{"exe": {"RESULT.TXT": "H 53  100  2 \nR 0 \nH 200  110  0 \nE 0 \nU 2 \nC 2 \nDONE"}, "id": 403, "ref": {"RESULT.TXT": "H 53  100  2 \nR 0 \nH 200  110  0 \nE 0 \nU 2 \nC 2 \nDONE"}}

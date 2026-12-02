@@ -2471,6 +2471,12 @@ CRTVES:	XCHG	BX,AX			; If we can get the video mode via
 CRTGTO:	MOV	AH,0FH			; If we cannot get the video mode
 	INT	10H			; through VESA, get it through the
 					; classical interface
+	OR	BH,BH			; Like 3.23, start on page 0 even if
+	JZ	InitialMode		; a previous program left another
+	MOV	AX,0500H		; page displayed
+	INT	10H
+	MOV	AH,0FH
+	INT	10H
 InitialMode:
 	AND	AL,01111111B		; Remove any "no blanking" bit in
 	MOV	CRTINI,AL		; the mode number
@@ -2672,11 +2678,7 @@ EgaMonitorOK:
         shr di,1
         shr di,1
         mov al,cs:EgaBiosModes[di]
-        mov dl,0
-        cmp al,CRTMOD
-        jne EgaActive
-        mov dl,ACTPAG
-EgaActive:
+        mov dl,ACTPAG           ; omitted pages persist across mode changes
         cmp cl,2
         jb EgaSet
         cmp byte ptr [si+5],0
@@ -2748,23 +2750,26 @@ SCRMO3:	PUSH	BX
 	MOV	DH,AL
 	POP	AX
 	POP	BX
-	CALL	SCNRST			; If necessary, change the video mode
-					; and reset relevant variables
-	JCXZ	SCRFIN
-	DEC	CX
+	; Omitted pages keep the active page; validate both before the mode
+	; changes, so an invalid page leaves the screen as it was.
 	MOV	DL,ACTPAG		; Determine the new active video
-	CMP	5[SI],CH		; page number
+	JCXZ	SCRACP			; page number
+	DEC	CX
+	CMP	5[SI],CH
 	JZ	SCRACP
 	MOV	DL,6[SI]
-	CMP	DL,DH
-	JAE	SCRERR
-SCRACP:	MOV	AL,DL			; Determine the new visible video
-	JCXZ	SCRVIP			; page number; this defaults to
+SCRACP:	MOV	AH,DL			; Determine the new visible video
+	JCXZ	SCRPGS			; page number; this defaults to
 	CMP	7[SI],CH		; the active page
-	JZ	SCRVIP
-	MOV	AL,8D[SI]
-	CMP	AL,DH
+	JZ	SCRPGS
+	MOV	AH,8D[SI]
+SCRPGS:	CMP	DL,DH
 	JAE	SCRERR
+	CMP	AH,DH
+	JAE	SCRERR
+	CALL	SCNRST			; If necessary, change the video mode
+					; and reset relevant variables
+	MOV	AL,AH
 SCRVIP:	MOV	VISPAG,AL
 	MOV	ACTPAG,DL
 	MOV	AH,05H			; Set the visible page; the BIOS
