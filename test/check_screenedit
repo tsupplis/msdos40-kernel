@@ -270,10 +270,12 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             # In 40-column mode the prompt starts at cell 24*40.
             cells = (folder / "screen.bin").read_bytes()[::2]
             rows = [cells[i:i+40].rstrip() for i in range(0, 960, 40)]
-            assert b"Saves use DOS (CRLF) line endings." in rows
-            assert b"Ctrl-S Save   Ctrl-Shift-S Save As" in rows
-            assert b"Ctrl-O Open   F3/Shift-F3 Next/Prev" in rows
-            assert b"In Find: arrows visit each match." in rows
+            assert b"Lines wrap on screen; saves use CRLF." in rows
+            assert b"Ctrl-S          Save" in rows
+            assert b"Ctrl-Shift-S    Save as" in rows
+            assert b"Ctrl-O          Open file" in rows
+            assert b"F3 / Shift-F3   Next / previous match" in rows
+            assert b"  Arrows        Visit each match" in rows
             assert cells[960:979] == b"Esc or F1 to return"
             key("ESC")
             expect("narrow.txt", anywhere=True)
