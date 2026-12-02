@@ -912,6 +912,57 @@ $RNDC:	DB	303		;2531011
 $RND0:	DB	001
 	DB	000		;1
 	DB	000
+;************************************************************
+; Double precision SIN, COS and TAN under /D: reduction by PI/2 (Cody-Waite, three
+; parts; the first two have 30 significant bits so K*PART is exact for
+; K < 2^26) and Taylor series on |R| <= PI/4.
+;************************************************************
+; Generated from exact rationals; see math1.asm DoubleSin.
+$D2OPI	DB	015H,044H,04EH,06EH,083H,0F9H,022H,080H	; 2/PI
+$DPIO21	DB	000H,000H,000H,0A4H,0DAH,00FH,049H,081H	; PI/2, top 30 bits
+$DPIO22	DB	000H,000H,000H,0E4H,09EH,04BH,0EFH,062H	; next 30 bits
+$DPIO23	DB	0F9H,0C8H,01FH,05DH,067H,0CEH,0CEH,043H	; remainder
+$DSINC	DB	8D		; (sin(r)-r)/r^3 in r*r, highest degree first
+	DB	053H,06AH,085H,081H,03BH,096H,04AH,050H	; (-1)^8/17!
+	DB	0F9H,0C0H,09DH,039H,09FH,03FH,0D7H,058H	; (-1)^7/15!
+	DB	04CH,068H,043H,09DH,030H,092H,030H,060H	; (-1)^6/13!
+	DB	01CH,027H,0AAH,03FH,02BH,032H,0D7H,067H	; (-1)^5/11!
+	DB	09CH,039H,0B6H,02AH,01DH,0EFH,038H,06EH	; (-1)^4/9!
+	DB	0D0H,000H,00DH,0D0H,000H,00DH,0D0H,074H	; (-1)^3/7!
+	DB	089H,088H,088H,088H,088H,088H,008H,07AH	; (-1)^2/5!
+	DB	0ABH,0AAH,0AAH,0AAH,0AAH,0AAH,0AAH,07EH	; (-1)^1/3!
+$DCOSC	DB	10D		; cos(r) in r*r, highest degree first
+	DB	0BCH,0ECH,0CBH,01DH,0C3H,013H,0B4H,04CH	; (-1)^9/18!
+	DB	0F9H,0C0H,09DH,039H,09FH,03FH,057H,054H	; (-1)^8/16!
+	DB	0E9H,0E4H,003H,046H,0A5H,0CBH,0C9H,05CH	; (-1)^7/14!
+	DB	0BEH,0C4H,0C6H,07FH,0C7H,076H,00FH,064H	; (-1)^6/12!
+	DB	0E4H,0FAH,0C4H,0BBH,07DH,0F2H,093H,06BH	; (-1)^5/10!
+	DB	0D0H,000H,00DH,0D0H,000H,00DH,050H,071H	; (-1)^4/8!
+	DB	0B6H,060H,00BH,0B6H,060H,00BH,0B6H,077H	; (-1)^3/6!
+	DB	0ABH,0AAH,0AAH,0AAH,0AAH,0AAH,02AH,07CH	; (-1)^2/4!
+	DB	000H,000H,000H,000H,000H,000H,080H,080H	; (-1)^1/2!
+	DB	000H,000H,000H,000H,000H,000H,000H,081H	; (-1)^0/0!
+$DSQR3	DB	054H,065H,0C2H,042H,0D7H,0B3H,05DH,081H	; SQR(3)
+$DM1	DB	000H,000H,000H,000H,000H,000H,080H,081H	; -1
+$DPI6	DB	02CH,09BH,06BH,0C1H,091H,00AH,006H,080H	; PI/6
+$DPIO2	DB	0C2H,068H,021H,0A2H,0DAH,00FH,049H,081H	; PI/2
+$DATNC	DB	16D		; (atan(u)-u)/u^3 in u*u, highest degree first
+	DB	03EH,0F8H,0E0H,083H,00FH,03EH,078H,07BH	; (-1)^16/33
+	DB	021H,084H,010H,042H,008H,021H,084H,07CH	; (-1)^15/31
+	DB	0B1H,0DCH,0D3H,008H,0CBH,03DH,00DH,07CH	; (-1)^14/29
+	DB	042H,07BH,009H,0EDH,025H,0B4H,097H,07CH	; (-1)^13/27
+	DB	0D7H,0A3H,070H,03DH,00AH,0D7H,023H,07CH	; (-1)^12/25
+	DB	021H,00BH,059H,0C8H,042H,016H,0B2H,07CH	; (-1)^11/23
+	DB	0C3H,030H,00CH,0C3H,030H,00CH,043H,07CH	; (-1)^10/21
+	DB	043H,079H,00DH,0E5H,035H,094H,0D7H,07CH	; (-1)^9/19
+	DB	0F1H,0F0H,0F0H,0F0H,0F0H,0F0H,070H,07CH	; (-1)^8/17
+	DB	089H,088H,088H,088H,088H,088H,088H,07DH	; (-1)^7/15
+	DB	09EH,0D8H,089H,09DH,0D8H,089H,01DH,07DH	; (-1)^6/13
+	DB	02FH,0BAH,0E8H,0A2H,08BH,02EH,0BAH,07DH	; (-1)^5/11
+	DB	0E4H,038H,08EH,0E3H,038H,08EH,063H,07DH	; (-1)^4/9
+	DB	092H,024H,049H,092H,024H,049H,092H,07EH	; (-1)^3/7
+	DB	0CDH,0CCH,0CCH,0CCH,0CCH,0CCH,04CH,07EH	; (-1)^2/5
+	DB	0ABH,0AAH,0AAH,0AAH,0AAH,0AAH,0AAH,07FH	; (-1)^1/3
 $NUMB:	DB	"0"	      ;TABLE FOR OCTAL/HEX OUTPUT
 	DB	"1"
 	DB	"2"
@@ -951,6 +1002,13 @@ $NUMB:	DB	"0"	      ;TABLE FOR OCTAL/HEX OUTPUT
 
 
 COS:
+        cmp DoubleMath,0
+        je $COS
+        cmp byte ptr $VALTP,8D
+        jne COSSingle
+        jmp DoubleCos
+COSSingle:
+        call FRCSNG
 $COS:
 	AND	BYTE PTR $FACM1,LOW 177O	;clear sign bit ( cos(-x) = cos(x) )
 	CALL	RR		; Do range reduction, FAC=REM(FAC/2pi)
@@ -961,6 +1019,13 @@ $COS:
 	JMP	SHORT SIN30
 
 SIN:
+        cmp DoubleMath,0
+        je $SIN
+        cmp byte ptr $VALTP,8D
+        jne SINSingle
+        jmp DoubleSin
+SINSingle:
+        call FRCSNG
 $SIN:				;Will now take advantage of identity SIN(-X)=-SIN(X)
 	MOV	AX,WORD PTR $FAC-1	;FETCH SIGN BYTE
 	CMP	AH,LOW 167O	;IF EXP SMALLER THEN RETURN X
@@ -1047,6 +1112,274 @@ SIN65:
 	XOR	BYTE PTR $FAC-1,LOW 200O	;FLIP SIGN
 SIN70:
 	RET
+; Double precision SIN, COS, TAN and ATN under /D. Temporaries are kept on
+; the BASIC stack (SS=DS, ES=DS), as in DoubleSqrt.
+DoubleSin:
+        xor dx,dx
+        jmp short DTrig
+DoubleCos:
+        and byte ptr $FAC-1,7Fh ; COS(-X) = COS(X)
+        mov dx,1
+        jmp short DTrig
+DoubleTan:
+        mov dx,2
+DTrig:
+        cmp byte ptr $FAC,0
+        jne DTrig10
+        cmp dx,1
+        je DTrigOne
+        ret                     ; SIN(0) = TAN(0) = 0
+DTrigOne:
+        mov bx,offset $DP00
+        jmp $MOVFC              ; COS(0) = 1
+DTrig10:
+        test byte ptr $FAC-1,80h
+        jz DTrig20
+        and byte ptr $FAC-1,7Fh
+        mov ax,offset $NEG
+        push ax                 ; SIN and TAN are odd
+DTrig20:
+        push dx                 ; [P]
+        call $VPSHF             ; [P][X]
+        mov bx,offset $D2OPI
+        call $MOVAC
+        call $FMULD
+        call $DADDH
+        call $DINT              ; K = nearest multiple of PI/2
+        call $VPSHF             ; [P][X][K]
+        cmp byte ptr $FAC,0     ; Q = K - 4*INT(K/4), in 0..3
+        je DTrig30
+        sub byte ptr $FAC,2
+DTrig30: call $DINT
+        cmp byte ptr $FAC,0
+        je DTrig40
+        add byte ptr $FAC,2
+DTrig40: mov bx,sp
+        call MOVAM
+        call $FSUBD
+        mov ax,word ptr $FAC-1  ; AH = exponent, AL = high mantissa byte
+        xor cx,cx
+        cmp ah,129D
+        jb DTrig50
+        mov cl,1
+        je DTrig50
+        mov cl,2
+        test al,40h
+        jz DTrig50
+        mov cl,3
+DTrig50: mov bx,sp
+        cmp word ptr [bx+16D],1
+        jne DTrig55
+        inc cx                  ; COS(X) = SIN(X + PI/2)
+        and cx,3
+DTrig55: push cx                ; [P][X][K][Q]
+        mov bx,offset $DPIO21
+        call $MOVFC
+        mov bx,sp
+        add bx,2
+        call MOVAM              ; ARG = K
+        call $FMULD
+        mov bx,sp
+        add bx,10D
+        call MOVAM              ; ARG = X
+        call $FSUBD             ; R = X - K*PART1
+        call $VPSHF             ; [P][X][K][Q][R]
+        mov bx,offset $DPIO22
+        call DSinPart
+        mov bx,offset $DPIO23
+        call DSinPart           ; FAC = R
+        add sp,8D
+        pop cx
+        add sp,16D
+        push cx
+        call $VPSHF             ; [P][Q][R]
+        mov bx,sp
+        call MOVAM
+        call $FMULD
+        call $VPSHF             ; [P][Q][R][R2]
+        mov bx,sp
+        cmp word ptr [bx+18D],2
+        je DTan
+        test byte ptr [bx+16D],1
+        jnz DTrigCos
+        mov bx,offset $DSINC
+        call DOddR
+        jmp short DTrigEnd
+DTrigCos:
+        mov bx,offset $DCOSC
+        xor ax,ax
+        call DPoly
+DTrigEnd:
+        add sp,16D
+        pop cx
+        pop dx
+        test cl,2
+        jz DTrigRet
+        jmp $NEG                ; quadrants 2 and 3
+DTrigRet:
+        ret
+DTan:   mov bx,offset $DSINC
+        call DOddR              ; FAC = SIN(R)
+        call $VPSHF             ; [P][Q][R][R2][S]
+        mov bx,sp
+        add bx,8D
+        call MOVAM
+        call $MOVFA
+        call $VPSHF             ; [P][Q][R][R2][S][R2]
+        mov bx,offset $DCOSC
+        xor ax,ax
+        call DPoly              ; FAC = COS(R)
+        add sp,8D               ; [P][Q][R][R2][S]
+        mov bx,sp
+        test byte ptr [bx+24D],1
+        jnz DTanOdd
+        call MOVAM
+        call $FDIVD             ; TAN = SIN(R)/COS(R)
+        jmp short DTanEnd
+DTanOdd:
+        call $VPSHF             ; [..][S][C]
+        mov bx,sp
+        add bx,8D
+        call MOVAM
+        call $MOVFA             ; FAC = S
+        mov bx,sp
+        call MOVAM              ; ARG = C
+        call $FDIVD
+        add sp,8D
+        call $NEG               ; TAN = -COS(R)/SIN(R)
+DTanEnd:
+        add sp,24D
+        pop cx
+        pop dx
+        ret
+
+; ATN: |X| >= 1 uses PI/2 - ATN(1/X); T >= 1/4 uses
+; PI/6 + ATN((T*SQR(3)-1)/(T+SQR(3))), leaving |U| <= 0.29 for the series.
+DoubleAtn:
+        cmp byte ptr $FAC,0
+        jne DAtn10
+        ret                     ; ATN(0) = 0
+DAtn10: test byte ptr $FAC-1,80h
+        jz DAtn20
+        and byte ptr $FAC-1,7Fh
+        mov ax,offset $NEG
+        push ax                 ; ATN is odd
+DAtn20: xor ax,ax
+        push ax                 ; [F]: 1 = inverted, 2 = shifted by PI/6
+        cmp byte ptr $FAC,129D
+        jb DAtn30
+        mov bx,offset $DP00
+        call $MOVAC
+        call $FDIVD             ; T = 1/X
+        mov bx,sp
+        or byte ptr [bx],1
+DAtn30: cmp byte ptr $FAC,127D
+        jb DAtn40
+        call $VPSHF             ; [F][T]
+        mov bx,offset $DSQR3
+        call $MOVAC
+        call $FMULD
+        mov bx,offset $DM1
+        call $MOVAC
+        call $FADDD             ; T*SQR(3)-1
+        call $VPSHF             ; [F][T][N]
+        mov bx,sp
+        add bx,8D
+        call MOVAM
+        call $MOVFA             ; FAC = T
+        mov bx,offset $DSQR3
+        call $MOVAC
+        call $FADDD             ; T+SQR(3)
+        mov bx,sp
+        call MOVAM              ; ARG = N
+        call $FDIVD             ; U = N/(T+SQR(3))
+        add sp,16D
+        mov bx,sp
+        or byte ptr [bx],2
+DAtn40: call $VPSHF             ; [F][U]
+        mov bx,sp
+        call MOVAM
+        call $FMULD
+        call $VPSHF             ; [F][U][U2]
+        mov bx,offset $DATNC
+        call DOddR              ; FAC = ATN(U)
+        add sp,16D              ; [F]
+        mov bx,sp
+        test byte ptr [bx],2
+        jz DAtn50
+        mov bx,offset $DPI6
+        call $MOVAC
+        call $FADDD
+DAtn50: mov bx,sp
+        test byte ptr [bx],1
+        jz DAtn60
+        mov bx,offset $DPIO2
+        call $MOVAC
+        call $FSUBD             ; PI/2 - FAC
+DAtn60: add sp,2
+        ret
+
+; Odd series: on entry [ret][R2][R], BX = table of (F(R)-R)/R^3 in R2.
+; Returns FAC = R + R*R2*P(R2).
+DOddR:  mov ax,2
+        call DPoly
+        mov bx,sp
+        add bx,2
+        call MOVAM              ; ARG = R2
+        call $FMULD
+        mov bx,sp
+        add bx,10D
+        call MOVAM              ; ARG = R
+        call $FMULD
+        mov bx,sp
+        add bx,10D
+        call MOVAM
+        jmp $FADDD
+
+; Horner in R2: BX = table (count byte, then doubles, highest degree first).
+; R2 is AX bytes above the return address. Returns FAC = P(R2).
+DPoly:  xor cx,cx
+        mov cl,cs:[bx]
+        inc bx
+        push ax
+        push bx
+        push cx                 ; [COUNT][PTR][OFFSET][ret]
+        call $MOVFC
+DPolyL: mov bx,sp
+        dec word ptr [bx]
+        jz DPolyE
+        add bx,[bx+4]
+        add bx,8D
+        call MOVAM              ; ARG = R2
+        call $FMULD
+        mov bx,sp
+        add word ptr [bx+2],8D
+        mov bx,[bx+2]
+        call $MOVAC
+        call $FADDD
+        jmp DPolyL
+DPolyE: add sp,6
+        ret
+
+; Stack on entry, below the return address: [X][K][Q][R]. BX = part.
+; Replaces R with R - K*part.
+DSinPart:
+        call $MOVFC
+        mov bx,sp
+        add bx,12D
+        call MOVAM              ; ARG = K
+        call $FMULD
+        mov bx,sp
+        add bx,2
+        call MOVAM              ; ARG = R
+        call $FSUBD
+        mov si,offset $DFACL    ; store the new R in place (ES=DS)
+        mov di,sp
+        add di,2
+        mov cx,4
+        cld
+ rep    movsw
+        ret
 ;
 ; Converts FAC to double precision and reduces the result to a
 ; value in the range 0 - 2*PI.
@@ -1079,6 +1412,13 @@ ONEARG:
 ; Tangent Code
 ;
 TAN:
+        cmp DoubleMath,0
+        je $TAN
+        cmp byte ptr $VALTP,8D
+        jne TANSingle
+        jmp DoubleTan
+TANSingle:
+        call FRCSNG
 $TAN:	PUSH	WORD PTR $FACM1 ;SAVE ARG
 	PUSH	WORD PTR $FACLO
 	CALL	$SIN		;CALCULATE SINE
@@ -1092,6 +1432,13 @@ $TAN:	PUSH	WORD PTR $FACM1 ;SAVE ARG
 	POP	DX
 	JMP	$FDIVS		;GO DIVIDE TO EFFECT TANGENT
 ATN:
+        cmp DoubleMath,0
+        je $ATAN
+        cmp byte ptr $VALTP,8D
+        jne ATNSingle
+        jmp DoubleAtn
+ATNSingle:
+        call FRCSNG
 $ATAN:				;(FAC)=ARCTANGENT(FAC)
 	MOV	AX,WORD PTR $FAC-1	;WANT ONLY POSITIVE X
 	OR	AL,AL

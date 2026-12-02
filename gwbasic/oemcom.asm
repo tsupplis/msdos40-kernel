@@ -11,6 +11,7 @@ SavedIER dw 2 dup (0)
 RxSeg    dw 2 dup (0)
 RxHead   dw 2 dup (0)
 RxCount  dw 2 dup (0)
+RxLost   dw 2 dup (0)            ; Bytes discarded since the last read
 RxSize   dw 0
 DSEG ends
 
@@ -105,6 +106,7 @@ RateFound:
         mov PortDCB[bx],di
         mov RxCount[bx],0
         mov RxHead[bx],0
+        mov RxLost[bx],0
         sub dx,2
         mov al,ch
         out dx,al              ; Clear DLAB to select the interrupt enable register.
@@ -154,7 +156,8 @@ BaudTable dw 75,1536,110,1047,150,768,300,384,600,192,1200,96
           dw 1800,64,2400,48,4800,24,9600,12,19200,6
 EndRates label word
 
-; Drain received bytes into the ring. AH = GIOCOM error, or zero.
+; Drain received bytes into the ring. AH = parity error, or zero. Like
+; 3.23, a lost byte is reported as buffer overflow by the next read.
 ; BX = port index. Preserve SI, DI, ES and CX for the calling GIO routine.
 PollRx: push si
         push di
@@ -164,7 +167,9 @@ RxNext: mov dx,PortBase[bx]
         add dx,5
         in al,dx
         test al,2              ; Hardware overrun.
-        jnz RxOverflow
+        jz RxNoOverrun
+        mov RxLost[bx],1
+RxNoOverrun:
         test al,4
         jz RxAvailable
         mov si,PortDCB[bx]
@@ -177,7 +182,7 @@ RxAvailable:
         in al,dx
         mov di,RxCount[bx]
         cmp di,RxSize
-        jae RxOverflow
+        jae RxFull
         add di,RxHead[bx]
         cmp di,RxSize
         jb RxStore
@@ -186,9 +191,8 @@ RxStore:
         mov es:[di],al
         inc RxCount[bx]
         jmp short RxNext
-RxOverflow:
-        mov ah,1
-        jmp short RxReturn
+RxFull: mov RxLost[bx],1        ; Discard the byte already read.
+        jmp short RxNext
 RxParity:
         mov dx,PortBase[bx]
         in al,dx               ; Discard the byte that caused the error.
@@ -219,6 +223,12 @@ RECCOM: push bx
         call PollRx
         or ah,ah
         jnz ReceiveExit
+        cmp RxLost[bx],0
+        je ReceiveQueued
+        mov RxLost[bx],0
+        mov ah,1               ; Buffer overflow.
+        jmp short ReceiveExit
+ReceiveQueued:
         cmp RxCount[bx],0
         je ReceiveExit
         mov es,RxSeg[bx]
@@ -305,10 +315,20 @@ SNDCOM: push bx
         call WaitSignal
         jc SendTimeout
         dec dx                 ; Line status: transmitter holding register empty.
-        mov ah,20h
-        mov cx,1000
-        call WaitSignal
-        jc SendTimeout
+        mov cx,es:[6ch]
+SendWait:                      ; Keep receiving while the transmitter is busy.
+        push dx
+        call PollRx
+        pop dx
+        in al,dx
+        test al,20h
+        jnz SendReady
+        mov ax,es:[6ch]
+        sub ax,cx
+        cmp ax,19              ; About one second, as before.
+        jb SendWait
+        jmp short SendTimeout
+SendReady:
         mov dx,PortBase[bx]
         pop ax
         out dx,al
