@@ -42,6 +42,9 @@ DSEG	ENDS
 	EXTRN	DERDNA:NEAR,DERFDR:NEAR
 
 DSEG    segment public 'DATASG'
+        public DiskPath,DiskLeaf
+DiskPath db 270 dup (?)         ; Drive, up to 255 directory bytes, 8.3 leaf and NUL.
+DiskLeaf dw ?
         public StaticFiles,FileCount,RecordSize
 StaticFiles db 0
 FileCount dw 3
@@ -519,7 +522,9 @@ PRINTC:	JZ	PRNTX1		;branch if end of statement
 	JZ	TABERJ		;the SPC function?
 	PUSH	BX		;save the text pointer
 	CMP	AL,LOW 44D
-	JZ	COMPRT		;Print Comma
+        jne PrintItem
+        jmp COMPRT
+PrintItem:
 	CMP	AL,LOW 59D	;is it a ";"
 	JNZ	PRTS
 	JMP	NOTABR
@@ -543,6 +548,14 @@ PRTS:	POP	DX		;get rid of old text pointer
 	PUSH	BX
 	MOV	BX,WORD PTR FACLO	;[BX]=address of string descriptor
 	JNZ	INCLEN		;BRIF not comma terminated(print the space too)
+        mov si,PTRFIL           ; Disk PRINT # includes the numeric suffix
+        or si,si                ; before advancing to the next comma zone.
+        jz NumericColumn
+        cmp si,-1
+        je NumericColumn
+        cmp byte ptr F_DEV[si],0
+        jge INCLEN
+NumericColumn:
 	CALL	PTRGPS		;[AL]=file's current position
 	ADD	AL,BYTE PTR 0[BX]	;add length of string we will output
 ;At this point we have [AL]=posn after number is printed(without space),
@@ -714,7 +727,15 @@ DPUTG:
 	JZ	RELRND		;branch if end-of-statement (relative record)
 	CALL	SYNCHR
 	DB	OFFSET 54O	;parse required comma
-	CALL	ADRGET		;[DX]=record number (0..65535)
+        pop si
+        push si
+        cmp byte ptr F_DEV[si],0
+        jl RandomCount
+        call FRMEVL             ; Disk backend converts the full record number.
+        jmp short RandomParsed
+RandomCount:
+        call ADRGET             ; COM GET/PUT takes a byte count in DX.
+RandomParsed:
 	POP	SI		;restore FDB pointer
 	POP	AX		;restore GET/PUT flag
 	ADD	AX,2		;[AX]=2 for GET [DX], 3 for PUT [DX]
@@ -1572,7 +1593,45 @@ NOTDSK:	PUSH	AX
 	PUSHF			;save NC - indicates "." not scanned
 	MOV	DI,OFFSET FILNM
 	MOV	DX,OFFSET FNAML	;filename length
-	JNS	SCAN1		;If disk device, put name in FILNM
+        js ScanDevice
+        ; Keep the directory separate from the 8.3 leaf and its default extension.
+        ; DiskName fills the drive and appends the leaf when OPEN is called.
+        push bx
+        mov bx,si
+        add bx,cx
+FindLeaf:
+        cmp bx,si
+        je CopyDirectory
+        cmp byte ptr [bx-1],5ch
+        je CopyDirectory
+        dec bx
+        jmp short FindLeaf
+CopyDirectory:
+        mov di,offset DiskPath+2
+        push cx
+        mov cx,bx
+        sub cx,si
+        cld
+        jcxz DirectoryCopied
+CopyPathByte:
+        lodsb
+        cmp al,32D
+        jb ERIFN1
+        cmp al,'*'
+        je ERIFN1
+        cmp al,'?'
+        je ERIFN1
+        stosb
+        loop CopyPathByte
+DirectoryCopied:
+        mov DiskLeaf,di
+        pop cx
+        sub di,offset DiskPath+2
+        sub cx,di
+        pop bx
+        mov di,offset FILNM
+        jmp short SCAN1
+ScanDevice:
 
 ; This code copies Device Dependent Options to FILOPT which is a
 ; buffer scanned by device drivers at device open time.

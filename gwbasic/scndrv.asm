@@ -874,12 +874,34 @@ LABOFF:
 ;**                                 EDIT statement.
 ;**                 on exit:    -
 ;**
+DSEG segment public 'DATASG'
+EditCursor dw 0
+DSEG ends
+; Save a physical column and a row relative to the logical line. Printing
+; the suffix can scroll the line before SCNMRK puts the editor on it.
+        public MarkEditCursor
+MarkEditCursor:
+        call SCNPOS
+        push dx
+        call LSTART
+        pop ax
+        sub al,dl
+        mov EditCursor,ax
+        ret
+
 SCNMRK:	PUSHF	
 	MOV	DL,BYTE PTR CSRY
 	MOV	DH,BYTE PTR CSRX
 	DEC	AL
 	JNZ	SCNMK0		; Not begin of EDIT statement
 	CALL	LSTART		; Set (DH,DL)=start of current line
+        xor ax,ax
+        xchg ax,EditCursor
+        or ah,ah                ; Screen columns are one-based.
+        jz EditStart
+        add dl,al
+        mov dh,ah
+EditStart:
 	PUSH	BX
 	JMP	SHORT SCNMK2
 ;** IF NOT TOP OF WINDOW

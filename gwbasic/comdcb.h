@@ -36,6 +36,6 @@
 				;*********************************************
 	_CMWID=13D		;device width (columns per line)
 	_CMPOS=14D		;current column device is in **must follow .CMWID**
-	_CMFDB=15D		;points to FDB for file (0=not opened)
+	_CMFILE=15D		;BASIC file number plus one, zero when closed
 
 	CDCBSZ=24D		;bytes per COM Device Control Block (room for growth)

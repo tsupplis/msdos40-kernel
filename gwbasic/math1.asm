@@ -1156,6 +1156,10 @@ DTrigOne:
         mov bx,offset $DP00
         jmp $MOVFC              ; COS(0) = 1
 DTrig10:
+        cmp byte ptr $FAC,172D  ; 3.23 accepts ABS(X) < 2^43.
+        jb DTrigInRange
+        jmp $FCERR
+DTrigInRange:
         test byte ptr $FAC-1,80h
         jz DTrig20
         and byte ptr $FAC-1,7Fh

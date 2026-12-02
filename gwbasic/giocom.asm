@@ -60,7 +60,7 @@ COMDSP:
 	EXTRN	POLKEY:NEAR,DERIFN:NEAR
 DSEG	SEGMENT PUBLIC 'DATASG'
 	ASSUME DS:DSEG
-	EXTRN	CM1DCB:WORD
+	EXTRN	CM1DCB:WORD,FREFDB:WORD
 DSEG	ENDS
 
 ;COMINI - called during BASIC initialization
@@ -70,7 +70,7 @@ DSEG	ENDS
 COMINI:	PUSH	DI
 	CALL	GCMDCB		;DI points to device control block
 	MOV	BYTE PTR _CMWID[DI],LOW 255D	;default is infinite width
-	MOV	WORD PTR _CMFDB[DI],0	;mark this device as available for open
+	MOV	WORD PTR _CMFILE[DI],0	;mark this device as available for open
 	POP	DI
 COMTRM:				;Com Termination Routine (End-of-BASIC)
 	RET			; No action required
@@ -100,9 +100,13 @@ POLCML:	CALL	POLCM1		;test unit 1 for trap
 
 ;POLCM1 checks 1 COM device to see if input is waiting, if so, it calls COMTRP
 ;
-POLCM1:	MOV	SI,WORD PTR _CMFDB[DI]	;SI points to FDB (if device is opened)
-	OR	SI,SI
-	JZ	PLCM1X		;return if device not opened
+        extrn FDBPTR:near
+POLCM1: mov ax,_CMFILE[di]
+        or ax,ax
+        jz PLCM1X
+        dec ax
+        call FDBPTR             ; Dynamic file blocks can move after CLOSE.
+        jz PLCM1X
 	TEST	BYTE PTR F_FLGS[SI],LOW OFFSET FL_BKC
 	JNE	POLTRP		;branch if backup-char present
 	MOV	AH,DH		;[AH]=Unit#
@@ -240,7 +244,7 @@ COMOPN:	MOV	AH,BL		;[AH]=file number
 	PUSH	CX		;save variable record len (if random)
 	CALL	GCMDCB		;AX = 0, 1, ... for COM1, COM2, ...
 				;DI points to Device Control Block
-	CMP	WORD PTR _CMFDB[DI],0	;see if device is opened to another file
+	CMP	WORD PTR _CMFILE[DI],0	;see if device is opened to another file
 	JE	STUNIT		;not opened to another file
 ERFAO1:	JMP	DERFAO		;File Already Opened
 STUNIT:	MOV	BYTE PTR _DEVID[DI],AL	;set unit field of Device Control Block
@@ -261,13 +265,6 @@ NORTSO:
 	JBE	STPNDF		;brif 4 or 5 bits per byte (1.5 stop)
 	INC	BYTE PTR _STOPB[DI]	;110 baud & 6,7,8 data bits=2 stop bits
 STPNDF:	MOV	BYTE PTR _CMPOS[DI],LOW 0	;reset column to 0
-	MOV	BX,DI		;BX points to DCB
-	CALL	INICOM		;call machine dependent OPEN routine
-				;destroys FLAGS, AX..DX
-	INC	AH
-	JE	ERIFN1		;branch if Illegal Filename
-	DEC	AH
-	CALL	CKCMER		;see if INICOM didn't like options
 	POP	CX		;[CX]=record length
 	CMP	BYTE PTR FILMOD,LOW OFFSET MD_RND
 	JNZ	NOTRND		;branch if not OPEN RANDOM
@@ -288,7 +285,20 @@ NOTRND:	POP	AX		;[AL]=device id
 	JZ	NTRND		;branch if mode is not random
 	SUB	CX,OFFSET FD_DAT-FDBSIZ	;CX=record size requested by user
 	MOV	WORD PTR FD_SIZ[SI],CX	;save in FDB
-NTRND:	MOV	WORD PTR _CMFDB[DI],SI	;save FDB pointer in DCB
+NTRND:
+        mov FREFDB,si           ; FINPRT releases the reserved block on error.
+	MOV	BX,DI		;BX points to DCB
+	CALL	INICOM		;call machine dependent OPEN routine
+				;destroys FLAGS, AX..DX
+	INC	AH
+	JE	ERIFN1		;branch if Illegal Filename
+	DEC	AH
+	CALL	CKCMER		;see if INICOM didn't like options
+        mov FREFDB,0
+        xor ax,ax
+        mov al,F_NUM[si]
+        inc ax
+        mov _CMFILE[di],ax
 	TEST	BYTE PTR _CMFLG[DI],LOW OFFSET _CMBIN
 	JZ	CMOPNX		;branch if user wants ASCII mode
 EXTRN	SCDBIN:NEAR
@@ -592,7 +602,7 @@ COMLOF:	CALL	COMLOC
 ;         file-data-block associated with this file.
 ;
 COMCLS:	CALL	GCMDCB		;DI points to device control block
-	MOV	WORD PTR _CMFDB[DI],0	;mark device as not-in-use
+	MOV	WORD PTR _CMFILE[DI],0	;mark device as not-in-use
 	CMP	BYTE PTR F_CODE[SI],LOW OFFSET FC_BIN
 	JE	COMCLX		;Branch if BINARY file mode
 	CMP	BYTE PTR F_MODE[SI],LOW OFFSET MD_SQI

@@ -31,11 +31,11 @@ For the selected IDs, the gate checks each case marked **Matched** against both 
 
 Case 46 exercises both a write-protected floppy and a DOS character driver that rejects writes. Under RESUME NEXT both interpreters report out of paper at PRINT and again at explicit CLOSE, with matching ERL, ERR, ERDEV, ERDEV$ and EXTERR(0). When the active handler issues an unqualified CLOSE, both invoke it again with ERL = 65535 and error 27. The paired regression checks both forms.
 
-A separate handler using `IF ERL=65535 THEN RESUME 140` produced syntax diagnostics in both versions. The transcripts differed in their line numbers and Ok prompts. That compound error path remains open.
+With the nested handler in [gwnested.bas](../test/gwnested.bas), both versions report error 27 at lines 30 and 110. With output redirected both emit two plain syntax diagnostics. At the live console each diagnostic reads `Syntax error in 110`, followed by `Ok` and the editable line. Case 294 checks both cursor positions, on the last digit of `65535` at zero-based column 15, and checks a syntax error on the second screen row of a wrapped line.
 
 Both interpreters keep EXTERR across RUN and CLEAR issued from an error handler, and clear it at RESUME (case 403). The audit starts a fresh interpreter after case 46 so later fixtures have independent initial conditions.
 
-Case 396 holds CTS low from OPEN and checks the modem status before writing. Both interpreters report error 24. In a separate test that lowered CTS immediately before a one-byte write, 3.23 sometimes accepted the byte and 4.01N reported error 24. Timing equivalence during a signal transition remains open.
+Case 396 holds CTS low from OPEN and checks that both interpreters report error 24. Its [loopback fixture](../test/gwcts.bas) starts with CTS high, verifies that the receiver gets H, drops CTS immediately before a one-byte PUT, and checks the modem status, error and received byte. In 12 paired trials 3.23 delivered the byte in seven and timed out in five. 4.01N timed out in all twelve and delivered no byte. 4.01N deliberately honors CS100 after the transition. The regression accepts either observed outcome for 3.23 and requires the timeout and empty receiver for 4.01N.
 
 Case 280 compares all eight MBF bytes under /D. SQR, SIN, COS, TAN, ATN, LOG, EXP and fractional powers match the 3.23 reference for the permanent inputs. The [math fixture](../test/gwdmath.bas) checks mixed operand types, the 32767/32768 power boundary, zero and negative bases, overflow, underflow and domain errors. A separate emu2 comparison matched all 255 LOG inputs (one per nonzero MBF exponent), 240 EXP inputs and 180 fractional powers byte for byte, plus 103 boundary and error cases. The emu2 regression also checks whether execution continues after untrapped errors and the sign of a saturated result. A separate PCE comparison over 60 exact arguments per function (signs, multiples of PI, 1D-10 to 1D5 and random values) found 4.01N within 1.03 units in the last place for SIN, 1.12 for COS, 1.74 for TAN and 0.90 for ATN. 3.23 lost up to 1.9D11 units near multiples of PI. Identical results: 40 SIN, 45 COS, 32 TAN and 54 ATN; the rest differ by about one unit in the last place. The /I probe exercises buffer reuse and both configured limits.
 
@@ -45,7 +45,7 @@ Both SHELL probes now run with and without an explicit /M:,4096. In both configu
 
 Case 40 covers DOS environment entries whose names and values contain no embedded NUL. In a separate PCE run, 3.23 accepted a value containing NUL and exposed a suffix as a separate entry. 4.01N returns error 5 before modifying the environment.
 
-Supplementary PCE VGA probes for cases 196 and 223 compared 3.23 with 4.01N before and after the graphics parser move. Both 4.01N builds produced identical reports. The numbered cases cover the successful graphics-mode forms. Two additional behaviors remain open.
+Supplementary PCE VGA probes for cases 196 and 223 compared 3.23 with 4.01N before and after the graphics parser move. Both 4.01N builds produced identical reports. The numbered cases cover the successful graphics-mode forms. The following observations describe a deliberate difference in graphics state following rejected input.
 
 | Input | 3.23 | 4.01N |
 |---|---|---|
@@ -56,6 +56,26 @@ Supplementary PCE VGA probes for cases 196 and 223 compared 3.23 with 4.01N befo
 A fresh interpreter in `SCREEN 0` returned 0 for `PMAP(7,3)` in both versions.
 
 All numbered probes have a matched or intentional outcome. The supplementary observations above qualify that coverage.
+
+## Review follow-up
+
+The 13 review findings include nine corrections and four deliberate behavior differences. These supplement the numbered matrix.
+
+| Finding | Outcome | Evidence |
+|---|---|---|
+| Directory-qualified disk OPEN | Fixed. Opening or appending to a file in a subdirectory preserves the full path and leaves the similarly named file in that directory untouched. | gwbound.bas and check_gwcompat |
+| Failed KILL on a read-only file | Fixed. Error 75 reaches BASIC. | gwfile.bas |
+| Wildcard KILL of an open file | Fixed. Error 55 protects the open file even when a wildcard matches it. | gwfile.bas |
+| Random files beyond record 65535 | Fixed. Explicit and sequential GET/PUT preserve the high record word. | gwbound.bas verifies distinct bytes at records 32768, 65536 and 65537 |
+| COM file-block lifetime and OPEN cleanup | Fixed. COM events survive relocation of an open file block. A rejected record length leaves the modem settings intact. | gwcom.bas |
+| EGA 64K block fills | Fixed. Aligned fills use the planar write path. | gw64k.bas checks pixel and plane readback in color and monochrome |
+| Large double-precision trig arguments | Fixed. SIN, COS and TAN reject magnitudes at or above 2^43. | gwbound.bas |
+| FIELD buffer lifetime (#8) | Deliberate. Default startup allocates buffers on demand. Use /I for fixed buffers and 3.23-style reuse. | Case 281 |
+| Invalid WINDOW (#9) | Deliberate. A rejected WINDOW preserves the previous mapping. | Cases 196 and 223 and supplementary observations above |
+| Trigonometric rounding (#10) | Deliberate. Retain the measured accuracy near multiples of pi. | Case 280 and the MBF comparison above |
+| Nested error and edit cursor (#11) | Fixed. The redirected diagnostics, live prompts and both cursor positions match. | Cases 46 and 294 |
+| Disk PRINT comma zones (#12) | Fixed. Numeric output at a zone boundary now matches byte for byte. | gwbound.bas and check_gwcompat |
+| CTS falling before PUT (#13) | Deliberate. 4.01N with CS100 times out while CTS stays low. | Case 396 and gwcts.bas |
 
 ## Numbered matrix
 
@@ -426,7 +446,7 @@ All numbered probes have a matched or intentional outcome. The supplementary obs
 | 366 | `PLAY articulation` | Sound | Matched | Q, case 366; statement accepted and returned |
 | 367 | `PLAY foreground/background` | Sound | Matched | Q, case 367; statement accepted and returned |
 | 368 | `PLAY X substring and variable substitution` | Sound | Matched | Q, case 368; statement accepted and returned |
-| 369 | `PRINT zones and separators` | DOS | Matched | Q, case 369. A separate comma-delimited PRINT #1 of four PMAP results differed in spacing before the final field. The numeric fields matched. |
+| 369 | `PRINT zones and separators` | DOS | Matched | Q, case 369. The four comma-delimited PMAP results now match in value and spacing. The paired disk-output fixture also checks the zone boundary after a long numeric field. |
 | 370 | `PRINT USING numeric masks` | DOS | Matched | L (file output) |
 | 371 | `PRINT USING string fields` | DOS | Matched | L (file output) |
 | 372 | `PRINT USING literal escapes` | DOS | Matched | Q, case 372 |

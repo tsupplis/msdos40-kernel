@@ -181,7 +181,7 @@ DSKGCW:	RET
 
 	EXTRN	INIFDB:NEAR
 DSEG	SEGMENT PUBLIC 'DATASG'
-        extrn FileAccess:byte
+        extrn FileAccess:byte,DiskPath:byte,DiskLeaf:word
 	EXTRN	FILMOD:WORD,FREFDB:WORD
 DSEG	ENDS
 
@@ -246,7 +246,7 @@ DSKOP2:	PUSH	CX		;save user requested Random-Record-Size
         jne OpenDevice
         dec al
 OpenDevice:
-        mov dx,offset FILNA2
+        mov dx,offset DiskPath
         int 21h
         jnc DeviceOpened
         jmp OpenFailure
@@ -274,6 +274,7 @@ OPNFIN:	MOV	WORD PTR FREFDB,0	;file is completely open.
 				;FINPRT won't release FDB.
 	RET	
 RNDFIN:
+        mov word ptr FD_LOGHI[si],0
         mov word ptr FD_LOG[si],0
         mov word ptr FD_OPS[si],0
 	JMP	SHORT OPNFIN
@@ -455,9 +456,9 @@ ClassifyFile:
         push si
         lea dx,DATOFS[si]
         CALLOS C_BUFF
-        mov di,offset FILNA2
+        mov di,offset DiskPath
         call DiskName
-        mov dx,offset FILNA2
+        mov dx,offset DiskPath
         mov cx,37h
         mov ah,4eh
         int 21h
@@ -596,35 +597,49 @@ LockRecord:
         pop bx
         ret
 LockCheckNumber:
+        mov ch,9fh              ; LOCK accepts signed positive records.
+        call PositiveRecord
+        pop bx
+        ret
+; FAC is double. Return its positive integer part in DX:AX.
+PositiveRecord:
         mov cl,byte ptr FAC
         mov dx,word ptr FAC-2
         or dx,dx
         js LockBadRecord
         cmp cl,81h
         jb LockBadRecord
-        cmp cl,9fh
+        cmp cl,ch
         ja LockBadRecord
         mov ax,word ptr FAC-4
         or dh,80h
         neg cl
         add cl,0a0h
+        jz RecordReady
 LockShift:
         shr dx,1
         rcr ax,1
         dec cl
         jnz LockShift
-        pop bx
+RecordReady:
         ret
 LockScale:
+        push bx
+        mov bx,LockSize
+        call ScaleRecord
+        pop bx
+        ret
+; Multiply DX:AX by the record size in BX, checking the DOS byte offset.
+ScaleRecord:
         push cx
         mov cx,ax
         mov ax,dx
-        mul LockSize
+        mul bx
         or dx,dx
         jnz LockBadRecord
         push ax
         mov ax,cx
-        mul LockSize
+        mul bx
         pop cx
         add dx,cx
         jc LockBadRecord
@@ -640,6 +655,7 @@ DiskName:
         mov al,':'
         stosb
 DiskBase:
+        mov di,DiskLeaf
         lea bx,FCB_FN[si]
         mov cx,8
 DiskCopy:
@@ -670,7 +686,7 @@ DiskNameEnd:
 
 ; ClassifyFile has built the ASCIIZ name. Keep one DOS handle until CLOSE.
 OpenDiskFile:
-        mov dx,offset FILNA2
+        mov dx,offset DiskPath
         cmp byte ptr FILMOD,MD_APP
         je OpenCheckName
         cmp byte ptr FILMOD,MD_SQO
@@ -712,7 +728,7 @@ OpenByMode:
         mov ah,3eh
         int 21h
         jc OpenFailure
-        mov dx,offset FILNA2
+        mov dx,offset DiskPath
         mov al,FileAccess
         mov ah,3dh
         int 21h
@@ -946,35 +962,42 @@ ER_BRN:	JMP	DERBRN		;bad record number error
 ; Entry  - [AL] = function to be performed:
 ;                 0: get next record
 ;                 1: put next record
-;                 2: get record [DX] (1-relative)
-;                 3: put record [DX] (1-relative)
+;                 2: get explicit record in FAC (1-relative)
+;                 3: put explicit record in FAC (1-relative)
 ;          [SI] points to File-Data-Block
 ; Exit   - All registers are used.
 ;
 DSKRND:
-	TEST	AL,LOW OFFSET RELFLG
-	JNZ	RAND1		;Brif not relative I/O
-	MOV	DX,WORD PTR FD_LOG[SI]	;[DX] = current logical record
-	INC	DX		;Logical +1
-	JMP	SHORT RAND2
-RAND1:
-	OR	DX,DX		;See if ok
-	JLE	ER_BRN		;Error if record number .LEQ. 0
-RAND2:
-	MOV	WORD PTR FD_LOG[SI],DX	;Store next logical
-	DEC	DX		;[DX] = current logical
-	MOV	WORD PTR FD_OPS[SI],0	;Clear output posn
-	MOV	BX,WORD PTR FD_SIZ[SI]	;[BX] = logical record length
-        cmp byte ptr FD_CHAR[si],0
-        jne RandomTransfer
         push ax
-        mov ax,bx
-        mul dx                  ; (record - 1) * record size
+        test al,RELFLG
+        jnz ExplicitRecord
+        mov ax,FD_LOG[si]
+        mov dx,FD_LOGHI[si]
+        add ax,1
+        adc dx,0
+        jc ER_BRN
+        jmp short HaveRecord
+ExplicitRecord:
+        push si
+        call FRCDBL
+        mov ch,0a0h
+        call PositiveRecord
+        pop si
+HaveRecord:
+        mov FD_LOG[si],ax
+        mov FD_LOGHI[si],dx
+        mov word ptr FD_OPS[si],0
+        cmp byte ptr FD_CHAR[si],0
+        jne RecordPositioned
+        mov bx,FD_SIZ[si]
+        call ScaleRecord        ; Check the end offset before any write.
+        sub ax,bx
+        sbb dx,0
         mov cx,dx
         mov dx,ax
         call HandleSeek
+RecordPositioned:
         pop ax
-RandomTransfer:
         push ax
         mov cx,FD_SIZ[si]
         lea dx,FD_DAT[si]
@@ -999,7 +1022,9 @@ UpdateRecordSize:
         cmp ax,cx
         jne DeviceWriteErrorFar
         mov ax,FD_LOG[si]
-        mul word ptr FD_SIZ[si]
+        mov dx,FD_LOGHI[si]
+        mov bx,FD_SIZ[si]
+        call ScaleRecord
 ExtendLength:
         cmp dx,word ptr FCB_FS+2[si]
         jb DeviceRecordDone
@@ -1144,12 +1169,15 @@ CHKNFL:
 ;compare filenames, mapping lower case to upper case
 CMPLOP:
 	MOV	AL,BYTE PTR 0[SI]	;get char from filename1
+        cmp al,'?'              ; DOS expands * in an FCB to ? bytes.
+        je SameNameByte
 	CALL	MAKUPC		;[AL]=uppercase([AL])
 	MOV	AH,AL
 	MOV	AL,BYTE PTR 0[DI]	;get char from filename2
 	CALL	MAKUPC		;[AL]=uppercase([AL])
 	CMP	AL,AH
 	JNE	NTSAME		;branch if not the same filename
+SameNameByte:
 	INC	SI		;bump filename1 pointer
 	INC	DI		;bump filename2 pointer
 	LOOP	CMPLOP		;compare all characters in filenames
@@ -1536,6 +1564,12 @@ KILL2:	POP	DX		;DX points to FCB
 				;jumps to error if file is now opened
 	POP	DX		;DX points to FCB
 	CALLOS	C_DELE		;Delete file
+        or al,al
+        jz KillDone
+        call SaveDosError
+        mov dl,75D              ; Path/File access error
+        jmp ERROR
+KillDone:
 	POP	BX		;text pointer
 	RET	
 

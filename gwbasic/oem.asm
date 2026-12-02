@@ -474,7 +474,51 @@ NSETCX: cmp CRTMOD,0dh
         push bx
         or bx,bx
         jz EgaSpanDone
-EgaSpan: call SETC
+EgaSpan:
+        cmp PIXBTS,4
+        jne SpanPixel
+        test byte ptr PIXOFS,7
+        jnz SpanPixel
+        cmp bx,8D
+        jb SpanPixel
+        ; A full byte covers eight pixels on every plane. Only the two
+        ; unaligned ends need latch reads to preserve neighboring pixels.
+        push es
+        push di
+        push dx
+        push cx
+        push bx
+        call EgaByteAddress
+        mov di,bx
+        pop bx
+        mov cx,bx
+        and bx,7
+        sub cx,bx
+        add PIXOFS,cx
+        adc ATRMSK,0
+        shr cx,1
+        shr cx,1
+        shr cx,1
+        mov dx,3ceh
+        mov ax,0205h
+        out dx,ax
+        mov ax,0ff08h
+        out dx,ax
+        mov al,ATRPAT
+        cld
+        rep stosb
+        mov ax,0005h
+        out dx,ax
+        pop cx
+        pop dx
+        pop di
+        pop es
+        or bx,bx
+        jnz SpanPixel
+        sub PIXOFS,1            ; Leave the cursor on the last pixel drawn.
+        sbb ATRMSK,0
+        jmp short EgaSpanDone
+SpanPixel: call SETC
         dec bx
         jz EgaSpanDone
         add PIXOFS,1
@@ -1499,19 +1543,7 @@ EgaPixel:
         push cx
         push dx
         push ax
-        mov bx,PIXOFS
-        mov cl,3
-        shr bx,cl
-        mov al,ATRMSK
-        xor ah,ah
-        mov cl,13D
-        shl ax,cl
-        or bx,ax
-        xor ax,ax
-        mov es,ax
-        add bx,es:[44eh]        ; PAGHAK maintains the active page base.
-        mov ax,0a000h
-        mov es,ax
+        call EgaByteAddress
         mov cl,byte ptr PIXOFS
         and cl,7
         mov ch,80h
@@ -1551,6 +1583,21 @@ EgaPixelDone:
         pop cx
         pop bx
         pop es
+        ret
+EgaByteAddress:
+        mov bx,PIXOFS
+        mov cl,3
+        shr bx,cl
+        mov al,ATRMSK
+        xor ah,ah
+        mov cl,13D
+        shl ax,cl
+        or bx,ax
+        xor ax,ax
+        mov es,ax
+        add bx,es:[44eh]        ; PAGHAK maintains the active page base.
+        mov ax,0a000h
+        mov es,ax
         ret
 EgaPlaneMask db 0,3,0ch,0fh
 EgaBiosPixel:

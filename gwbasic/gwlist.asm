@@ -393,8 +393,30 @@ LISELX:	POP	AX		; POP PSW
 	SAHF
 	RET	
 
+DSEG segment public 'DATASG'
+ListToken dw 0
+ListChar dw 0
+DSEG ends
+
+; Expand an error line and return the BUF address corresponding to token AX.
+; Zero means the parser location was outside the displayed tokens.
+        public ErrorBuf
+ErrorBuf:
+        or ax,ax
+        jz EditBufReady
+        cmp ax,[bx-4]           ; Next line pointer bounds the token search.
+        jb EditBufReady
+        xor ax,ax
+EditBufReady:
+        mov ListToken,ax
+        mov ListChar,0
+        call ExpandLine
+        mov di,ListChar
+        ret
+
 PUBLIC	BUFLIN
-BUFLIN:	MOV	CX,OFFSET BUF	;GET START OF TEXT BUFFER
+BUFLIN: mov ListToken,0
+ExpandLine: MOV	CX,OFFSET BUF	;GET START OF TEXT BUFFER
 	MOV	DH,LOW OFFSET BUFLEN	;GET ITS LENGTH INTO [D]
 	XOR	AL,AL		;SET MODE OF DECRUNCH
 	MOV	BYTE PTR DORES,AL	;BIT0 IS QUOTE BIT1 IS DATA BIT2 IS REM
@@ -410,6 +432,10 @@ PLOOP:	INC	CX		;INCREMENT DEPOSIT PTR.
 	RET			;IF BUFFER FULL, RETURN
 PUBLIC	PLOOP2
 PLOOP2:
+        cmp bx,ListToken
+        ja ListNext
+        mov ListChar,cx
+ListNext:
 	MOV	AL,BYTE PTR [BX]	;GET CHAR FROM BUF
 	OR	AL,AL		;SET CC'S
 	MOV	DI,CX

@@ -308,6 +308,12 @@ def command_result(n, tag, work):
     return result
 
 
+def install_error_device(folder, data):
+    driver = folder / "gwdev.sys"
+    command("nasm", "-f", "bin", root / "test/gwdev.asm", "-o", driver)
+    install(data, driver, "GWDEV.SYS")
+
+
 def pce_group(ids, folder, image, data):
     requested = ids
     separate = [n for n in ids if n in command_inputs]
@@ -316,10 +322,13 @@ def pce_group(ids, folder, image, data):
         prepare_group(ids, folder, data)
     prepare_commands(separate, folder, data)
     if {46, 231, 232}.intersection(ids):
-        driver = folder / "gwdev.sys"
-        command("nasm", "-f", "bin", root / "test/gwdev.asm", "-o", driver)
-        install(data, driver, "GWDEV.SYS")
+        install_error_device(folder, data)
         (folder / "audit.cfg").write_text("DEVICE=B:\\GWDEV.SYS\n")
+    if 46 in ids:
+        put(data, folder, "NEST.BAS", (root / "test/gwnested.bas").read_text())
+        put(data, folder, "NEST.IN", "SYSTEM\nSYSTEM\n")
+    if 396 in ids:
+        put(data, folder, "CTS.BAS", (root / "test/gwcts.bas").read_text())
     batch = folder / "audit.bat"
     # The nested critical error in case 46 leaves EXTERR set across RUN in
     # 3.23. Start the following fixture in a fresh interpreter on the same boot.
@@ -328,7 +337,7 @@ def pce_group(ids, folder, image, data):
         starts.append(ids.index(46) + 1)
     commands = ["b:", "date 01-03-2001"]
     if set(requested) == grouped | command_inputs.keys():
-        commands.insert(0, "REM @seconds 45")
+        commands.insert(0, "REM @seconds 55")
     serial = bool({233, 395, 396, 397, 398}.intersection(ids))
     if serial:
         commands.append("ctty con")  # Release COM1 while BASIC configures the UART.
@@ -339,6 +348,11 @@ def pce_group(ids, folder, image, data):
         if ids:
             commands.append(f"ren GROUP.OUT {version}.OUT")
         tag = version[0]
+        if 396 in ids:
+            commands += [f"{version} CTS.BAS", f"ren CTS.OUT {tag}CTS.OUT"]
+        if 46 in ids:
+            commands += [f"{version} NEST.BAS <NEST.IN >{tag}NEST.LOG",
+                         f"ren NEST.OUT {tag}NEST.DAT"]
         for n in separate:
             if n == 277:
                 commands.append(f"{version} <C277.IN >{tag}277.OUT")
@@ -370,6 +384,21 @@ def pce_group(ids, folder, image, data):
                            (work / "pce.log").read_text(errors="replace")[-2000:])
     results = []
     for version in ("ref", "exe"):
+        if 396 in ids:
+            report = read(work / "b.img", version[0] + "CTS.OUT")
+            # Columns are CTS high, received H, CTS low, PUT error, received L.
+            allowed = [["16", "72", "0", "24", "0"]]
+            if version == "ref":
+                allowed.append(["16", "72", "0", "0", "76"])
+            if not report or report.split() not in allowed:
+                raise RuntimeError(f"{version} CTS transition: {report!r}")
+        if 46 in ids:
+            tag = version[0]
+            for ext, expected in (("LOG", "Syntax error\nSyntax error"),
+                                  ("DAT", " 27  30 \n 27  110 ")):
+                observed = read(work / "b.img", f"{tag}NEST.{ext}")
+                if observed != expected:
+                    raise RuntimeError(f"{version} nested error {ext}: {observed!r}")
         rows = dict(zip(ids, group_results(ids, work / "b.img", version + ".OUT"))) if ids else {}
         rows.update((n, command_result(n, version[0], work)) for n in separate)
         results.append([rows[n] for n in requested])
@@ -536,6 +565,10 @@ def main():
             for name in ("LONGNAME.TXT", "MATCH1.BAS", "MATCH12.BAS", "NOEXT"):
                 install(template, folder / "SAMPLE.TXT", "GWFILES/" + name)
         if live_editor:
+            if 294 in ids:
+                install_error_device(folder, data)
+                put(template, folder, "CONFIG.SYS", read(template, "CONFIG.SYS") +
+                    "\nDEVICE=B:\\GWDEV.SYS\n")
             ref_results, exe_results = gweditpce.editor_results(
                 folder, template, data, {n: editor[n] for n in ids}, put, read)
         elif not args.qemu:

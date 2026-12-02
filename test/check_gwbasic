@@ -117,8 +117,14 @@ with tempfile.TemporaryDirectory() as tmp:
         for file in (folder / "seed.com", probe, input_probe, commands, full, folder / "fill.com", lang, prog):
             subprocess.run(["mcopy", "-o", "-i", image, file, "::"], check=True)
         subprocess.run(["mcopy", "-t", "-i", image, root / "test/gwfile.bas", "::GWFILE.BAS"], check=True)
+        subprocess.run(["mcopy", "-t", "-i", image, root / "test/gwcom.bas", "::GWCOM.BAS"], check=True)
+        read_only = folder / "ro.dat"
+        read_only.write_bytes(b"KEEP")
+        subprocess.run(["mcopy", "-i", image, read_only, "::RO.DAT"], check=True)
+        subprocess.run(["mattrib", "-i", image, "+r", "::RO.DAT"], check=True)
         batch = folder / "check.bat"
-        batch.write_text("b:\na:gwbasic a:smoke.bas\na:gwbasic a:gwvideo.bas\n"
+        batch.write_text("b:\na:gwbasic a:gwcom.bas >com.out\nset GWFIXED=Y\n"
+                         "a:gwbasic a:gwcom.bas /I/F:2/S:64 >fixed.out\na:gwbasic a:smoke.bas\na:gwbasic a:gwvideo.bas\n"
                          "a:gwbasic a:gwlang.bas\na:gwbasic /nob <a:gwprog.txt >nul\n"
                          "ctty con\na:seed\na:gwbasic /nob a:probe.bas >stream.txt\n"
                          "a:seed check\nif errorlevel 1 goto screenfail\n"
@@ -134,6 +140,10 @@ with tempfile.TemporaryDirectory() as tmp:
         work = folder / "guest"
         subprocess.run([root / "test/run_tests", batch], cwd=root, check=True,
                        env=dict(os.environ, IMG=str(image), PCE_TEST_WORK=str(work)))
+        for name, expected_line in (("COM.OUT", b"RELOCATED"), ("FIXED.OUT", b"PRESERVED")):
+            output = subprocess.check_output(["mtype", "-i", work / "b.img", "::" + name])
+            if output.splitlines() != [expected_line]:
+                raise SystemExit(f"{name}: unexpected serial result {output!r}")
         check_shared(lambda name: subprocess.check_output(["mtype", "-i", work / "b.img", "::" + name]))
         print("PASS shared MBASIC language, file and program-management cases under DOS")
         lines = subprocess.check_output(["mtype", "-i", work / "b.img", "::LINES.OUT"])
@@ -144,7 +154,7 @@ with tempfile.TemporaryDirectory() as tmp:
         check_text(disk_error, b" 61 \r\n")
         for output in ("PLAIN.OUT", "SHARED.OUT"):
             report = subprocess.check_output(["mtype", "-i", work / "b.img", "::" + output])
-            if report.splitlines() != [b"OPEN FILE PROTECTED", b"HANDLE LIMIT", b"DISK FULL"]:
+            if report.splitlines() != [b"OPEN FILE PROTECTED", b"READ ONLY PROTECTED", b"HANDLE LIMIT", b"DISK FULL"]:
                 raise SystemExit(f"Unexpected file recovery report in {output}: {report!r}")
         for drive, name in (("b.img", "PLAIN.DAT"), ("boot.img", "RETRY.DAT")):
             contents = subprocess.check_output(["mtype", "-i", work / drive, "::" + name])

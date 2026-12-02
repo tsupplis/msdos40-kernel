@@ -71,6 +71,16 @@ with tempfile.TemporaryDirectory() as tmp:
     for label, producer, consumer in (("4.01N-to-ref", build, reference),
                                       ("ref-to-4.01N", reference, build)):
         source = guest(base, label + "-write", producer)
+        (source / "sub").mkdir()
+        sentinel = source / "sub/abcd.ef1"
+        sentinel.write_bytes(b"KEEP")
+        (source / "bounds.bas").write_bytes(dos((root / "test/gwbound.bas").read_text()))
+        result = run(source, ["bounds.bas", "/D"]).stdout
+        if result.splitlines() != [b"COMPLETE"] or sentinel.read_bytes() != b"KEEP":
+            raise SystemExit(f"{label}: file or math boundary failure {result!r}")
+        if report(source, "zone.out") != b"           1.23456789012345                0             1             2 \r\n":
+            raise SystemExit(f"{label}: disk PRINT comma zone")
+        print(f"PASS {label} pathname, large records, disk PRINT and double trig boundaries")
         (source / "source.bas").write_bytes(fixture)
         run(source, commands=dos('LOAD "SOURCE.BAS"\nSAVE "TEXT.BAS",A\n'
                                  'SAVE "TOKEN.BAS"\nSAVE "LOCKED.BAS",P\nSYSTEM\n'))

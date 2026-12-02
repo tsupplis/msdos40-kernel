@@ -1,5 +1,6 @@
 """Compare live GW-BASIC editor screens and BIOS cursor positions in one PCE boot."""
 import os
+from pathlib import Path
 import subprocess
 import time
 
@@ -32,6 +33,15 @@ def key_names(sequence):
 
 def editor_results(folder, boot, data, sequences, put, read):
     batch = ["@echo off", "b:"]
+    if 294 in sequences:
+        for version in ("ref", "exe"):
+            marker = version.upper() + " READY"
+            prefix = f'5 KEY OFF:CLS:PRINT "{marker}"\n'
+            nested = Path(__file__).with_name("gwnested.bas").read_text()
+            put(data, folder, version + "nest.bas", prefix + nested)
+            # Place the unexpected ')' on the second physical screen row.
+            put(data, folder, version + "wrap.bas", prefix + "10 A=1:" + " " * 78 + "B=2+)\n")
+            batch.extend([f"{version} {version}nest.bas", f"{version} {version}wrap.bas"])
     for version in ("ref", "exe"):
         for case in sequences:
             program = f"{version}{case}.bas"
@@ -99,7 +109,7 @@ def editor_results(folder, boot, data, sequences, put, read):
             while True:
                 obs = snapshot(200000)
                 if marker in obs["screen"] and obs["screen"].endswith(ending):
-                    return
+                    return obs
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f"Expected {marker!r}, last capture {obs!r}")
 
@@ -108,6 +118,20 @@ def editor_results(folder, boot, data, sequences, put, read):
 
         try:
             results = [[], []]
+            if 294 in sequences:
+                for version in ("ref", "exe"):
+                    marker = version.upper() + " READY\n"
+                    line = "110 IF ERL=65535 THEN RESUME 140"
+                    diag = "Syntax error in 110\nOk\n"
+                    for message, pos in ((diag + line, [15, 3]),
+                                         (diag + "system\n" + diag + line, [15, 6]),
+                                         ("Syntax error in 10\nOk\n10 A=1:\n     B=2+)", [9, 4])):
+                        screen = marker + message
+                        obs = expect(screen, ending=screen)
+                        if obs != {"screen": screen, "cursor": pos}:
+                            raise RuntimeError(f"{version} error editor: expected {pos}, got {obs!r}")
+                        for k in ("esc", *"system", "Return"):
+                            key(k)
             for version, observations in zip(("ref", "exe"), results):
                 for case, sequence in sequences.items():
                     ready = f"{version[0].upper()}{case:04d}"

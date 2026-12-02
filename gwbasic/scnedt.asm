@@ -391,8 +391,24 @@ ERED5:
 	MOV	BYTE PTR F_EDIT,LOW 1	; SET FLAG INDICATING IN EDIT MODE
 				; (FORCES OPEN LINES DURING LIST)
 				; (AND TELLS INLIN TO START AT BEGIN OF LOGICAL)
-	CALL	BUFLIN		; PUT LINE IN BUF AND SET UP HLPBFA
-	MOV	BX,OFFSET BUF
+        extrn ErrorBuf:near,MarkEditCursor:near
+        xor ax,ax
+        xchg ax,ErrorAt
+        call ErrorBuf
+        mov bx,offset BUF
+        or di,di
+        jz EditRemainder
+        ; Render the prefix with the ordinary listing code, including tabs and wraps.
+        xor ax,ax
+        xchg al,[di]
+        push ax
+        push di
+        call LISPRT
+        call MarkEditCursor
+        pop bx
+        pop ax
+        mov [bx],al
+EditRemainder:
 	CALL	LISPRT		; PRINT THE LINE AND SET UP HLPCSR
 	MOV	BL,BYTE PTR CSRY
 	MOV	BH,BYTE PTR CSRX
@@ -434,14 +450,22 @@ DSEG	ENDS
 ;AUTOMATIC EDIT FOR ERRORS
 ;
 PUBLIC	ERREDT
-ERREDT:	MOV	BYTE PTR ERRFLG,AL	; Reset the flag to call edit
+DSEG segment public 'DATASG'
+        extrn SyntaxToken:word
+ErrorAt dw 0
+DSEG ends
+ERREDT: mov ax,SyntaxToken
+        mov ErrorAt,ax
+        xor al,al
+	MOV	BYTE PTR ERRFLG,AL	; Reset the flag to call edit
 	MOV	DX,WORD PTR ERRLIN	; Get the line number
 ERRED2:	CMP	DX,177777O	; See if it was direct
 	JZ	ERRED3		; Go back if direct
 	OR	DX,DX
 	JZ	ERRED3		; Go back if zero
 	JMP	EREDIT
-ERRED3:	RET	
+ERRED3: mov ErrorAt,0
+        ret	
 	SUBTTL  ASCII LOAD and SAVE line handler
 
 

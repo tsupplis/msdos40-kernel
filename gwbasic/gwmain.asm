@@ -453,6 +453,18 @@ PUBLIC	TMERR
 TMERR:	MOV	DL,LOW OFFSET ERRTM	;TYPE MISMATCH ERROR
 PUBLIC	ERROR
 ERROR:
+DSEG segment public 'DATASG'
+        extrn SyntaxToken:word
+DSEG ends
+        mov ax,bx
+        cmp ax,offset NUMCON    ; Numeric rescans use two synthetic text bytes.
+        jb HaveErrorToken
+        cmp ax,offset NUMCON+1
+        ja HaveErrorToken
+        mov ax,CONTXT
+        dec ax                  ; Last byte of the constant in program text.
+HaveErrorToken:
+        mov SyntaxToken,ax
 	XOR	AL,AL
 	MOV	BYTE PTR NLONLY,AL	;Clear Don't close files flag
 DSEG	SEGMENT PUBLIC 'DATASG'

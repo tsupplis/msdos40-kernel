@@ -1038,6 +1038,9 @@ CPMEXT	LABEL WORD
 				;MSDOS 2.0 exit must be made through the 
 				;initialization segment prefix - not at CS:0
 				;for .EXE files.
+; Parser location for the automatic syntax-error editor.
+PUBLIC SyntaxToken
+SyntaxToken dw 0
 PUBLIC	NAMCNT
 NAMCNT	LABEL WORD
 	DB	1 DUP(?)	;THE NUMBER OF CHARACTER BEYOND #2 IN A VAR NAME

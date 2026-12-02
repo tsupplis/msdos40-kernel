@@ -85,7 +85,7 @@ ENDM
 
 	ROFFST	DATOFS,DATPSC	;Operating System interface buffer
 	ROFFST	FD_SIZ,2	;variable record length for random files
-	ROFFST	FD_PHY,2	;reserved in the BASIC file block layout
+	ROFFST	FD_LOGHI,2	;high word of random disk record number
 	ROFFST	FD_LOG,2	;current logical record number
 	ROFFST	FD_CHAR,1	;DOS character device (disk backend)
 	ROFFST	FD_OPS,2	;current output position for sequential I/O
