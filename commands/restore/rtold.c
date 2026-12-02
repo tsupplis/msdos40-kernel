@@ -17,7 +17,6 @@
 extern BYTE rtswitch;
 extern BYTE control_flag;
 extern BYTE control_flag2;
-extern BYTE far *buf_pointer;
 extern unsigned src_file_handle;
 extern struct FileFindBuf filefindbuf;
 extern struct  subst_list sublist;				      /*;AN000;6 Message substitution list */

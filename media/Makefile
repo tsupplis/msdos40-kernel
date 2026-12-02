@@ -59,8 +59,8 @@ DEV_EXAMPLES = $(addprefix $(SDK)/examples/,c/Makefile c/hello.c asm/Makefile as
 
 # The four 360 KB file groups also define the two 720 KB volumes.
 byname = $(foreach name,$(1),$(filter %/$(name).com %/$(name).exe,$(CMD_FILES)))
-SYS1 = $(call byname,edit append assign attrib backup chkdsk comp debug diskcomp diskcopy)
-SYS2 = $(call byname,edlin exe2bin fastopen fc fdisk find format graftabl graphics help join keyb label deltree move loadfix mem mode more nlsfunc print recover)
+SYS1 = $(call byname,edit append assign attrib backup chkdsk debug diskcomp diskcopy)
+SYS2 = $(call byname,comp edlin exe2bin fastopen fc fdisk find format graftabl graphics help join keyb label deltree move loadfix mem mode more nlsfunc print recover)
 EXTRA3 = $(SELECT_FILES) $(filter %/graphics.pro %/ansi.sys %/country.sys %/display.sys,$(EXTRA_FILES))
 SYS3 = $(filter-out $(SYS1) $(SYS2),$(CMD_FILES)) $(EXTRA3)
 SYS4 = $(filter-out $(EXTRA3),$(EXTRA_FILES)) $(FULL_FILES)

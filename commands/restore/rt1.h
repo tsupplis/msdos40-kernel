@@ -209,6 +209,7 @@ struct file_info
     unsigned attrib;		/* file attribute */
     unsigned ftime;		/* time when the file was created  */
     unsigned fdate;		/* date when the file was created  */
+    DWORD total_size;       /* Full CONTROL-format file length across all parts. */
     unsigned long  partsize;	/* part size of the file   */
     unsigned long  offset;	/* offset of the file in backup.xxx  */
     BYTE curdir[MAXPATH];	/* current directory of the destination disk.*/

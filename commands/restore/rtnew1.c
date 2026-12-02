@@ -27,7 +27,6 @@ unsigned short num_fh_in_buf_processed; /* Number of FH in the buffer that have 
 struct file_header_new far *fheadnew;	/* Global pointer to FH      /* !wrw */
 
 
-BYTE fileheader_length; 	/*;AN000;3 Length of a file header */
 
 extern BYTE rtswitch;
 extern BYTE control_flag;
@@ -83,7 +82,7 @@ BYTE	 *dir_path;
 	while ((*done_searching == FALSE) && (*found == FALSE))
 	 {
 	   temp_path[0] = '\\';
-	   for (i = 0; i <= (MAXPATH-2); ++i)
+	   for (i = 0; i < sizeof(dirblk->path); ++i)
 	      temp_path[i+1] = dirblk->path[i];
 
 	   temp_path[MAXPATH-1] = NULLC;
@@ -104,7 +103,7 @@ BYTE	 *dir_path;
 	       {
 		 read_in_next_dirblock();				     /* !wrw */
 		 temp_path[0] = '\\';
-		 for (i = 0; i <= (MAXPATH-2); ++i)
+		 for (i = 0; i < sizeof(dirblk->path); ++i)
 		     temp_path[i+1] = dirblk->path[i];
 		 temp_path[MAXPATH-1] = NULLC;
 		 continue;
@@ -223,6 +222,7 @@ BYTE	 *dir_path;
 	      finfo->fdate = fheadnew->fdate;
 	      finfo->attrib = fheadnew->attrib;
 	      finfo->partsize = fheadnew->partsize;
+              finfo->total_size = fheadnew->flength;
 	      finfo->offset = fheadnew->offset;
 
 	      if ((fheadnew->flag & EXT_ATTR_FLAG) == EXT_ATTR_FLAG)	      /*;AN000;3*/
@@ -298,7 +298,7 @@ BYTE *dir_path;
 	strcpy(dir_path,"no path from fnext");
 
 	temp_path[0] = '\\';
-	for (i = 0; i <= (MAXPATH-2); ++i)
+	for (i = 0; i < sizeof(dirblk->path); ++i)
 	    temp_path[i+1] = dirblk->path[i];
 
 	temp_path[MAXPATH-1] = NULLC;
@@ -350,8 +350,9 @@ BYTE *dir_path;
 	      if (fspecmatch(infspec,temp_fname)==TRUE)
 	       {
 		 *found = TRUE;
-		 for (i = 0; i <= (MAXPATH-2); ++i)
+		 for (i = 0; i < sizeof(dirblk->path); ++i)
 		   dir_path[i] = dirblk->path[i];
+                 dir_path[i] = 0;
 		 break;
 	       }
 	      else	 /*if this file header is not the right one*/
@@ -458,170 +459,51 @@ BYTE	 *dir_path;
 /*		Reads in a directory block
 /*		Figures out if it was put there by DOS 3.3 or 4.0
 /*********************************************************************/
-void read_in_next_dirblock()					     /* !wrw */
+static DWORD dir_offset;
+
+static void bad_control(void)
 {
+    display_it(SOURCE_NO_BACKUP_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);
+    unexperror(NOBACKUPFILE);
+}
 
-	WORD retcode;		/* return code save area */	     /* !wrw */
-	WORD read_count;	/* num bytes read in	 */	     /* !wrw */
-	DWORD file_pointer;	/* current file pointer, returned by lseek  !wrw */
-
-	retcode =						     /* !wrw */
-	  DOSCHGFILEPTR 					     /* !wrw */
-	   (							     /* !wrw */
-	    control_file_handle,	/* Handle */		     /* !wrw */
-	    russ_dir_block.nextdb,	/* New location */	     /* !wrw */
-	    (BYTE)0,			/* MOVE METHOD */	     /* !wrw */
-	    (DWORD far *)&file_pointer				     /* !wrw */
-	   );							     /* !wrw */
-
-	retcode =
-	  DOSREAD
-	   (							     /* !wrw */
-	    control_file_handle,				     /* !wrw */
-	    (char far *)&russ_dir_block,			     /* !wrw */
-	    (unsigned short)DIRBLKLEN,				     /* !wrw */
-	    (unsigned far *)&read_count 			     /* !wrw */
-	   );							     /* !wrw */
-								     /* !wrw */
-	if (retcode != NOERROR) 				     /* !wrw */
-	 {							     /* !wrw */
-	  display_it(SOURCE_NO_BACKUP_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG); /*;AN000;6*/
-	  unexperror(NOBACKUPFILE);				     /* !wrw */
-	 }
-
-	got_first_fh = FALSE;					     /* !wrw */
-	get_fileheader_length();	/*;AN000;3*/
-
-	return; 						     /* !wrw */
-}								     /* !wrw */
-
-
-/*********************************************************************/
-/*
-/*	SUBROUTINE NAME: read_in_first_dirblock
-/*
-/*	FUNCTION:
-/*		Reads in the first directory block
-/*		Figures out if it was put there by DOS 3.3 or 4.0
-/*********************************************************************/
-
-void read_in_first_dirblock()					     /* !wrw */
+static void read_control(void *record, WORD size)
 {
+    WORD count;
+    if (DOSREAD(control_file_handle,(char far *)record,size,(unsigned far *)&count)
+        || count != size)
+        bad_control();
+}
 
-WORD retcode;		/* return code save area */	     /* !wrw */
-WORD read_count;	/* num bytes read in	 */	     /* !wrw */
-
-   /********************************************************************/
-   /* READ DIRECTORY_BLOCK INTO STATIC DATA AREA		       */
-   /********************************************************************/
-
-      retcode = DOSREAD(					     /* !wrw */
-		  control_file_handle,				     /* !wrw */
-		  (char far *)&russ_dir_block,			     /* !wrw */
-		  (unsigned short)DIRBLKLEN,			     /* !wrw */
-		  (unsigned far *)&read_count			     /* !wrw */
-		 );						     /* !wrw */
-
-	if (retcode != 0)					     /* !wrw */
-	 {							     /* !wrw */
-	  display_it(SOURCE_NO_BACKUP_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG); /*;AN000;6*/
-	  unexperror(NOBACKUPFILE);				     /* !wrw */
-	 }
-
-	got_first_fh = FALSE;					     /* !wrw */
-	get_fileheader_length();	/*;AN000;3*/
-
- return;	/* end subroutine */				     /* !wrw */
-}								     /* !wrw */
-
-/**************************************************************/
-/*
-/*	SUBROUTINE: get_fileheader_length
-/*
-/*	FUNCTION:   Gets the length of a file header
-/*		    Sets BACKUP_LEVEL to indicate which
-/**************************************************************/
-void get_fileheader_length()
+void read_in_next_dirblock()
 {
-	WORD retcode;			/*;AN000;3*/
-	WORD read_count;		/*;AN000;3*/
-	DWORD file_position;		/*;AN000;3*/
+    DWORD position;
+    if (russ_dir_block.nextdb <= dir_offset ||
+        DOSCHGFILEPTR(control_file_handle,russ_dir_block.nextdb,0,(DWORD far *)&position))
+        bad_control();
+    read_in_first_dirblock();
+}
 
-			/* Save current file pointer */
-	retcode =					/*;AN000;3*/
-	  DOSCHGFILEPTR 				/*;AN000;3*/
-	   (						/*;AN000;3*/
-	    control_file_handle,	/* Handle */	/*;AN000;3*/
-	    (DWORD)0,			/* New location *//*;AN000;3*/
-	    (BYTE)1,			/* MOVE METHOD *//*;AN000;3*/
-	    (DWORD far *)&file_position 		/*;AN000;3*/
-	   );						/*;AN000;3*/
+void read_in_first_dirblock()
+{
+    if (DOSCHGFILEPTR(control_file_handle,0L,1,(DWORD far *)&dir_offset))
+        bad_control();
+    read_control(&russ_dir_block, DIRBLKLEN);
+    if (russ_dir_block.dblength != DIRBLKLEN)
+        bad_control();
+    got_first_fh = FALSE;
+}
 
-	if (retcode != 0)				/*;AN000;3*/
-	 {						/*;AN000;3*/
-	  display_it(SOURCE_NO_BACKUP_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG); /*;AN000;6*/
-	  unexperror(NOBACKUPFILE);			/*;AN000;3*/
-	 }
-
-			/* Read in file header length*/
-      retcode = 					/*;AN000;3*/
-       DOSREAD						/*;AN000;3*/
-	(						/*;AN000;3*/
-	  control_file_handle,				/*;AN000;3*/
-	  (char far *)&fileheader_length,		/*;AN000;3*/
-	  (unsigned short)2,				/*;AN000;3*/
-	  (unsigned far *)&read_count			/*;AN000;3*/
-	 );						/*;AN000;3*/
-
-	if (retcode != 0 || read_count != 2)		/*;AN000;3*/
-	 {						/*;AN000;3*/
-	  display_it(SOURCE_NO_BACKUP_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG); /*;AN000;6*/
-	  unexperror(NOBACKUPFILE);			/*;AN000;3*/
-	 }
-
-			/* Reset file pointer */
-	retcode =					/*;AN000;3*/
-	  DOSCHGFILEPTR 				/*;AN000;3*/
-	   (						/*;AN000;3*/
-	    control_file_handle,	/* Handle */	/*;AN000;3*/
-	    file_position,		/* New location *//*;AN000;3*/
-	    (BYTE)0,			/* MOVE METHOD *//*;AN000;3*/
-	    (DWORD far *)&file_position 		/*;AN000;3*/
-	   );						/*;AN000;3*/
-
-	return;
-}	/* end get_fileheader_length() */
-
-
-/*   0 */
-/**************************************************************/
-/*
-/*	SUBROUTINE: read_in_a_fileheader
-/*
-/*	FUNCTION:   Reads in a file header
-/*
-/**************************************************************/
-void read_in_a_fileheader()					     /* !wrw */
-{								     /* !wrw */
-WORD retcode;		/* return code save area */	     /* !wrw */
-WORD read_count;	/* num bytes read in	 */	     /* !wrw */
-
-   retcode = DOSREAD						     /* !wrw */
-     (								     /* !wrw */
-      control_file_handle,					     /* !wrw */
-      (char far *)&russ_file_header,				     /* !wrw */
-      fileheader_length,					     /* !wrw */
-      (unsigned far *)&read_count				     /* !wrw */
-     ); 							     /* !wrw */
-
-   if (retcode != NOERROR)					     /* !wrw */
-    {								     /* !wrw */
-      display_it(SOURCE_NO_BACKUP_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);   /*;AN000;6*/
-      unexperror(NOBACKUPFILE); 				     /* !wrw */
-    }								     /* !wrw */
-
-    got_first_fh = TRUE;					     /* !wrw */
-    fheadnew = (struct file_header_new far *)&russ_file_header;      /* !wrw */
-
-return; 							     /* !wrw */
-}								     /* !wrw */
+void read_in_a_fileheader()
+{
+    BYTE size;
+    read_control(&size, 1);
+    if (size != FHEADLEN33 && size != FHEADLEN34)
+        bad_control();
+    russ_file_header.fhlength = size;
+    read_control((BYTE *)&russ_file_header + 1, size-1);
+    if (size == FHEADLEN33 && (russ_file_header.flag & EXT_ATTR_FLAG))
+        bad_control();
+    got_first_fh = TRUE;
+    fheadnew = (struct file_header_new far *)&russ_file_header;
+}

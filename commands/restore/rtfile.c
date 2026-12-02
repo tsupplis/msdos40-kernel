@@ -19,12 +19,11 @@ extern BYTE rtswitch;
 extern BYTE control_flag;
 extern BYTE control_flag2;
 extern BYTE filename[12];
-extern BYTE far *buf_pointer;
 extern char far *control_buf_pointer;
 extern unsigned int  done_searching;				     /* !wrw */
 extern unsigned int numentry;
 
-unsigned dest_file_handle;
+unsigned dest_file_handle = 0xffff;
 extern unsigned src_file_handle;
 extern unsigned control_file_handle;				     /* !wrw */
 BYTE dest_file_spec[MAXFSPEC+3];
@@ -52,6 +51,12 @@ extern struct  subst_list sublist;				      /*;AN000;6 Message substitution list
 /*	      its original value.					    */
 /*									    */
 /********************** END OF SPECIFICATIONS *******************************/
+
+static void bad_part(void)
+{
+    display_it(NOT_ABLE_TO_RESTORE_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);
+    unexperror(NOBACKUPFILE);
+}
 
 void restore_a_file(finfo,dinfo,bufsize,control_bufsize,	 /* wrw! */
 	       fheadnew,dheadold,dheadnew,
@@ -90,24 +95,21 @@ void restore_a_file(finfo,dinfo,bufsize,control_bufsize,	 /* wrw! */
 
     BYTE outstring[MAXPATHF+2];
     WORD   retcode;
-    DWORD iterate_num;
-    DWORD i;			/* wrw! */
+    WORD request;
     WORD numread;
     WORD numwrite;
-    DWORD int remainder;
     DWORD part_size;
     WORD file_seq_num = 1;  /*when this routine is called, the first
 			       part of the file already get check against the
 			       file sequence number */
     BYTE   file_tobe_opened[MAXFSPEC+2];
     WORD   found = FALSE;
-    WORD   *dirptr;
-    WORD   *flptr;
+    WORD far *dirptr, far *flptr;
     WORD   read_count;
     DWORD  newptr;
     WORD   next_file_pointer;
     unsigned int dnum;
-    DWORD  temp_offset;
+    DWORD start, remaining = finfo->total_size;
 
     BYTE   my_own_dirpath[MAXPATH];
     int    x;							      /*;AN000;8*/
@@ -119,122 +121,49 @@ void restore_a_file(finfo,dinfo,bufsize,control_bufsize,	 /* wrw! */
 	dest_file_spec[2] = NULLC;
 	strcat(dest_file_spec,finfo->fname);
 
-	/*********************************************************************/
-	/* Open destination file, and chdir the the path where the dest file */
-	/* going to reside.  If the path is not there, then create the path. */
-	/* If file sharing error, exit this routine			     */
-	/*********************************************************************/
-		/*open_dest_file*/
-	retcode=open_dest_file(finfo,destd);
+        for (;;) {
+            /* Validate the data range before creating output for the first part. */
+            if (DOSCHGFILEPTR(src_file_handle,0L,2,(DWORD far *)&newptr))
+                bad_part();
+            start = 0;
+            part_size = finfo->partsize;
+            if (set_reset_test_flag(&control_flag,OLDNEW,TEST) == TRUE) {
+                if (part_size < HEADLEN) bad_part();
+                start = HEADLEN;
+                part_size -= HEADLEN;
+            } else {
+                start = finfo->offset;
+                if (finfo->partsize > remaining ||
+                    ((finfo->fflag & LAST_PART) && finfo->partsize != remaining))
+                    bad_part();
+                remaining -= finfo->partsize;
+            }
+            if (start > newptr || part_size > newptr-start)
+                bad_part();
+            if (file_seq_num == 1) {
+                if (open_dest_file(finfo,destd) != TRUE) {
+                    display_it(FILE_CREATION_ERROR,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);
+                    usererror(CREATIONERROR);
+                }
+                set_reset_test_flag(&control_flag,PARTIAL,SET);
+            }
 
-		/*if file sharring error, exit this subroutine*/
-	if (retcode == FALSE)
-	  display_it(FILE_CREATION_ERROR,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG); /*;AN000;6*/
-	 else
-	 {
-	    /*setflag PARTIAL*/
-	    set_reset_test_flag(&control_flag,PARTIAL,SET);
-
-	    /*********************************************************************/
-	    /* This loop will be processed once for each part of the source file */
-	    /*********************************************************************/
-	    for ( ; ; )
-	     {
-
-	       /*********************************************************************/
-	       /* compare source file size and buf size to determine the	    */
-	       /*	    iteration of reading and writing			    */
-	       /*********************************************************************/
-	       part_size = finfo->partsize;
-	       /*if old*/
-	       if (set_reset_test_flag(&control_flag,OLDNEW,TEST)==TRUE)
-		part_size = part_size - HEADLEN;
-
-	       iterate_num = part_size / bufsize;
-	       /*if remain of of filesize/bufsize != 0, add 1 to iterate_num*/
-		    remainder = part_size % bufsize;
-		    if (remainder > 0)
-		       ++iterate_num;
-
-	       /*********************************************************************/
-	       /*loop through each of the iteration				    */
-	       /*********************************************************************/
-	       for (i = 1; i <= iterate_num; ++i)
-		{
-		   /***************************************************************/
-		   /* if old format, read from the beginning of the source file   */
-		   /***************************************************************/
-		   /*read source file (new and old have different pointer)*/
-		   if (set_reset_test_flag(&control_flag,OLDNEW,TEST) == TRUE)
-		    {
-		      retcode = DOSREAD( src_file_handle,
-				(char far *)&buf_pointer[0],
-				(unsigned)bufsize,
-				(unsigned far *)&numread);
-
-		      if (retcode != 0)
-		       {
-			com_msg(retcode);
-			unexperror(retcode);
-		       }
-		    }
-		   else
-		    { /*new format*/
-		   /***************************************************************/
-		   /* if new format, search backup.xxx for the file to be restored*/
-		   /* and read it.						  */
-		   /***************************************************************/
-		      temp_offset = finfo->offset + bufsize * (i - 1);
-		      retcode =
-			DOSCHGFILEPTR
-			  (src_file_handle,
-			   (DWORD) temp_offset,
-			   (unsigned) 0,
-			   (DWORD far *) &newptr
-			  );
-
-		      if (i == iterate_num)
-			{
-			  part_size = part_size - bufsize * (iterate_num -1);
-			  retcode =
-			   DOSREAD
-			     ( src_file_handle,
-			       (char far *)&buf_pointer[0],
-			       (unsigned)part_size,
-			       (unsigned far *)&numread
-			     );
-			}
-		       else
-			{
-			  retcode =
-			   DOSREAD
-			     (src_file_handle,
-			      (char far *)&buf_pointer[0],
-			      (unsigned)bufsize,
-			      (unsigned far *)&numread
-			     );
-
-			}  /*end of i == iterate_num */
-		}  /*end of new format */
-
-		   /*************************************************************/
-		   /* write to dest file					*/
-		   /*************************************************************/
-		    retcode =
-		     DOSWRITE
-		       (dest_file_handle,
-			(char far *)&buf_pointer[0],
-			(unsigned) numread,
-			(unsigned far *) &numwrite
-		       );
-
-		   /*************************************************************/
-		   /*if the num of bytes read != num of bytes write		*/
-		   /* call dos_write_error to find out why			*/
-		   /*************************************************************/
-		   if (numread != numwrite)
-		    dos_write_error(bufsize,destd);
-	       }
+            if (DOSCHGFILEPTR(src_file_handle,start,0,(DWORD far *)&newptr))
+                bad_part();
+            while (part_size) {
+                request = (WORD)(part_size < bufsize ? part_size : bufsize);
+                retcode = DOSREAD(src_file_handle,(char far *)buf_pointer,request,
+                                  (unsigned far *)&numread);
+                if (retcode || !numread || numread > request) {
+                    display_it(NOT_ABLE_TO_RESTORE_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);
+                    unexperror(retcode ? retcode : NOBACKUPFILE);
+                }
+                retcode = DOSWRITE(dest_file_handle,(char far *)buf_pointer,numread,
+                                   (unsigned far *)&numwrite);
+                if (retcode) { com_msg(retcode); unexperror(retcode); }
+                if (numread != numwrite) dos_write_error((DWORD)(numread-numwrite),destd);
+                part_size -= numread;
+            }
 	       /*end iteration loop*/
 
 	       /*****************************************************************/
@@ -395,10 +324,10 @@ void restore_a_file(finfo,dinfo,bufsize,control_bufsize,	 /* wrw! */
 		       file_seq_num, srcd, destd, infspec, inpath, dnumwant
 		     );
 
-		  if (retcode != 0)
+                  if (retcode != TRUE)
 		   {
 		     display_it(NOT_ABLE_TO_RESTORE_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG); /*;AN000;6*/
-		     unexperror(retcode);
+                        unexperror(FILESEQERROR);
 		   }
 
 		  /*****************************************************************/
@@ -424,7 +353,7 @@ void restore_a_file(finfo,dinfo,bufsize,control_bufsize,	 /* wrw! */
 		      (WORD far **) &flptr, &numentry, my_own_dirpath
 		    );							   /* wrw! */
 
-		  while (retcode != 0 )
+		  if (retcode != TRUE || found != TRUE)
 		   {
 		     display_it(NOT_ABLE_TO_RESTORE_FILE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG); /*;AN000;6*/
 		     unexperror(CREATIONERROR);
@@ -592,7 +521,6 @@ void restore_a_file(finfo,dinfo,bufsize,control_bufsize,	 /* wrw! */
 	    /*set FOUNDFILE flag					    */
 	    /****************************************************************/
 	    set_reset_test_flag(&control_flag,FOUND,SET);
-	 } /* end of if open destination file get file sharing error */
 
 } /*end of restore_a_file subroutine*/
 

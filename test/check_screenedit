@@ -88,14 +88,24 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                 type_text("aaaa")
                 expect(label + " " + "a" * count, anywhere=True)
 
+        def find_needle():
+            key("+Ctrl f -Ctrl")
+            expect("Find:")
+            # Each prefix scans the large file and can preview the same line.
+            query = ""
+            for ch in "needle":
+                key(ch)
+                query += ch
+                expect("Find: " + query)
+            expect("Ln 1802/1803 Col 1", anywhere=True)
+
         try:
             expect("Ctrl-S Save", anywhere=True)
             expect("hello   world", anywhere=True)
             # "needle" moves the preview to line 1802. The final byte misses.
-            key("+Ctrl f -Ctrl")
-            type_text("needle")
-            expect("Ln 1802/", anywhere=True)
+            find_needle()
             key("z")
+            expect("Find: needlez")
             key("Return")
             expect("Text not found.", anywhere=True)
             expect("Ln 1/1803 Col 1", anywhere=True)
@@ -149,12 +159,12 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             key("Delete")
             key("Backspace")
             expect("hello   worlx", anywhere=True)
-            key("+Ctrl f -Ctrl")
-            type_text("needle")
-            expect("Ln 1802/", anywhere=True)
+            find_needle()
             key("Return")
+            expect("Ln 1802/1803 Col 1")
             key("End")
             key("1")
+            expect("needle1", anywhere=True)
             key("+Ctrl q -Ctrl")
             expect("Unsaved changes", anywhere=True)
             key("+Ctrl s -Ctrl")

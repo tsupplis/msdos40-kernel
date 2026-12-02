@@ -32,7 +32,9 @@ $(MSGS): subst.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 %.obj: %.asm $(MSGS)
 	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
 
-subst.obj: subst.c $(MSGS)
+_parse.obj: $(ASMINC)/parse.asm $(ASMINC)/psdata.inc
+
+subst.obj: subst.c substpar.h $(addprefix $(INCLUDE)/,cds.h jointype.h sysvar.h showhelp.h) $(MSGS)
 	$(CL) -c -AS -Os -Zp -I. -I'C:\include' -Fo$@ $< -- INCLUDE='C:\sdk\include' PATH='C:\sdk\bin'
 
 subst.exe: helptest.obj $(OBJS) subst.lnk $(COMMON)/errtst.obj $(COMMON)/sysvar.obj $(COMMON)/cds.obj $(COMMON)/dpb.obj $(MAPPER)/mapper.lib

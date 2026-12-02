@@ -10,6 +10,8 @@
 /*------------------------------------*/
 /*	 MESSAGE DEFINITIONS	      */
 /*------------------------------------*/
+extern BYTE far *buf_pointer;
+
 #define INVPARM 10				/* Parse class */     /*;AN000;6*/
 
 #define  INVALID_DOS_VER		1	/*;AN000;6*/
@@ -83,7 +85,7 @@ int    check_flheader_old(struct file_info *,unsigned char *,unsigned int ,
 int    readonly_or_changed(unsigned int ,unsigned char ,unsigned char	*, unsigned char *);
 int    fspecmatch(char *,char *);
 WORD   open_dest_file(struct file_info	 *,BYTE );
-void   build_path_create_file(BYTE *,BYTE,BYTE,DWORD);		      /*;AC000;3*/
+void   discard_partial(void);		      /*;AC000;3*/
 int    set_attributes_and_close(struct file_info *, BYTE);
 int    dos_write_error(DWORD ,BYTE );
 int    findfile_new(struct file_info *,WORD *,unsigned int *,BYTE *,BYTE *,WORD far * *,WORD far * *,unsigned int *,BYTE *);
@@ -124,8 +126,8 @@ void check_appendX(void);					      /*;AN000;2*/
 void	read_in_first_dirblock(void);			     /* !wrw */
 void	read_in_a_fileheader(void);			     /* !wrw */
 void	read_in_next_dirblock(void);			     /* !wrw */
-void	get_fileheader_length(void);				      /*;AN000;3*/
-WORD	create_the_file(BYTE,DWORD);				      /*;AN000;3*/
+				      /*;AN000;3*/
+WORD	create_the_file(BYTE);				      /*;AN000;3*/
 void	read_the_extended_attributes(DWORD);			      /*;AN000;3*/
 void	check_for_device_names(char * []);			      /*;AN000;p2591*/
 WORD chek_DBCS(char *,WORD,char);				      /*;AN005;*/

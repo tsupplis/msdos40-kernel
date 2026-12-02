@@ -109,7 +109,6 @@ BYTE rtswitch=0;
 BYTE list_only=0;
 BYTE control_flag=0;
 BYTE control_flag2=0;
-BYTE *buf_pointer;
 
 /*=============================*/
 BYTE srcd;							      /*;AN000;4*/

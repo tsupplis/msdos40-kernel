@@ -21,7 +21,7 @@ extern BYTE srcddir[MAXPATH+3];
 extern BYTE rtswitch;
 extern BYTE control_flag;
 extern BYTE control_flag2;
-char far *buf_pointer;
+BYTE far *buf_pointer;
 char far *control_buf_pointer;
 unsigned control_selector;
 extern BYTE dest_file_spec[MAXFSPEC];
@@ -337,7 +337,10 @@ void exit_routine(retcode)
 WORD retcode;
 {
      union REGS regs;			   /*;AN000;2*/
-
+     if (set_reset_test_flag(&control_flag,PARTIAL,TEST) == TRUE) {
+         discard_partial();
+         set_reset_test_flag(&control_flag,PARTIAL,RESET);
+     }
      chdir (destddir);
 
      chdir (srcddir);
@@ -390,35 +393,8 @@ WORD retcode;
 /********************** END OF SPECIFICATIONS *******************************/
 void pascal far signal_handler_routine()
 {
-   WORD retcode;
-
-   DWORD dw = 0L;	   /* reserved double word*/
-
-   /*change dir to the original directory of the destination disk*/
-
-   /**************************************************************/
-   /*if PARTIAL flag is on, close and delete the destination file*/
-   /**************************************************************/
-   if (set_reset_test_flag(&control_flag,PARTIAL,TEST) == TRUE) {
-      /* close the partially completed destination file*/
-      DOSCLOSE(dest_file_handle);
-      /* delete the partially completed destination file*/
-      if ((retcode = DOSDELETE((char far *) dest_file_spec, dw)) != 0) {
-	 /*set file mode to 0*/
-	 if ((retcode = DOSSETFILEMODE((char far *)dest_file_spec,
-	 (unsigned) 0x00, dw)) != 0)
-	 {
-	    com_msg(retcode);
-	    unexperror(retcode);
-	 }
-	 /* delete the partially completed destination file*/
-	 if ((retcode = DOSDELETE((char far *) dest_file_spec, dw)) != 0) {
-	    com_msg(retcode);
-	    unexperror(retcode);
-	 }
-      }
-      display_it(LAST_FILE_NOT_RESTORED,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);  /*;AN000;6*/
-   }
+   if (set_reset_test_flag(&control_flag,PARTIAL,TEST) == TRUE)
+       display_it(LAST_FILE_NOT_RESTORED,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);
    exit_routine(TUSER);
 
 } /* end of signal_handler*/

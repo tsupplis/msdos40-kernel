@@ -146,7 +146,7 @@
 	BYTE	src_drive_path_fn[PATHLEN+20];	/* D:\path\fn - The fully qualified spec to be backed up*/
 	BYTE	src_drive_path[PATHLEN+20];	/* D:\path - Fully qualified drive and path to be backed up */
 	BYTE	src_fn[PATHLEN];		/* fn - File spec to be backed up. Set to *.* if no filespec entered. */
-	BYTE	ext[3]; 			/* Filename extension */
+        BYTE ext[4];
 
 	WORD	files_backed_up = 0;		/* Counter for number files backed up on current target */
 	BYTE	diskettes_complete = 0; 	/* Number of diskettes already filled and complete */
@@ -184,7 +184,31 @@
 	BYTE	target_opened = FALSE;		/* Indicates if file opened or not */
 
 	BYTE	doing_first_target = TRUE;	/* Indicates that first target is being processed */
-	BYTE	got_first_target = FALSE;	/* Indicates that first target is being processed */
+        static char created_data[25], created_control[25], created_dir[12];
+        static BYTE volume_has_files;
+        /* Publish a new directory only after its first complete entry is on disk. */
+        static DWORD pending_link, new_dir_offset;
+        /* Save the two original extents and catalogue link until publication. */
+        static DWORD old_data_size, old_control_size, old_field;
+        static WORD old_entries;
+        static BYTE checkpoint, field_is_link;
+        static char changed_data[25], changed_control[25];
+        static WORD data_mode, control_mode;
+
+        /* Only /A that spans the original final disk needs a second visit. */
+        struct append_volume {
+            BYTE sequence;
+            DWORD control_size, data_size, catalog_hash;
+        };
+        static struct append_volume original_volume;
+        static DWORD deferred_field, deferred_value;
+        static WORD deferred_length, deferred_old_entries;
+        static BYTE deferred_is_link;
+        static void publish_continuation(void);
+        static void check_continuation_disk(void);
+
+        static void write_control_at(DWORD,char far *,WORD);
+        static void commit_handle(WORD);
 
 	BYTE	source_removable;		/* Indicates if the source drive is removable */
 	BYTE	target_removable;		/* Indicates if the target drive is removable */
@@ -340,11 +364,13 @@ char	*argv[];						      /*;AN000;4*/
 
 		/* Copy command line parameters to local area */
 	cmd_line[0] = NUL;					      /*;AN000;4*/
-	for (x=1; x<=argc; x++) 				      /*;AN000;4*/
-	{							      /*;AN000;4*/
-	 strcat(cmd_line,argv[x]);				      /*;AN000;4*/
-	 if (x != argc) strcat(cmd_line," ");                         /*;AN000;4*/
-	}							      /*;AN000;4*/
+    for (x=1; x<argc; ++x) {
+        if (strlen(cmd_line) + strlen(argv[x]) + (x > 1) + 2 > sizeof(cmd_line)) {
+            error_exit(INV_PATH);
+        }
+        if (x > 1) strcat(cmd_line," ");
+        strcat(cmd_line,argv[x]);
+    }
 
 	strcat(cmd_line,"\r");  /*;AN004;*/
 
@@ -405,7 +431,6 @@ char	*argv[];						      /*;AN000;4*/
 
 	 }  /* end WHILE */					      /*;AN000;4*/
 
-	if (strlen(argv[1]) >= 5)				      /*;AN000;p2592*/
 	 check_for_device_names(argv);				      /*;AN000;p2592*/
 
 	return; 						      /*;AN000;4 Return to caller*/
@@ -680,144 +705,41 @@ void	parse_init()						/*;AN000;4*/
 /*	found, tell the user and terminate.
 /*
 /***************************************************/
-void find_format()						      /*;AN000;d178*/
-{								      /*;AN000;d178*/
-	BYTE	found_it= FALSE;				      /*;AN000;d178*/
-	BYTE	no_more = FALSE;				      /*;AN000;d178*/
-	int	findex,pindex;					/*;AN002;*/
-	BYTE	done = FALSE;					/*;AN002;*/
-	char	path[130];					/*;AN002;*/
+void find_format()
+{
+    const char *path = getenv("PATH");
+    const char *component = ".";
+    unsigned length = 1;
+    union REGS regs;
+    char directory[128];
 
-			/*******************************/
-			/* First try current directory */
-	format_path[0] = '.';                                         /*;AN000;d178*/
-	format_path[1] = NUL;					      /*;AN000;d178*/
-
-			/* Build full path */
-	xlat(format_path,format_path);				      /*;AN000;d178*/
-
-			/* If at root, remove trailing backslash */
-	if (strlen(format_path)==3 && format_path[1]==':')            /*;AN000;p1900*/
-	 format_path[2] = NUL;					      /*;AN000;p1900*/
-
-	strcat(format_path,"\\FORMAT.COM");                           /*;AN000;d178*/
-
-			/* Now look for it */
-	if (format_path[0] == tgt_drive_letter) 		      /*;AN010;*/
-	 if (target_removable)					      /*;AN010;*/
-	  format_path[0] = NUL; 				      /*;AN010;*/
-
-	if (exist(format_path)) 				      /*;AN000;d178*/
-	  found_it = TRUE;					      /*;AN000;d178*/
-	 else							      /*;AN000;d178*/
-	  {
-	    get_path(path);					      /*;AN002;*/
-
-	    if (strlen(path)==0  ||  path[0]==NUL)		      /*;AN002;*/
-	     error_exit(CANT_FIND_FORMAT);			      /*;AN002;*/
-	  }
-
-	pindex = 0;
-	while (!found_it && path[pindex] != NUL)
-	 {
-	   for (findex=0; path[pindex]!=NUL && path[pindex]!=';'; pindex++) /*;AN002;*/
-	    {							      /*;AN002;*/
-	      format_path[findex] = path[pindex];		      /*;AN002;*/
-	      findex++; 					      /*;AN002;*/
-	    }							      /*;AN002;*/
-
-	   if (path[pindex]==';')
-	    pindex++;
-
-	   format_path[findex] = NUL;				      /*;AN002;*/
-
-	   xlat(format_path,format_path);			      /*;AN002;*/
-
-	   if (strlen(format_path)==3 && format_path[1]==':')         /*;AN000;p1900*/
-	    format_path[2] = NUL;				      /*;AN000;p1900*/
-
-	   strcat(format_path,"\\FORMAT.COM");                        /*;AN000;d178*/
-
-	   if (format_path[0] == tgt_drive_letter)		      /*;AN010;*/
-	    if (target_removable)				      /*;AN010;*/
-	     format_path[0] = NUL;				      /*;AN010;*/
-
-	   if (exist(format_path))				      /*;AN000;d178*/
-	     found_it = TRUE;					      /*;AN000;d178*/
-	 }							      /*;AN000;d178*/
-
-	if (!found_it)						      /*;AN000;d178*/
-	 error_exit(CANT_FIND_FORMAT);				      /*;AN000;d178*/
-
-	return; 						      /*;AN000;d178*/
-}								      /*;AN000;d178*/
-/*************************************************/
-/*
-/* SUBROUTINE NAME:	get_path
-/*
-/* FUNCTION:
-/*	Finds the environment pointer in the PSP, and
-/*	searches the envirnment for a PATH statement.
-/*	If found, copies it to the buffer address passed in.
-/*
-/***************************************************/
-void get_path(p)						/*;AN002;*/
-char *p;							/*;AN002;*/
-{								/*;AN002;*/
-	char	far * env_ptr;					/*;AN002;*/
-	WORD	env_seg;					/*;AN002;*/
-	BYTE	got_path = FALSE;				/*;AN002;*/
-	BYTE	done = FALSE;					/*;AN002;*/
-	union	REGS xregs;					/*;AN002;*/
-	char	path[130];					/*;AN002;*/
-
-			/* First find PSP */
-	xregs.x.ax = 0x6200;	    /* Get PSP Address */	/*;AN002;*/
-	intdos(&xregs,&xregs);	    /* Returned in BX */	/*;AN002;*/
-
-			/* Build pointer to env ptr from PSP+2c */
-	env_ptr = far_ptr(xregs.x.bx,0x2c);			/*;AN002;*/
-	env_seg = *(WORD far *)env_ptr; 			/*;AN002;*/
-	env_ptr = far_ptr(env_seg,0);				/*;AN002;*/
-	*p = NUL;						/*;AN002;*/
-
-			/* Search for PATH in the environment */
-	while (!done)						/*;AN002;*/
-	  {							/*;AN002;*/
-	   if							/*;AN002;*/
-	      (*env_ptr     == 'P' &&                           /*;AN002;*/
-	       *(env_ptr+1) == 'A' &&                           /*;AN002;*/
-	       *(env_ptr+2) == 'T' &&                           /*;AN002;*/
-	       *(env_ptr+3) == 'H' &&                           /*;AN002;*/
-	       *(env_ptr+4) == '='                              /*;AN002;*/
-	      ) 						/*;AN002;*/
-	     {							/*;AN002;*/
-	      done = TRUE;					/*;AN002;*/
-	      got_path = TRUE;					/*;AN002;*/
-	     }							/*;AN002;*/
-	    else						/*;AN002;*/
-	     if (*env_ptr == NUL  && *(env_ptr+1) == NUL)	/*;AN002;*/
-	      done = TRUE;					/*;AN002;*/
-
-	   if (!done)						/*;AN002;*/
-	    env_ptr++;						/*;AN002;*/
-	  }							/*;AN002;*/
-
-			/* Copy path to desired buffer */
-	if (got_path)						/*;AN002;*/
-	 {							/*;AN002;*/
-	   env_ptr += 5;       /* Skip over "PATH=" */          /*;AN002;*/
-	   for (; *env_ptr!=NUL; env_ptr++)			/*;AN002;*/
-	    {							/*;AN002;*/
-	      *p = *env_ptr;					/*;AN002;*/
-	      p++;						/*;AN002;*/
-	    }							/*;AN002;*/
-
-	   *p = NUL;						/*;AN002;*/
-	 }							/*;AN002;*/
-
-	return; 						/*;AN002;*/
-}								/*;AN002;*/
+    for (;;) {
+        if (length && length < sizeof(format_path)) {
+            memcpy(format_path,component,length);
+            format_path[length] = NUL;
+            regs.x.ax = 0x6000;
+            regs.x.si = (WORD)format_path;
+            regs.x.di = (WORD)directory;
+            intdos(&regs,&regs);
+            if (!regs.x.cflag && directory[0] != tgt_drive_letter) {
+                length = strlen(directory);
+                if (length && directory[length-1] == BACKSLASH && length == 3)
+                    directory[--length] = NUL;
+                if (length + sizeof("\\FORMAT.COM") <= sizeof(format_path)) {
+                    strcpy(format_path,directory);
+                    strcat(format_path,"\\FORMAT.COM");
+                    if (exist(format_path)) return;
+                }
+            }
+        }
+        if (!path || !*path) break;
+        component = path;
+        while (*path && *path != ';') ++path;
+        length = path-component;
+        if (*path) ++path;
+    }
+    error_exit(CANT_FIND_FORMAT);
+}
 
 /*************************************************/
 /*
@@ -835,13 +757,15 @@ char * tgt;							     /*;AN000;*/
 char * src;							     /*;AN000;*/
 {								     /*;AN000;*/
 	union	REGS xregs;
+        char full[128];
 
 	xregs.x.ax = 0x6000;		     /* Name Xlat*/	     /*;AN000;*/
 	xregs.x.bx = 0; 		     /* Drive*/ 	     /*;AN000;*/
 	xregs.x.si = (WORD)src; 	     /* Source*/	     /*;AN000;*/
-	xregs.x.di = (WORD)tgt; 	     /* Target*/	     /*;AN000;*/
+        xregs.x.di = (WORD)full;
 	intdos(&xregs,&xregs);		     /* Blammo!*/	     /*;AN000;*/
-
+        if (xregs.x.cflag || strlen(full) >= PATHLEN+20) error_exit(INV_PATH);
+        strcpy(tgt,full);
 	return; 						     /*;AN000;*/
 }								     /*;AN000;*/
 /*************************************************/
@@ -953,21 +877,21 @@ char	*argv[];						      /*;AN000;p2592*/
 	intdos(&qregs,&qregs);					      /*;AN000;p2592*/
 	strcpy(target,argv[1]); 				      /*;AN000;p2592*/
 
-	for (t=&target[0]; *t!=NUL; t++)
-	 if							      /*;AN000;p2592*/
-	  ( strcmp(t,"LPT1")==0   ||                                  /*;AN000;p2592*/
-	    strcmp(t,"LPT2")==0   ||                                  /*;AN000;p2592*/
-	    strcmp(t,"PRN")==0    ||                                  /*;AN000;p2592*/
-	    strcmp(t,"CON")==0    ||                                  /*;AN000;p2592*/
-	    strcmp(t,"NUL")==0    ||                                  /*;AN000;p2592*/
-	    strcmp(t,"AUX")==0    ||                                  /*;AN000;p2592*/
-	    strcmp(t,"LPT1:")==0  ||                                  /*;AN000;p2592*/
-	    strcmp(t,"LPT2:")==0  ||                                  /*;AN000;p2592*/
-	    strcmp(t,"PRN:")==0   ||                                  /*;AN000;p2592*/
-	    strcmp(t,"CON:")==0   ||                                  /*;AN000;p2592*/
-	    strcmp(t,"NUL:")==0   ||                                  /*;AN000;p2592*/
-	    strcmp(t,"AUX:")==0                                       /*;AN000;p2592*/
-	  )							      /*;AN000;p2592*/
+    t = target;
+    if (t[0] && t[1] == ':') t += 2;
+    {
+        char *slash = com_strrchr(t, '\\');
+        char *end;
+        if (slash) t = slash + 1;
+        end = com_strchr(t, '.');
+        if (end) *end = 0;
+        end = com_strchr(t, ':');
+        if (end && !end[1]) *end = 0;
+    }
+    if (!strcmp(t,"PRN") || !strcmp(t,"CON") || !strcmp(t,"NUL") ||
+        !strcmp(t,"AUX") || !strcmp(t,"CLOCK$") ||
+        ((!strncmp(t,"COM",3) || !strncmp(t,"LPT",3)) &&
+         t[3] >= '1' && t[3] <= '9' && !t[4]))
 	 {							      /*;AN000;p2592*/
 	   sublist.value1 = (char far *)t;			      /*;AN000;p2592*/
 	   sublist.flags1 = LEFT_ALIGN + CHAR_FIELD_ASCIIZ;	      /*;AN000;p2592*/
@@ -1008,6 +932,7 @@ char	*argv[];
 	char	*foo,*foo2;					/*;AN003;*/
 	union	REGS   qregs;					/*;AC000;8*/
 
+        if (strlen(argv[1])+sizeof("*.*") > sizeof(src_drive_path_fn)) error_exit(INV_PATH);
 	strcpy(src_drive_path_fn,argv[1]);		/* Copy argv[1] to string area */
 
 	for (x=0; x<strlen(src_drive_path_fn); x++)	/*;AN000;p2943*/
@@ -1213,6 +1138,7 @@ void process_switch()						      /*;AN000;4*/
        i = 0;			/* Copy filespec */		      /*;AN000;4*/
        for (y=(char far *)sw_buff.sw_string_ptr; *y!=NUL; y++)	      /*;AN000;4*/
 	{							      /*;AN000;4*/
+         if (i >= sizeof(temp_str)-1) error_exit(INV_PATH);
 	 temp_str[i] = (BYTE)*y;				      /*;AN000;4*/
 	 i++;							      /*;AN000;4*/
 	}							      /*;AN000;4*/
@@ -1377,45 +1303,29 @@ void check_appendX()				/*;AN000;2*/
 /*	if they are removable or not.
 /*
 /***************************************************/
-void get_drive_types()	/* Check if the source and target drive are removable*/
+static BYTE removable_drive(BYTE letter)
 {
-#define REMOVABLE 0
+    union REGS regs;
+    regs.x.bx = letter-'A'+1;
+    regs.x.ax = 0x4408;
+    intdos(&regs,&regs);
+    if (!regs.x.cflag) return regs.x.ax == 0;
+    /* DOS also returns invalid function for local drivers without DEVOPCL. */
+    if (regs.x.ax == 1) {
+        regs.x.bx = letter-'A'+1;
+        regs.x.ax = 0x4409;
+        intdos(&regs,&regs);
+        if (!regs.x.cflag && (regs.x.dx & 0x1000)) return FALSE;
+    }
+    error_exit(INV_DRIVE);
+    return FALSE;
+}
 
-	WORD	drivehandle;
-	char	drive_spec[3];
-
-				/* Check Source drive */
-	drive_spec[0] = src_drive_letter;
-	drive_spec[1] = ':';
-	drive_spec[2] = NUL;
-
-			/* Device open, source drive */
-	drivehandle = handle_open(drive_spec,OPENDASD+DENYNONE) 	  ;
-
-			/* Now see if it is removable */
-	if (ioctl(drivehandle) == REMOVABLE)
-	   source_removable = TRUE;
-	 else
-	   source_removable = FALSE;
-
-	close_file(drivehandle);
-
-				/* Check Target drive */
-	drive_spec[0] = tgt_drive_letter;
-	drive_spec[1] = ':';
-	drive_spec[2] = NUL;
-
-	drivehandle = handle_open(drive_spec,OPENDASD+DENYNONE) 	  ;
-
-	if (ioctl(drivehandle) == REMOVABLE)
-	   target_removable = TRUE;
-	 else
-	   target_removable = FALSE;
-
-	close_file(drivehandle);
-
-	return;
-}	/* end get_drive_types */
+void get_drive_types()
+{
+    source_removable = removable_drive(src_drive_letter);
+    target_removable = removable_drive(tgt_drive_letter);
+}
 
 /*************************************************/
 /*
@@ -1971,7 +1881,6 @@ void get_diskette()
 	       display_msg(ERASEMSG);
 	     }
 
-	got_first_target = TRUE;	/*;AN000;*/
 
       /*wait_for_keystroke();		/* Let user "Strike any key when ready" */
 
@@ -1983,6 +1892,8 @@ void get_diskette()
 
 	if (target_removable)					      /*;AN000;d177*/
 	 format_target();
+
+        if (original_volume.sequence) check_continuation_disk();
 
 	if (do_add)			/* If we are adding files */
 	 if (doing_first_target)	/* and if its the first target */
@@ -2023,9 +1934,10 @@ void get_hardfile()
 	 else
 	  {
 	   sprintf(dirname,"%c:\\BACKUP",tgt_drive_letter);
-	   mkdir(dirname);
+           if (!mkdir(dirname)) strcpy(created_dir,dirname);
 	  }
 
+        if (do_add) check_last_target();
 	display_msg(BUDISKMSG);
 	create_target();
 
@@ -2066,7 +1978,7 @@ void check_last_target()
 	if (target_removable)		/* Build path to control file */
 	  sprintf(path,"%c:\\CONTROL.*",tgt_drive_letter);
 	 else
-	  sprintf(path,"%c:\\BACKUP\CONTROL.*",tgt_drive_letter);
+          sprintf(path,"%c:\\BACKUP\\CONTROL.*",tgt_drive_letter);
 
 	find_first			/* Find the control file */
 	 (
@@ -2083,7 +1995,7 @@ void check_last_target()
 
 
 					/* Add drive letter to control file name */
-	sprintf(path,"%c:%s",tgt_drive_letter,tempdta.file_name);
+        sprintf(path,target_removable ? "%c:\\%s" : "%c:\\BACKUP\\%s",tgt_drive_letter,tempdta.file_name);
 
 	handle_control =		/* Open the control file;AN000;5*/
 	 extended_open					/*;AN000;5*/
@@ -2097,16 +2009,15 @@ void check_last_target()
 	  error_exit(NOTLASTMSG);
 
 					/* Get diskette sequence number */
-	lseek(handle_control,BOFILE,(DWORD)9);
-	bytes_read = handle_read(handle_control,1,(char far *)&diskettes_complete);
-	diskettes_complete--;		/* This diskette is not longer "complete" */
-
-					/* Seek to DH_LastDisk and read that byte */
-	lseek(handle_control,BOFILE,(DWORD)138);	/* Check DH_LastDisk flag in control file */
-	bytes_read = handle_read(handle_control,1,(char far *)&flag);
-
-	if (flag != LAST_TARGET)	/* If wasn't last target, terminate */
-	  error_exit(NOTLASTMSG);
+        {
+            struct Disk_Header header;
+            bytes_read = handle_read(handle_control,sizeof(header),(char far *)&header);
+            if (rc || bytes_read != sizeof(header) || header.DH_Length != DHLENGTH ||
+                memcmp(header.DH_Identifier,"BACKUP  ",8) ||
+                !header.DH_Sequence || header.DH_LastDisk != LAST_TARGET)
+                error_exit(NOTLASTMSG);
+            diskettes_complete = header.DH_Sequence-1;
+        }
 
 	close_file(handle_control);	/* Close the control file */
 	control_opened = FALSE; 	/*;AN005; And say it isn't open */
@@ -2248,6 +2159,7 @@ void label_target_drive()	/* Create Volume label BACKUP.XXX on target   */
 void build_ext(num)
 int	num;
 {
+        if (num < 1 || num > 255) error_exit(INVTARGET);
 	if (num < 10)
 	  sprintf(ext,"00%u",num);
 	 else
@@ -2289,14 +2201,14 @@ void create_target()
 	handle_target = 			       /*;AN000;5*/
 	 extended_open				       /*;AN000;5*/
 	  (					       /*;AN000;5*/
-	   CREATE_IT,				       /*;AN000;5*/
+           0x10, /* Create new. Cleanup owns only successfully created files. */
 	   (WORD)ARCHIVE,			       /*;AN000;5*/
 	   (char far *)path,			       /*;AN000;5*/
 	   (WORD)(READWRITE)			       /*;AN000;5*/
 	  );					       /*;AN000;5*/
 
 	if (rc == NOERROR)
-	  target_opened = TRUE;
+           { target_opened = TRUE; strcpy(created_data,path); }
 	 else
 	  error_exit(INVTARGET);
 
@@ -2308,14 +2220,14 @@ void create_target()
 	handle_control =	/*;AN000;5*/
 	 extended_open		/*;AN000;5*/
 	  (			/*;AN000;5*/
-	   CREATE_IT,		/*;AN000;5*/
+           0x10,
 	   (WORD)ARCHIVE,	/*;AN000;5*/
 	   (char far *)path,	/*;AN000;5*/
 	   (WORD)(READWRITE)	/*;AN000;5*/
 	  );			/*;AN000;5*/
 
 	if (rc == NOERROR)
-	  control_opened = TRUE;
+           { control_opened = TRUE; strcpy(created_control,path); }
 	 else
 	  error_exit(INVTARGET);
 
@@ -2348,7 +2260,13 @@ void open_target()	/* Done only if /A and it is the first target */
 	  sprintf(path,"%c:\\BACKUP\\BACKUP.%s",tgt_drive_letter,ext);
 
 				/* Turn off readonly bit on BACKUP.xxx */
-	set_attribute(path,(WORD)(get_attribute(path) & (WORD)READONLYOFF));
+	data_mode = get_attribute(path);
+        if (rc) error_exit(INVTARGET);
+        if (data_mode & READONLY) {
+            set_attribute(path,data_mode & READONLYOFF);
+            if (rc) error_exit(INVTARGET);
+            strcpy(changed_data,path);
+        }
 				/* Open it */
 	handle_target = 		/*;AN000;5*/
 	 extended_open			/*;AN000;5*/
@@ -2368,7 +2286,13 @@ void open_target()	/* Done only if /A and it is the first target */
 	 else
 	   sprintf(path,"%c:\\BACKUP\\CONTROL.%s",tgt_drive_letter,ext);
 
-	set_attribute(path,(WORD)(get_attribute(path) & (WORD)READONLYOFF));
+	control_mode = get_attribute(path);
+        if (rc) error_exit(INVTARGET);
+        if (control_mode & READONLY) {
+            set_attribute(path,control_mode & READONLYOFF);
+            if (rc) error_exit(INVTARGET);
+            strcpy(changed_control,path);
+        }
 
 	handle_control =		/*;AN000;5*/
 	 extended_open			/*;AN000;5*/
@@ -2384,7 +2308,9 @@ void open_target()	/* Done only if /A and it is the first target */
 	  error_exit(INVTARGET);
 
 	data_file_tot_len = (DWORD)lseek(handle_target ,EOFILE,(DWORD)0);
+        if (rc) error_exit(INVTARGET);
 	ctl_file_tot_len =  (DWORD)lseek(handle_control,EOFILE,(DWORD)0);
+        if (rc) error_exit(INVTARGET);
 
 	return;
 }	/* end open_target */
@@ -2616,42 +2542,31 @@ WORD	off;
 /***************************************************/
 void do_copy()
 {
-	WORD	bytes_read;
-	WORD	bytes_to_read = data_file_alloc_size; /* Read size = buffer size */
-	char	done = FALSE;
-	char	file_to_be_backup[20];
+        WORD bytes_read, request;
+        DWORD remaining = dta.file_size;
+        char source_name[16];
+        part_size = cumul_part_size = 0;
+        while (remaining) {
+            request = remaining < data_file_alloc_size ? (WORD)remaining : data_file_alloc_size;
+            bytes_read = handle_read(handle_source,request,far_ptr(selector,0));
+            if (rc || !bytes_read || bytes_read > request) error_exit(LASTNOTBACKUP);
+            write_to_target(bytes_read);
+            remaining -= bytes_read;
+        }
+        commit_handle(handle_target);
+        ++files_backed_up;
+        mark_as_last_target();
+        commit_handle(handle_control);
+        checkpoint = FALSE;
+        volume_has_files = TRUE;
+        if (original_volume.sequence) publish_continuation();
+        /* The deny-write handle still protects the source named in this directory. */
+        sprintf(source_name,"%c:%s",src_drive_letter,dta.file_name);
+        reset_archive_bit(source_name);
+        close_file(handle_source);
+        source_opened = FALSE;
+        if (rc) error_exit(LASTNOTBACKUP);
 
-	part_size = (DWORD)0;
-	cumul_part_size = (DWORD)0;
-
-	if (source_opened)
-	 {
-	   do
-	    {
-	      bytes_read =
-		handle_read
-		 (
-		  handle_source,
-		  bytes_to_read,
-		  far_ptr(selector,0)
-		 );
-
-	      if (bytes_read == 0)
-	       done = TRUE;
-	       else
-		write_to_target(bytes_read);
-
-	      if (bytes_read < bytes_to_read)
-	       done = TRUE;
-	    }
-	   while (!done);
-
-	   close_file(handle_source);		/* Close the source file handle */
-	   source_opened = FALSE;		/* Indicate that the source is not opened */
-	   sprintf(file_to_be_backup,"%c:%s",src_drive_letter,dta.file_name);
-	   reset_archive_bit(file_to_be_backup);/* Reset the archive bit on the source file */
-	   files_backed_up++;			/* Increment number of files backed up */
-	 }
 
 	return;
 }	/* end do_copy */
@@ -2752,11 +2667,23 @@ void reset_archive_bit(path_addr)
 char *path_addr;
 #define ARCHIVE_MASK 223
 {
-	WORD	attrib;
+        WORD attrib, status;
+        char warning[80];
 
-	attrib = get_attribute(path_addr);
-	attrib = attrib & (WORD)ARCHIVE_MASK;
-	set_attribute(path_addr,attrib);
+        do_dos_error(HOOK);
+        attrib = get_attribute(path_addr);
+        if (!rc && (attrib & ARCHIVE))
+            set_attribute(path_addr,attrib & ARCHIVE_MASK);
+        status = rc;
+        do_dos_error(UNHOOK);
+        if (status) {
+            /* DOS SHARE can require an exclusive open for a pathname attribute
+               change. Retain the bit instead of retrying after releasing the file. */
+            sprintf(warning,"BACKUP: Archive bit retained on %s\r\n",path_addr);
+            handle_write(STDERR,strlen(warning),(char far *)warning);
+            if (return_code == RETCODE_NO_ERROR)
+                return_code = RETCODE_SHARE_ERROR;
+        }
 
 	return;
 }	/* end reset_archive_bit */
@@ -2773,59 +2700,22 @@ char *path_addr;
 void write_to_target(bytes_to_write)
 WORD bytes_to_write;
 {
-	WORD	bytes_written;
-	WORD	written;
-
-	bytes_written = handle_write(handle_target,bytes_to_write,far_ptr(selector,0));
-	written = bytes_written;
-
-	if (bytes_written == bytes_to_write)		/* If we wrote it all... */
-	  {
-	   part_size += (DWORD)written; 		/* Update size of this part. */
-	   cumul_part_size += (DWORD)written;		/* Update size of this part. */
-	   data_file_tot_len += (DWORD)written; 	/* Update length of BACKUP.xxx file */
-	  }
-	 else
-	  {
-	   written = write_till_target_full(bytes_to_write,0); /* Fill up current target */
-	   bytes_written += written;			/* Update # bytes written */
-	   part_size += (DWORD)written; 		/* Update size of this part. */
-	   cumul_part_size += (DWORD)written;		/* Update size of this part. */
-	   data_file_tot_len += (DWORD)written; 	/* Update length of BACKUP.xxx file */
-	   close_out_current_target();			/* Update CONTROL.xxx file, close files */
-	   get_next_target();				/* Get next diskette from user *
-							/* Write rest of buffer */
-	   written = handle_write(handle_target,bytes_to_write-bytes_written,far_ptr(selector,bytes_written));
-	   bytes_written += written;			/* Update # bytes written */
-	   part_size = (DWORD)written;			/* Update size of this part. */
-	   cumul_part_size += (DWORD)written;		/* Update size of this part. */
-	   data_file_tot_len += (DWORD)written; 	/* Update length of BACKUP.xxx file */
-	  }
-
-	return;
-}	/* end write_to_target */
-
-/*************************************************/
-/*
-/* SUBROUTINE NAME:	write_till_target_full
-/*
-/* FUNCTION:
-/*	Find out how much space is left on the disk,
-/*	and use it all up.
-/*
-/***************************************************/
-WORD write_till_target_full(bytes_to_write,begin_offset)
-WORD bytes_to_write;
-WORD begin_offset;
-{
-	WORD written;
-	WORD bfree;
-
-	bfree = (unsigned) disk_free_space();
-	written = handle_write(handle_target,bfree,far_ptr(selector,begin_offset));
-
-	return(written);
-}	/* end write_till_target_full */
+        WORD offset = 0, count, request;
+        while (offset < bytes_to_write) {
+            request = bytes_to_write-offset;
+            count = handle_write(handle_target,request,far_ptr(selector,offset));
+            if (rc || count > request) error_exit(INVTARGET);
+            offset += count;
+            part_size += count;
+            cumul_part_size += count;
+            data_file_tot_len += count;
+            if (offset < bytes_to_write) {
+                close_out_current_target();
+                get_next_target();
+                part_size = 0;
+            }
+        }
+}
 
 /*************************************************/
 /*
@@ -2836,58 +2726,152 @@ WORD begin_offset;
 /*	make files READONLY, die if backing up to hardfile.
 /*
 /***************************************************/
+/* Identify both reinserted volumes before changing an archive field. */
+static DWORD catalog_hash(WORD handle)
+{
+    BYTE block[256];
+    WORD i, count;
+    DWORD hash = 5381L;
+    lseek(handle,BOFILE,0L);
+    if (rc) error_exit(INVTARGET);
+    do {
+        count = handle_read(handle,sizeof(block),(char far *)block);
+        if (rc) error_exit(INVTARGET);
+        for (i=0; i<count; ++i) hash = hash*33L + block[i];
+    } while (count);
+    return hash;
+}
+
+/* A reused disk may contain CONTROL.001 from a different backup. */
+static void check_continuation_disk(void)
+{
+    char path[20];
+    WORD handle;
+    DWORD size;
+    sprintf(path,"%c:\\CONTROL.%03u",tgt_drive_letter,(unsigned)original_volume.sequence);
+    handle = extended_open(OPEN_IT,0,(char far *)path,DENYWRITE+READACCESS);
+    if (rc == 2) return; /* File not found on the replacement disk. */
+    if (rc) error_exit(INVTARGET);
+    size = lseek(handle,EOFILE,0L);
+    if (rc || (size == original_volume.control_size &&
+               catalog_hash(handle) == original_volume.catalog_hash)) {
+        close_file(handle);
+        error_exit(INVTARGET);
+    }
+    close_file(handle);
+    if (rc) error_exit(INVTARGET);
+}
+
+static void remember_volume(struct append_volume *volume)
+{
+    volume->sequence = diskettes_complete+1;
+    volume->data_size = data_file_tot_len;
+    volume->control_size = ctl_file_tot_len;
+    volume->catalog_hash = catalog_hash(handle_control);
+}
+
+static void release_volume(void)
+{
+    close_file(handle_control);
+    control_opened = FALSE;
+    if (rc) error_exit(INVTARGET);
+    close_file(handle_target);
+    target_opened = FALSE;
+    if (rc) error_exit(INVTARGET);
+    if (logfile_on_target && logfile_opened) {
+        close_file(handle_logfile);
+        logfile_opened = FALSE;
+        if (rc) error_exit(CANT_OPEN_LOGFILE);
+    }
+    mark_files_read_only();
+    /* Flush and invalidate DOS buffers before asking for another physical disk. */
+    {
+        union REGS regs;
+        regs.h.ah = 0x0d;
+        intdos(&regs,&regs);
+    }
+    changed_data[0] = changed_control[0] = 0;
+    created_data[0] = created_control[0] = 0;
+    volume_has_files = FALSE;
+}
+
+static void reinsert_volume(struct append_volume *volume)
+{
+    diskettes_complete = volume->sequence-1;
+    display_msg(INSERTTARGET);
+    display_it(PRESS_ANY_KEY,STDERR,0,WAIT,(BYTE)UTIL_MSG);
+    open_target();
+    if (data_file_tot_len != volume->data_size || ctl_file_tot_len != volume->control_size ||
+        catalog_hash(handle_control) != volume->catalog_hash) error_exit(INVTARGET);
+}
+
+static void publish_continuation(void)
+{
+    struct append_volume current;
+    BYTE last = NOT_LAST_TARGET;
+
+    remember_volume(&current);
+    release_volume();
+    reinsert_volume(&original_volume);
+    /* If the publication fails, restore the original reachable directory end. */
+    old_field = deferred_field;
+    old_entries = deferred_old_entries;
+    field_is_link = deferred_is_link;
+    old_control_size = ctl_file_tot_len;
+    old_data_size = data_file_tot_len;
+    checkpoint = TRUE;
+    if (deferred_length)
+        write_control_at(deferred_field,(char far *)&deferred_value,deferred_length);
+    write_control_at((DWORD)DHLENGTH-1,(char far *)&last,1);
+    commit_handle(handle_control);
+    checkpoint = FALSE;
+    original_volume.sequence = 0;
+    release_volume();
+
+    reinsert_volume(&current);
+    volume_has_files = TRUE;
+    if (logfile_on_target) open_logfile();
+}
+
 void close_out_current_target()
 {
-	BYTE   last = LAST_TARGET;	/*;AN011;*/
-
-	disk_full = TRUE;		/* Yes, the disk is full */
-
-	if (part_size != 0)		/* If we wrote something...*/
-	{
-	   file_spans_target = TRUE;	/* Say "Hey, this file spans diskettes !" */
-	   files_backed_up++;		/* Increment number files backed up on this target */
-	}
-
-	if (files_backed_up > 0)	/* If we backed up something */
-	 update_db_entries(files_backed_up);	/* Increment Num_Entries field in directory block and NextDB field */
-
-	update_fh_entries();		/* Update the fields in file header */
-
-	if (!target_removable)					/*;AN011;*/
-	{							/*;AN011;*/
-					/* Update DH_LastDisk == LAST_DISK */
-	  lseek(handle_control,BOFILE,(DWORD)(DHLENGTH - 1));	/*;AN011;*/
-	  handle_write(handle_control,1,(char far *)&last);	/*;AN011;*/
-	}							/*;AN011;*/
-
-	if (control_opened)		/* If the control file is open */
-	 {
-	   close_file(handle_control);	/* Close it */
-	   control_opened = FALSE;	/* And say it isn't open */
-	 }
-
-	if (target_opened)
-	 close_file(handle_target);	/* Close files */
-
-	target_opened  = FALSE; 	/* Indicate that target is not opened */
-
-	if (file_spans_target)		/* If file spans to another diskette */
-	 span_seq_num++;		/*  then increment the sequence number */
-
-	mark_files_read_only(); 	/* Set ReadOnly Attribute of BACKUP/CONTROL files */
-
-	if (logfile_on_target)		/*;AN000;7 If logfile resides on target drive */
-	{				/*;AN000;7 */
-	  close_file(handle_logfile);	/*;AN000;7  Then close it */
-	  logfile_opened = FALSE;	/*;AN000;7  and set flag indicating that */
-	}				/*;AN000;7 */
-
-	if (!target_removable)		/* If target is a hardfile */
-	{
-	   display_msg(LASTNOTBACKUP);	/* Say "Last file not backed up */
-	   error_exit(FDISKFULLMSG);	/*  then give error message and quit */
-	}
-
+    BYTE last = NOT_LAST_TARGET;
+    disk_full = TRUE;
+    if (!target_removable) {
+        display_msg(LASTNOTBACKUP);
+        error_exit(FDISKFULLMSG);
+    }
+    if (diskettes_complete == 254) error_exit(INVTARGET);
+    commit_handle(handle_target);
+    if (part_size) {
+        file_spans_target = TRUE;
+        ++files_backed_up;
+        update_fh_entries();
+    }
+    if (do_add && doing_first_target) {
+        /* Leave the prior directory count/link and final marker visible until
+           the spanning file has a durable last part on the continuation. */
+        deferred_field = old_field;
+        deferred_is_link = field_is_link;
+        deferred_old_entries = old_entries;
+        deferred_value = files_backed_up;
+        deferred_length = part_size ? sizeof(files_backed_up) : 0;
+        if (part_size && field_is_link) {
+            write_control_at(curr_db_begin_offset+64,(char far *)&files_backed_up,sizeof(files_backed_up));
+            deferred_value = new_dir_offset;
+            deferred_length = sizeof(new_dir_offset);
+        }
+        remember_volume(&original_volume);
+    } else {
+        if (part_size) update_db_entries(files_backed_up);
+        if (part_size || volume_has_files || checkpoint)
+            write_control_at((DWORD)DHLENGTH-1,(char far *)&last,1);
+    }
+    commit_handle(handle_control);
+    checkpoint = FALSE;
+    release_volume();
+    if (file_spans_target) ++span_seq_num;
+    pending_link = 0;
 	diskettes_complete++;		/* Increment number of diskettes complete */
 	return;
 }	/* end close_out_current_target */
@@ -2901,34 +2885,62 @@ void close_out_current_target()
 /*	this is not the last target
 /*
 /***************************************************/
-void mark_as_not_last_target()
+static WORD commit_error(WORD handle)
 {
-	BYTE	last = NOT_LAST_TARGET;
-	DWORD	db_offset;
-	DWORD	pointer;
+    union REGS regs;
+    regs.x.ax = 0x6800;
+    regs.x.bx = handle;
+    intdos(&regs,&regs);
+    return regs.x.cflag;
+}
 
-				/* Update DH_LastDisk = NOT_LAST_TARGET */
-	lseek(handle_control,BOFILE,(DWORD)(DHLENGTH - 1));
-	handle_write(handle_control,1,(char far *)&last);
+static void commit_handle(WORD handle)
+{
+    if (commit_error(handle)) error_exit(INVTARGET);
+}
 
-				/* Get first DB_NextDB */
-	pointer = lseek(handle_control,BOFILE,(DWORD)(DHLENGTH+66));
-	handle_read(handle_control,4,(char far *)&db_offset);
+static void write_control_at(DWORD offset, char far *data, WORD len)
+{
+    DWORD position = lseek(handle_control,BOFILE,offset);
+    if (rc || position != offset || handle_write(handle_control,len,data) != len || rc)
+        error_exit(INVTARGET);
+    lseek(handle_control,EOFILE,0L);
+    if (rc) error_exit(INVTARGET);
+}
 
-				/* Get offset of last Dir Block */
-	while (db_offset != (DWORD)LAST_DB)
-	 {
-	   pointer = lseek(handle_control,BOFILE,(DWORD)db_offset+66);
-	   handle_read(handle_control,4,(char far *)&db_offset);
-	 }
-
-				/* Change DB_NextDB field to point to EOF */
-	lseek(handle_control,BOFILE,(DWORD)pointer);
-	handle_write(handle_control,4,(char far *)&ctl_file_tot_len);
-
-	lseek(handle_control,EOFILE,(DWORD)0);
-	return;
-}	/* end mark_as_not_last_target */
+static void find_append_link(void)
+{
+    struct Dir_Block db;
+    DWORD offset = DHLENGTH;
+    for (;;) {
+        if (offset > ctl_file_tot_len || ctl_file_tot_len-offset < sizeof(db))
+            error_exit(INVTARGET);
+        lseek(handle_control,BOFILE,offset);
+        if (rc || handle_read(handle_control,sizeof(db),(char far *)&db) != sizeof(db)
+            || rc || db.DB_Length != DBLENGTH)
+            error_exit(INVTARGET);
+        {
+            DWORD pos = offset + sizeof(db);
+            DWORD limit = db.DB_NextDB == (DWORD)LAST_DB ? ctl_file_tot_len : db.DB_NextDB;
+            BYTE length, record[FHLENGTH + sizeof(DWORD) - 1];
+            if (limit < pos || limit > ctl_file_tot_len) error_exit(INVTARGET);
+            while (db.DB_NumEntries--) {
+                if (pos == limit || handle_read(handle_control,1,(char far *)&length) != 1 || rc ||
+                    (length != FHLENGTH && length != sizeof(record)+1) || length > limit-pos ||
+                    handle_read(handle_control,length-1,(char far *)record) != length-1 || rc)
+                    error_exit(INVTARGET);
+                /* The optional EA offset exists only in the extended header. */
+                if (length == FHLENGTH && (record[12] & EXT_ATTR)) error_exit(INVTARGET);
+                pos += length;
+            }
+        }
+        if (db.DB_NextDB == (DWORD)LAST_DB) break;
+        offset = db.DB_NextDB;
+    }
+    lseek(handle_control,EOFILE,0L);
+    if (rc) error_exit(INVTARGET);
+    pending_link = offset+66;
+}
 
 /*************************************************/
 /*
@@ -2946,15 +2958,9 @@ void mark_as_last_target()
 	BYTE   last = LAST_TARGET;
 
 				/* Update DH_LastDisk == LAST_DISK */
-	lseek(handle_control,BOFILE,(DWORD)(DHLENGTH - 1));
-	handle_write(handle_control,1,(char far *)&last);
-
-				/* Update DB_NumEntries == FILES_BACKED_UP */
-	lseek(handle_control,BOFILE,(DWORD)(curr_db_begin_offset + 64));
-	handle_write(handle_control,2,(char far *)&files_backed_up);
-
-				/* Update FH Entries */
-	update_fh_entries();
+        update_fh_entries();
+        write_control_at((DWORD)DHLENGTH-1,(char far *)&last,1);
+        update_db_entries(files_backed_up);
 
 	return;
 }	/* end mark_as_last_target */
@@ -2971,15 +2977,11 @@ void mark_as_last_target()
 void update_db_entries(entries)
 WORD	entries;
 {
-	lseek(handle_control,BOFILE,(DWORD)(curr_db_begin_offset+64));
-
-					/* Update DB_num_entries */
-	handle_write(handle_control,2,(char far *)&entries);
-
-	if (!disk_full) 		/* Update DB_NextDB only if we are not at the end of a disk */
-	  handle_write(handle_control,4,(char far *)&ctl_file_tot_len);
-
-	lseek(handle_control,EOFILE,(DWORD)0);
+        write_control_at(curr_db_begin_offset+64,(char far *)&entries,sizeof(entries));
+        if (pending_link) {
+            write_control_at(pending_link,(char far *)&new_dir_offset,sizeof(new_dir_offset));
+            pending_link = 0;
+        }
 
 	return;
 }	/* end update_db_entries */
@@ -3017,16 +3019,8 @@ void update_fh_entries()
 	 }						/*;AN011;*/
 
 						/* Go to FLAG field */
-	lseek(handle_control,BOFILE,(DWORD)(curr_fh_begin_offset+13));
-						/* Write the FLAG field to control file */
-	handle_write(handle_control,1,(BYTE far *)&flag);
-
-						/* Go to PARTSIZE field */
-	lseek(handle_control,CURRPOS,(DWORD)10);
-					       /* Write the PARTSIZE field to control file */
-	handle_write(handle_control,4,(char far *)&part_size);
-
-	lseek(handle_control,EOFILE,(DWORD)0);	/* Go back to end-of-file */
+        write_control_at(curr_fh_begin_offset+24,(char far *)&part_size,sizeof(part_size));
+        write_control_at(curr_fh_begin_offset+13,(char far *)&flag,1);
 
 	return;
 }	/* end update_fh_entries */
@@ -3083,9 +3077,9 @@ void put_disk_header()
 
 	dh.DH_Length = DHLENGTH;			/* DH_Length */
 
-	strcpy(dh.DH_Identifier,"BACKUP  ");            /* DH_Identifier */
+        memcpy(dh.DH_Identifier,"BACKUP  ",sizeof(dh.DH_Identifier));
 	dh.DH_Sequence = diskettes_complete + 1;	/* DH_Sequence */
-	for (i=0; i<=128; i++) dh.DH_reserved[i] = NUL; /* DH_Reserved */
+        memset(dh.DH_reserved,0,sizeof(dh.DH_reserved));
 	dh.DH_LastDisk = NOT_LAST_TARGET;		/* DH_LastDisk - Assume NOT THE LAST TARGET */
 
 	write_to_control_file((char far *)&dh,DHLENGTH);
@@ -3109,15 +3103,13 @@ void put_new_db()
 	int	i;
 
 	if (files_backed_up > 0)
-	  update_db_entries(files_backed_up);	/* Update entries in previous db */
+          pending_link = curr_db_begin_offset+66;
 
-	curr_db_begin_offset = ctl_file_tot_len;   /* Save this for updating when done with current dir */
+        new_dir_offset = curr_db_begin_offset = ctl_file_tot_len;
 
 	db.DB_Length = DBLENGTH;		 /* LENGTH, IN BYTES, OF DIR BLOCK	       */
-	for (i=0; i<=63; i++)
-	 db.DB_Path[i]=NUL;			 /* ASCII PATH OF THIS DIRECTORY, DRIVE OMITTED*/
-
-	strcpy(db.DB_Path,&src_drive_path[3]);
+        if (strlen(src_drive_path+3) > sizeof(db.DB_Path)) error_exit(INV_PATH);
+        strncpy(db.DB_Path,src_drive_path+3,sizeof(db.DB_Path));
 	db.DB_NumEntries = 0;			 /* NUM OF FILENAMES CURRENTLY IN LIST	       */
 	db.DB_NextDB = (DWORD)LAST_DB;		 /* OFFSET OF NEXT DIRECTORY BLOCK	       */
 
@@ -3142,19 +3134,21 @@ void put_new_fh()
 	struct	File_Header fh;
 	int	i;			/*;AN000;3*/
 
-	if (do_add)			/* If we are adding files */
-	 if (doing_first_target)	/*  and it is the last diskette from previous backup */
-	  if (files_backed_up == 0)	/*   and we have not backed up ANY yet */
-	   mark_as_not_last_target();	/*    then mark this diskette as NOT the last */
-
-	if (new_directory)		/* If this file resides in a different directory */
-	 put_new_db();			/*  then create new directory block. */
+        if (do_add && doing_first_target && !volume_has_files)
+            find_append_link();
+        old_data_size = data_file_tot_len;
+        old_control_size = ctl_file_tot_len;
+        old_entries = files_backed_up;
+        old_field = curr_db_begin_offset+64;
+        field_is_link = new_directory && (pending_link || files_backed_up);
+        if (field_is_link) old_field = pending_link ? pending_link : curr_db_begin_offset+66;
+        checkpoint = volume_has_files || (do_add && doing_first_target);
+        if (new_directory) put_new_db();
 
 	curr_fh_begin_offset = ctl_file_tot_len;
 
 	fh.FH_Length = FHLENGTH;		/* LENGTH, IN BYTES, OF FILE HEADER */
-	for (i=0; i<=11; i++) fh.FH_FName[i]=NUL; /*;AN000;3*/
-	strcpy(fh.FH_FName,dta.file_name);	/* ASCII FILE NAME */
+        strncpy(fh.FH_FName,dta.file_name,sizeof(fh.FH_FName));
 
 	fh.FH_FLength	= (DWORD)dta.file_size; /* Length of file */
 	fh.FH_FSequence = span_seq_num; 	/* Sequence #, for files that span */
@@ -3163,7 +3157,7 @@ void put_new_fh()
 	fh.FH_FTime	= dta.write_time;	/* TIME WHEN FILE WAS LAST MODIFIED */
 	fh.FH_FDate	= dta.write_date;	/* DATE WHEN FILE WAS LAST MODIFIED */
 /*EAEA	fh.FH_EA_offset = 0;			/*;AN000;3 Otherwise set to zero */
-	fh.FH_Flags	= LASTPART + SUCCESSFUL;
+        fh.FH_Flags = LASTPART + NOTSUCCESSFUL;
 
 /*EAEA	if (ext_attrib_flg)				/*;AN000;3 If there are extended attributes */
 /*EAEA	 if (!file_spans_target)			/*;AN000;3*/
@@ -3203,6 +3197,7 @@ unsigned short len;
 	WORD written;
 
 	written = handle_write(handle_control,len,address);
+        if (rc || written != len) error_exit(INVTARGET);
 	ctl_file_tot_len = ctl_file_tot_len + (DWORD)written;
 
 	return;
@@ -3448,6 +3443,8 @@ int msg_num;
 void error_exit(error_type)
 int	error_type;
 {
+	if (error_type == NO_SOURCE || error_type == NO_TARGET)
+            handle_write(STDERR,8,(char far *)"BACKUP: ");
 	display_msg(error_type);
 	return_code = RETCODE_ERROR;
 	clean_up_and_exit();
@@ -3485,9 +3482,38 @@ void restore_default_directories()
 /*	Restore default drive and directories
 /*	Deallocate buffers
 /***************************************************/
+/* A zero-length DOS write truncates at the current position. */
+static int write_at(WORD handle, DWORD offset, char far *data, WORD len)
+{
+    unsigned written;
+    if (lseek(handle,BOFILE,offset) != offset || rc) return FALSE;
+    return !DOSWRITE(handle,data,len,(unsigned far *)&written) && written == len;
+}
+
+static int rollback_entry(void)
+{
+    DWORD end = (DWORD)LAST_DB;
+    BYTE last = LAST_TARGET;
+    if (!write_at(handle_control,old_field,
+                  field_is_link ? (char far *)&end : (char far *)&old_entries,
+                  field_is_link ? sizeof(end) : sizeof(old_entries)) ||
+        !write_at(handle_control,(DWORD)DHLENGTH-1,(char far *)&last,1) ||
+        commit_error(handle_control)) return FALSE;
+    return write_at(handle_control,old_control_size,(char far *)&end,0) &&
+           write_at(handle_target,old_data_size,(char far *)&end,0) &&
+           !commit_error(handle_control) && !commit_error(handle_target);
+}
+
 void clean_up_and_exit()
 {
-	char	name[15];		     /*;AN000;p2652*/
+        if (checkpoint && control_opened && target_opened) {
+            checkpoint = FALSE;
+            if (!rollback_entry()) {
+                static char warning[] = "BACKUP: Archive rollback incomplete.\r\n";
+                handle_write(STDERR,sizeof(warning)-1,(char far *)warning);
+                return_code = RETCODE_ERROR;
+            }
+        }
 
 	if (source_opened)
 	 {
@@ -3498,16 +3524,15 @@ void clean_up_and_exit()
 	if (target_opened)
 	 {
 	  close_file(handle_target);
+          if (rc) return_code = RETCODE_ERROR;
 	  target_opened  = FALSE;    /* Indicate that target is not opened */
 	 }
 
-	if (control_opened)
-	 {
-	   mark_as_last_target();
-	   close_file(handle_control);
-	   control_opened = FALSE;	/*;AN005;*/
-	   mark_files_read_only();
-	 }
+        if (control_opened) {
+            close_file(handle_control);
+            control_opened = FALSE;
+            if (rc) return_code = RETCODE_ERROR;
+        }
 
 	if (logfile_opened)
 	 {
@@ -3515,33 +3540,14 @@ void clean_up_and_exit()
 	  logfile_opened = FALSE;
 	 }
 
-	if (files_backed_up == 0  &&  !checking_target) 		/*;AN000;p2652*//*;AN007;*/
-	 {								/*;AN005;*/
-	   if (!do_add) 						/*;AN000;p2652*/
-	    {								/*;AN000;p2652*/
-	      if (target_removable  &&	got_first_target)		/*;AN000;p2652*/
-		{							/*;AN005;*/
-		  build_ext(diskettes_complete + 1);			/*;AN005;*/
-		  sprintf(name,"%c:\\BACKUP.%s",tgt_drive_letter,ext);  /*;AN005;*/
-		  set_attribute(name,(WORD)0);				/*;AN005;*/
-		  delete(name); 					/*;AN005;*/
-									/*;AN005;*/
-		  sprintf(name,"%c:\\CONTROL.%s",tgt_drive_letter,ext); /*;AN005;*/
-		  set_attribute(name,(WORD)0);				/*;AN005;*/
-		  delete(name); 					/*;AN005;*/
-		}							/*;AN005;*/
-
-	      if (!target_removable)
-	       delete_files(BACKUPDIR); 				/*;AN000;p2652*/
-
-	    }								/*;AN000;p2652*/
-
-	   if (!target_removable)					/*;AN005;*/
-	    {								/*;AN005;*/
-	     sprintf(name,"%c:\\BACKUP",tgt_drive_letter);              /*;AN000;p2652*/
-	     rmdir(name);						/*;AN000;p2652*/
-	    }								/*;AN005;*/
-	 }								/*;AN005;*/
+        if (volume_has_files) mark_files_read_only();
+        else {
+            if (changed_control[0]) set_attribute(changed_control,control_mode);
+            if (changed_data[0]) set_attribute(changed_data,data_mode);
+            if (created_control[0]) delete(created_control);
+            if (created_data[0]) delete(created_data);
+            if (created_dir[0]) rmdir(created_dir);
+        }
 
 	if (def_drive_set)
 	{
@@ -3598,7 +3604,7 @@ WORD	mode;
 	    printf("ERROR, RC=%04Xh",rc);
 #endif
 
-	return(handle);
+        return rc ? 0xffff : handle;
 }	/* end handle_open */
 
 
@@ -3630,7 +3636,7 @@ DWORD	distance;
 	    printf("ERROR, RC=%04Xh",rc);
 #endif
 
-	return((DWORD)pointer);
+        return rc ? 0L : pointer;
 }	/* end lseek */
 
 /*************************************************/
@@ -3661,7 +3667,7 @@ char far *address;
 	    printf("ERROR, RC=%04Xh",rc);
 #endif
 
-	return(num_read);
+        return rc ? 0 : num_read;
 }	/* end handle_read */
 /*************************************************/
 WORD handle_write(handle,length,address)
@@ -3697,7 +3703,7 @@ char	far *address;
 	    printf("ERROR, RC=%04Xh",rc);
 #endif
 
-	return(written);
+	return rc ? 0 : written;
 }	/* end handle_write */
 
 /*************************************************/
@@ -4037,38 +4043,6 @@ printf("\nINT2Fh,(SET APPEND) AX=%04Xh TO %04Xh...",SET_STATE,original_append_fu
 	return;
 }	/* end terminate */
 /*************************************************/
-WORD ioctl(devhandle)
-WORD	devhandle;
-{
-#define ISDEVREMOVABL	0x20
-#define CATEGORY	8	/*1=serial,3=display,5=printer,8=disk*/
-
-	BYTE	data_area;
-
-#if defined(DEBUG)
-	printf("\nDOSDEVIOCTL HANDLE=%04Xh...",devhandle);
-#endif
-
-	rc =
-	  DOSDEVIOCTL
-	   (
-	    (char far *)&data_area,	/* Data Area */
-	    (char far *)&data_area,	/* Parameter list */
-	    (WORD)ISDEVREMOVABL,	/* Device Function = 20 hex */
-	    (WORD)CATEGORY,		/* Device Category =  8 hex */
-	    (WORD)devhandle		/* Device Handle */
-	   );
-
-#if defined(DEBUG)
-	 if (rc == NOERROR)
-	  printf("SUCCESSFUL, DATA_AREA(0=REMOVABLE) SET TO %02Xh",data_area);
-	 else
-	  printf("ERROR, RC=%04Xh",rc);
-#endif
-
-	return(data_area);
-}	/* end IOCTL */
-
 /*************************************************/
 void alloc_seg()
 {

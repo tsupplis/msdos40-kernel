@@ -91,6 +91,7 @@
 #include <showhelp.h>
 #include "cds.h"
 #include "dos.h"
+#include <io.h>
 #include "fcntl.h"
 #include "jointype.h"
 #include "string.h"
@@ -144,11 +145,11 @@ extern char fDelete() ;                                                        /
 extern char *malloc() ;                                                        /* SM '87 compiler required extern */
 extern char *strbscan() ;                                                      /* SM '87 compiler required extern */
 
-char cmdln_drive[64]   = {0} ;                                                 /* ;AN002; Save user's input in   */
-char cmdln_flspec[64]  = {0} ;                                                 /* ;AN002; order to pass to error */
-char cmdln_invalid[64] = {0} ;                                                 /* ;AN002; */
-char cmdln_switch[64]  = {0} ;                                                 /* ;AN002; message, if needed     */
-char fix_es_reg[1] ;                                                           /* ;AN000;P Corrects es reg after type-"far" */
+char cmdln_drive[MAX]   = {0} ;                                                 /* ;AN002; Save user's input in   */
+char cmdln_flspec[MAX]  = {0} ;                                                 /* ;AN002; order to pass to error */
+char cmdln_invalid[MAX] = {0} ;                                                 /* ;AN002; */
+char cmdln_switch[MAX]  = {0} ;                                                 /* ;AN002; message, if needed     */
+extern void restore_es(void);
 char p_drive[3] ;                                                              /* ;AN000;P Recvs drive ltr from parser */
 char p_filespec[64] ;                                                          /* ;AN000;P Recvs filespec from parser */
 char replparm_SUBST[]  = "SUBST" ;                                             /* ;AN000;P Cannot SUBST a network drv */
@@ -197,6 +198,14 @@ union REGS inregs, outregs ;                                                   /
 /*                                                                        */
 /**************************************************************************/
 
+/* All token buffers can hold the reconstructed DOS command tail. */
+static void copy_token(char *out)
+{
+  unsigned n = outregs.x.si - inregs.x.si;
+  if (n >= MAX) n = MAX-1;
+  memcpy(out, (char *)inregs.x.si, n);
+  out[n] = 0;
+}
 main(c, v)
 int c ;
 char *v[] ;
@@ -214,7 +223,7 @@ char *v[] ;
   check_help();
   load_msg() ;                                                                 /* ;AN000;M Point to msgs & chk DOS ver */
 
-  for (index = 1; index <= c; index++)                                         /* ;AN000;P Loop through end of cmd line */
+  for (index = 1; index < c; index++)                                         /* ;AN000;P Loop through end of cmd line */
   {                                                                            /* ;AN000;P */
     strcat(source,v[index]) ;                                                  /* ;AN000;P Add the argument */
     strcat(source," ") ;                                                       /* ;AN000;P Separate with a space */
@@ -233,35 +242,26 @@ char *v[] ;
         p_drive[0] += (char)ASCII_DRIVE ;                                      /* ;AN000;P */
         p_drive[1] = COLON ;                                                   /* ;AN000;P */
         pdrive_flg = TRUE ;                                                    /* ;AN000;P and set the flag */
-        for (inregs.x.si ; inregs.x.si < outregs.x.si ; inregs.x.si++)         /* ;AN002; Copy whatever */
-        {                                                                      /* ;AN002; parser just parsed */
-          cmdln_drive[index] = *(char *)inregs.x.si ;                          /* ;AN002; */
-          index++ ;                                                            /* ;AN002; */
-        }                                                                      /* ;AN002; */
+        copy_token(cmdln_drive);
       }                                                                        /* ;AN000;P */
       else                                                                     /* ;AN000;P */
         if (outregs.x.dx == (unsigned short)&rslt2)                            /* ;AN000;P if result is filespec */
         {                                                                      /* ;AN000;P */
-          for (fptr = rslt2.fp_result_buff; (char)*fptr != NULL; fptr++)       /* ;AN000;P From beg of buf til nul */
-          {                                                                    /* ;AN000;P */
-            p_filespec[fchar] = (char)*fptr ;                                  /* ;AN000;P copy from rslt field buf */
-            fchar++ ;                                                          /* ;AN000;P */
-          }                                                                    /* ;AN000;P */
-          strcpy(fix_es_reg,NULL) ;                                            /* ;AN000;P (Set es reg correct) */
+          copy_token(cmdln_flspec);
+          for (fptr = rslt2.fp_result_buff; *fptr; ++fptr) {
+            if (fchar == sizeof(p_filespec)-1) {
+              restore_es();
+              dispmsg_terminate(MSG_BADPARM, cmdln_flspec);
+            }
+            p_filespec[fchar++] = *fptr;
+          }
+          p_filespec[fchar] = 0;
+          restore_es();
           pflspec_flg = TRUE ;                                                 /* ;AN000;P and set the flag */
-          for (inregs.x.si ; inregs.x.si < outregs.x.si ; inregs.x.si++)       /* ;AN002; Copy whatever */
-          {                                                                    /* ;AN002; parser just parsed */
-            cmdln_flspec[index] = *(char *)inregs.x.si ;                       /* ;AN002; */
-            index++ ;                                                          /* ;AN002; */
-          }                                                                    /* ;AN002; */
         }                                                                      /* ;AN000;P */
         else                                                                   /* ;AN000;P */
         {                                                                      /* ;AN000;P */
-          for (inregs.x.si ; inregs.x.si < outregs.x.si ; inregs.x.si++)       /* ;AN002; Copy whatever */
-          {                                                                    /* ;AN002; parser just parsed */
-            cmdln_switch[index] = *(char *)inregs.x.si ;                       /* ;AN002; */
-            index++ ;                                                          /* ;AN002; */
-          }                                                                    /* ;AN002; */
+          copy_token(cmdln_switch);
           if (!delflag)                                                        /* ;AN000;P Check for dup switch */
             delflag = TRUE ;                                                   /* ;AN000;P it's /D switch */
           else                                                                 /* ;AN000;P else it's a duplicate switch */
@@ -271,11 +271,7 @@ char *v[] ;
     else                                                                       /* ;AN000;P */
       if (outregs.x.ax != P_RC_EOL)                                            /* ;AN000;P there must be an error */
       {                                                                        /* ;AN000;P */
-        for (inregs.x.si ; inregs.x.si < outregs.x.si ; inregs.x.si++)         /* ;AN002; Copy whatever */
-        {                                                                      /* ;AN002; parser just parsed */
-          cmdln_invalid[index] = *(char *)inregs.x.si ;                        /* ;AN002; */
-          index++ ;                                                            /* ;AN002; */
-        }                                                                      /* ;AN002; */
+        copy_token(cmdln_invalid);
         switch (outregs.x.ax)                                                  /* ;AN000;P See what error the    */
         {                                                                      /* ;AN000;P parser may have found */
           case P_Too_Many     :  dispmsg_terminate(MSG_PARMNUM,cmdln_invalid) ; /* ;AN000;P incorrect syntax */
@@ -312,7 +308,7 @@ char *v[] ;
     dispmsg_terminate(MSG_PARMNUM,cmdln_switch) ;                              /* ;AN000;P display error msg & exit utility */
 
   GetVars(&SysVars) ;
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
 
   if (c == 1)                                                                  /* display all tree aliases */
     Display() ;
@@ -321,7 +317,7 @@ char *v[] ;
     {
       if (!fDelete(p_drive))
         dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                           /* :AC002; */
-      strcpy(fix_es_reg,NULL) ;                                                /* ;AN000;P (Set es reg correct) */
+      restore_es() ;                                                /* ;AN000;P (Set es reg correct) */
     }
     else
       Insert(p_drive,p_filespec) ;                                             /* ;AC000;P */
@@ -384,9 +380,9 @@ char *v ;
   CDS.flags = drive >= SysVars.cDrv ? FALSE : CDSINUSE ;
   CDS.pDPB = drive >= SysVars.cDrv ? 0L : GetDPB(drive) ;
 
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
   fPutCDS(drive, &CDS) ;
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
   return(TRUE) ;
 }
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
@@ -396,9 +392,10 @@ char *s, *d ;
 {
   struct CDSType CDS ;
   int drives, drived ;
-  char buf[MAXPATHLEN] ;
+  char buf[MAXPATHLEN + sizeof(p_filespec) + 2];
 
-  rootpath(d, buf) ;
+  if (rootpath(d, buf))
+    dispmsg_terminate(MSG_BADPATH,cmdln_flspec);
 
   if (strlen(d) == 2 && d[1] == ':')
     dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                              /* ;AC000;M Insure dest not just a drive */
@@ -424,7 +421,7 @@ char *s, *d ;
   if (fNet(drives))                                                            /* Src can't be net drive, is reuse of CDS */
     dispmsg_terminate(MSG_NETERR) ;                                            /* ;AC000;M */
 
-  strcpy(fix_es_reg,NULL);                                                     /* ;AN000;P (Set es reg correct) */
+  restore_es();                                                     /* ;AN000;P (Set es reg correct) */
   if (fNet(drived))                                                            /* Dest can't be a net drive either */
     dispmsg_terminate(MSG_NETERR) ;                                            /* ;AC000;M */
 
@@ -432,7 +429,7 @@ char *s, *d ;
   /* get CDS for source; or source is current drive; or drive is net,       */
   /* splices or substed already; or destination is not physical             */
 
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
   if (drives < 0 || drives >= SysVars.cCDS ||
      drives == drived                      ||
      !fGetCDS(drives, &CDS)                ||
@@ -440,13 +437,13 @@ char *s, *d ;
      TESTFLAG(CDS.flags,CDSNET|CDSSPLICE|CDSLOCAL))
     dispmsg_terminate(MSG_BADPARM,cmdln_drive) ;                               /* ;AC000;M */
 
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
   if (drived < 0 || drived >= SysVars.cCDS ||
      strlen(d) >= DIRSTRLEN                ||
      !fPhysical(drived))
     dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                              /* ;AC000;M */
 
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
   if (strlen(d) != 3)                                                          /* Chop trailing \ if not at root */
     d[strlen(d)-1] = 0 ;
 
@@ -458,10 +455,10 @@ char *s, *d ;
   if ((CDS.pDPB = GetDPB(drived)) == -1L)
     dispmsg_terminate(MSG_BADPARM,cmdln_flspec) ;                              /* ;AC000;M */
 
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
   CDS.ID = -1L ;
   fPutCDS(drives, &CDS) ;
-  strcpy(fix_es_reg,NULL) ;                                                    /* ;AN000;P (Set es reg correct) */
+  restore_es() ;                                                    /* ;AN000;P (Set es reg correct) */
   return ;                                                                     /* ;AN000; */
 }
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
@@ -590,6 +587,7 @@ char *outline ;                                                                /
                         break ;                                                /* ;AN000;M */
   }                                                                            /* ;AN000;M */
 
+  write(STDERR, "SUBST: ", 7);
   switch (msg_num)                                                             /* ;AN000;M */
   {                                                                            /* ;AN000;M */
     case MSG_NOMEM   :  inregs.x.ax       = message ;                          /* ;AN000;M Insufficient memory */

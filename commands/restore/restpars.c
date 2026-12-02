@@ -8,6 +8,7 @@
 #include "rt2.h"
 #include "restpars.h"                                                 /*;AN000;4*/
 #include "direct.h"
+#include <io.h>
 #include "string.h"
 #include "ctype.h"
 #include "dos.h"                                                      /*;AN000;2*/
@@ -71,22 +72,27 @@ char	*argv[];						      /*;AN000;4 */
 
 		/* Copy command line parameters to local area */
 	cmd_line[0] = NUL;					      /*;AN000;4*/
-	for (x=1; x<=argc; x++) 				      /*;AN000;4*/
-	 {							      /*;AN000;4*/
-	  strcat(cmd_line,argv[x]);				      /*;AN000;4*/
-	  if (x!=argc) strcat(cmd_line," ");                          /*;AN000;4*/
-	 }							      /*;AN000;4*/
+    for (x=1; x<argc; ++x) {
+        if (strlen(cmd_line) + strlen(argv[x]) + (x > 1) + 2 > sizeof(cmd_line)) {
+            display_it(INVALID_NUM_PARM,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);
+            usererror(INVALIDPARM);
+        }
+        if (x > 1) strcat(cmd_line," ");
+        strcat(cmd_line,argv[x]);
+    }
 
 	strcat(cmd_line,"\r");             /* Add CR, LF */           /*;AN004;*/
 
 	if (argc-1 < 1) 					      /*;AN000;4*/
 	 {							      /*;AC000;4*/
+	  write(STND_ERR_DEV, "RESTORE: ", 9);
 	  display_it(NO_SOURCE,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);/*;AN000;6*/
 	  usererror(INVALIDPARM);				      /*;AC000;4*/
 	 }							      /*;AC000;4*/
 
 	if (argc-1 < 2) 					      /*;AN000;4*/
 	 {							      /*;AC000;4*/
+	  write(STND_ERR_DEV, "RESTORE: ", 9);
 	  display_it(NO_TARGET,STND_ERR_DEV,0,NO_RESPTYPE,(BYTE)UTIL_MSG);/*;AN000;6*/
 	  usererror(INVALIDPARM);				      /*;AC000;4*/
 	 }							      /*;AC000;4*/
@@ -153,7 +159,6 @@ char	*argv[];						      /*;AN000;4 */
 	 }  /* End WHILE Parse loop */				      /*;AN000;4*/
 
 		/*  Check source and target filespec */
-	if (strlen(argv[2]) >= 5)				      /*;AN000;p2591*/
 	 check_for_device_names(argv);				      /*;AN000;p2591*/
 
 	check_source_drive(argc,argv);				      /*;AN000;4*/
@@ -397,21 +402,21 @@ char	*argv[];						      /*;AN000;p2591*/
 	intdos(&qregs,&qregs);					      /*;AN000;p2591*/
 	strcpy(target,argv[2]); 				      /*;AN000;p2591*/
 
-	for (t=&target[0]; *t!=NUL; t++)
-	 if							      /*;AN000;p2591*/
-	  ( strcmp(t,"LPT1")==0   ||                                  /*;AN000;p2591*/
-	    strcmp(t,"LPT2")==0   ||                                  /*;AN000;p2591*/
-	    strcmp(t,"PRN")==0    ||                                  /*;AN000;p2591*/
-	    strcmp(t,"CON")==0    ||                                  /*;AN000;p2591*/
-	    strcmp(t,"NUL")==0    ||                                  /*;AN000;p2591*/
-	    strcmp(t,"AUX")==0    ||                                  /*;AN000;p2591*/
-	    strcmp(t,"LPT1:")==0  ||                                  /*;AN000;p2591*/
-	    strcmp(t,"LPT2:")==0  ||                                  /*;AN000;p2591*/
-	    strcmp(t,"PRN:")==0   ||                                  /*;AN000;p2591*/
-	    strcmp(t,"CON:")==0   ||                                  /*;AN000;p2591*/
-	    strcmp(t,"NUL:")==0   ||                                  /*;AN000;p2591*/
-	    strcmp(t,"AUX:")==0                                       /*;AN000;p2591*/
-	  )							      /*;AN000;p2591*/
+    t = target;
+    if (t[0] && t[1] == ':') t += 2;
+    {
+        char *slash = com_strrchr(t, '\\');
+        char *end;
+        if (slash) t = slash + 1;
+        end = com_strchr(t, '.');
+        if (end) *end = 0;
+        end = com_strchr(t, ':');
+        if (end && !end[1]) *end = 0;
+    }
+    if (!strcmp(t,"PRN") || !strcmp(t,"CON") || !strcmp(t,"NUL") ||
+        !strcmp(t,"AUX") || !strcmp(t,"CLOCK$") ||
+        ((!strncmp(t,"COM",3) || !strncmp(t,"LPT",3)) &&
+         t[3] >= '1' && t[3] <= '9' && !t[4]))
 	 {							      /*;AN000;p2591*/
 	   sublist.value1 = (char far *)t;			      /*;AN000;p2591*/
 	   sublist.flags1 = LEFT_ALIGN + CHAR_FIELD_ASCIIZ;	      /*;AN000;p2591*/

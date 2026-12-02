@@ -730,7 +730,7 @@ REPLACE      Replace files in a destination directory.
    /W              Wait for a disk before starting.
 RESTORE      Restore files from a backup.
 
- RESTORE source-drive: [destination] [/S] [/P] [/M] [/N] [/D]
+ RESTORE source-drive: destination [/S] [/P] [/M] [/N] [/D]
          [/B:date] [/A:date] [/E:time] [/L:time]
 
    source-drive    Backup drive.
@@ -815,6 +815,7 @@ SUBST        Map a drive or remove its mapping.
 
  SUBST [drive: path | drive: /D]
 
+   With no arguments, SUBST lists the current mappings.
    drive           Drive letter to assign.
    path            Directory represented by the drive letter.
    /D              Remove the mapping.

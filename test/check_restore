@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory(dir=work) as name:
     def install(path, target):
         subprocess.run(["mcopy", "-o", "-i", boot, path, "::" + target], check=True)
     install(root / "commands/restore/restore.com", "restore.com")
+    install(root / "commands/backup/backup.com", "backup.com")
     ident = tmp / "ident.bin"
     ident.write_bytes(bytes([255,1,0,1990 % 256,1990 // 256,1,1]))
     install(ident, "ident.bin")
@@ -44,3 +45,17 @@ with tempfile.TemporaryDirectory(dir=work) as name:
         assert read("keep.txt").strip() == b"sentinel"
         assert read("miss.txt").strip() == b"archive"
         print("PASS RESTORE /D and normal restore", "legacy" if legacy else "CONTROL", flush=True)
+    batch.write_text("\n".join([
+        r"echo original>a:\silicon", r"backup a:\silicon b: <a:\cr.txt",
+        "if errorlevel 1 echo FAILED", r"echo second>a:\abcdefgh.xyz",
+        r"backup a:\abcdefgh.xyz b: /a <a:\cr.txt", "if errorlevel 1 echo FAILED",
+        r"del a:\silicon", r"restore b: a:\silicon /n <a:\cr.txt",
+        "if errorlevel 1 echo FAILED", r"echo keep>a:\abcdefgh.xyz",
+        r"attrib -r b:\backup.001", r"echo short>b:\backup.001",
+        r"restore b: a:\abcdefgh.xyz <a:\cr.txt", "if not errorlevel 4 echo FAILED",
+        r"if exist a:\RT*.$$$ echo FAILED"])+"\n")
+    output = subprocess.check_output([root / "test/run_tests",batch],env=dict(os.environ, IMG=str(boot)))
+    assert b"FAILED" not in output, output
+    assert read("silicon").strip() == b"original"
+    assert read("abcdefgh.xyz").strip() == b"keep"
+    print("PASS BACKUP append, RESTORE /N and incomplete replacement", flush=True)

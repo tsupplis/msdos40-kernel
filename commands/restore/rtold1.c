@@ -18,7 +18,6 @@
 extern	BYTE rtswitch;
 extern	BYTE control_flag;
 extern	BYTE control_flag2;
-extern	char far *buf_pointer;
 extern	unsigned src_file_handle;
 extern	struct FileFindBuf filefindbuf;
 extern	struct FileFindBuf dfilefindbuf;
@@ -241,6 +240,12 @@ struct timedate *td;
 	strcat(search_string, "\\");
      strcat(search_string, finfo->fname);
 
+   retcode = DOSQFILEMODE((char far *)search_string,(unsigned far *)&attributes,0L);
+   if (retcode == ERROR_FILE_NOT_FOUND || retcode == ERROR_PATH_NOT_FOUND) {
+       set_reset_test_flag(&control_flag,CREATIT,SET);
+       return TRUE;
+   }
+   if (retcode) { com_msg(retcode); unexperror(retcode); }
       retcode = DOSOPEN( (char far *)&search_string[0],
 		      (unsigned far *)&file_pointer,
 		      (unsigned far *)&action,
@@ -250,16 +255,7 @@ struct timedate *td;
 					   /*if file not exist, fail*/
 		      0x00c0,		   /*deny write, read write access*/
 		      (DWORD)0 );  /*reserved*/
-   /***********************************************************************/
-   /*if open fail (means the file does not exist on the hard disk), then  */
-   /* return true							  */
-   /***********************************************************************/
-   if (retcode != NOERROR) {
-	 /*set flag CREATIT*/
-	 set_reset_test_flag(&control_flag,CREATIT,SET);
-	 /*return TRUE*/
-	 return (TRUE);
-   }
+   if (retcode) { com_msg(retcode); unexperror(retcode); }
    /*********************************************************************/
    /* call DosQFileInfo: Request date and time of the dest file 	*/
    /*********************************************************************/
@@ -274,14 +270,6 @@ struct timedate *td;
 	com_msg(retcode);
 	unexperror(retcode);
    }
-
-   if ((retcode = DOSQFILEMODE((char far *)&search_string[0],
-		  (unsigned far *) &attributes,
-		  (DWORD) 0)) !=0) {
-	com_msg(retcode);
-	unexperror(retcode);
-   }
-
 
    DOSCLOSE(file_pointer);
    /***********************************************************************/
@@ -354,7 +342,7 @@ struct timedate *td;
 	/* the input time is in the form of: hhhhhmmmmmmsssss		  */
 	 hh =  fileinfo_buf.write_time >> HRSHIFT & HRMASK;
 	 mn =  fileinfo_buf.write_time >> MNSHIFT & MNMASK;
-	 ss =  fileinfo_buf.write_time & SCMASK;
+	 ss = (fileinfo_buf.write_time & SCMASK) * 2;
    }
    /*endif*/
 
@@ -527,6 +515,20 @@ int check_flheader_old
 
    if (fheadold.wherefrom[0] != '\\')
       return(FALSE);
+   {
+       char *slash, *dot, *base;
+       if (!memchr(fheadold.wherefrom, 0, sizeof(fheadold.wherefrom)))
+           return FALSE;
+       slash = com_strrchr(fheadold.wherefrom, '\\');
+       if (!slash || slash - fheadold.wherefrom >= sizeof(path))
+           return FALSE;
+       base = slash + 1;
+       dot = com_strchr(base, '.');
+       if (!*base || strlen(base) >= sizeof(spec) ||
+           (dot ? dot - base : strlen(base)) >= sizeof(name) ||
+           (dot && strlen(dot + 1) >= sizeof(ext)))
+           return FALSE;
+   }
    strcpy(string_to_be_separate,fheadold.wherefrom);
    separate(string_to_be_separate,path,name,ext,spec);
 
@@ -549,6 +551,7 @@ int check_flheader_old
        finfo->fdate = f_date;
        finfo->attrib = f_attrib;
        finfo->partsize = f_len;
+       finfo->total_size = 0;
 
    /***********************************************************************/
    /*Store filename and path information from fheadold into finfo	  */
@@ -632,26 +635,6 @@ int readonly_or_changed(attrib,destd,fspec,fpath)
      /***********************************************************************/
      /* if user's input is 'Y', return TRUE, else return FALSE              */
      /***********************************************************************/
-     if (outregs.x.ax == YES)					      /*;AN000;6*/
-      { file_to_be_chmode[0] = destd;
-	file_to_be_chmode[1] = ':';
-	file_to_be_chmode[2] = NULLC;
-	strcat(file_to_be_chmode,fpath);
-	if (strlen(fpath) != 1)  {
-	   strcat(file_to_be_chmode,"\\");
-      }
-	strcat(file_to_be_chmode,fspec);
-	/* change the file attribute to be 0, that is, reset it */
-	if ((retcode = DOSSETFILEMODE((char far *)file_to_be_chmode,(unsigned) 0x00, dw)) != 0)
-	 {
-	    com_msg(retcode);
-	    unexperror(retcode);
-	 }
-	return(TRUE);
-     }
-     else  {
-	return(FALSE);
-     }
-     /* endif  */
+     return outregs.x.ax == YES ? TRUE : FALSE;
 } /* end of subroutine readonly_or_changed */
 

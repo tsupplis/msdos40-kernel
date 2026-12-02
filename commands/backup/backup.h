@@ -425,18 +425,15 @@ struct File_Header
 	void	get_first_target(void);
 	void	get_hardfile(void);
 	void	get_next_target(void);
-	void	get_path(char *);				       /*;AN002;*/
 	WORD	handle_open(char *,WORD);
 	WORD	handle_read(WORD,WORD,char far *);
 	WORD	handle_write(WORD,WORD,char far *);
 	void	init(void);					/*;AN000;6*/
 	void	insert_node(char *);
-	WORD	ioctl(WORD);
 	void	label_target_drive(void);
 	DWORD	lseek(WORD,BYTE,DWORD);
 	int	main(int, char * []);
 	void	mark_as_last_target(void);
-	void	mark_as_not_last_target(void);
 	void	mark_files_read_only(void);
 	void	open_logfile(void);
 	void	open_source_file(void);
@@ -471,7 +468,6 @@ struct File_Header
 	void	update_db_entries(WORD);
 	void	update_fh_entries(void);
 /*****	void	write_extended_attributes(void);		/*;AN000;3*/
-	WORD	write_till_target_full(WORD,WORD);
 	void	write_to_control_file(char far *,WORD);
 	void	write_to_target(WORD);
 	void	xlat(char *,char *);				/*;AN000;*/

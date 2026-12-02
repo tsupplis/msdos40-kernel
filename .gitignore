@@ -3,6 +3,8 @@
 build/
 
 # Compiler and assembler artifacts
+*.img.txt
+*.img.tmp
 *.out
 *.obj
 *.lst
