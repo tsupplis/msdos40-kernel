@@ -97,11 +97,11 @@ Procedure   AbsSetup,NEAR
 errdriv:
 	POP	DS
 ASSUME	DS:NOTHING
-	retc
+	JC	AbsSetupDone
 
 	MOV	[HIGH_SECTOR],0 	;>32mb	from API			;AN000;
 	CALL	RW32_CONVERT		;>32mb convert 32bit format to 16bit	;AN000;
-	retc
+	JC	AbsSetupDone
 
 	invoke	SET_RQ_SC_PARMS 	;LB. set up SC parms			;AN000;
 	PUSH	DS
@@ -119,8 +119,9 @@ ASSUME	DS:NOTHING
 	POP	SI
 	POP	DS
 ASSUME	DS:NOTHING
-	retnc
+	JNC	AbsSetupDone
 	MOV	ExtErr,error_not_supported
+AbsSetupDone:
 	return
 EndProc AbsSetup
 
@@ -227,58 +228,6 @@ ASSUME	SS:DOSGROUP
 	JMP	TLEAVE
 EndProc ABSDWRT
 
-; Inputs:
-;	AL = Logical unit number (A = 0)
-; Function:
-;	Find Drive Parameter Block
-; Outputs:
-;	ES:BP points to DPB
-;	[THISDPB] = ES:BP
-;	Carry set if unit number bad or unit is a NET device.
-;		Later case sets extended error error_I24_not_supported
-; No other registers altered
-
-Procedure GETBP,NEAR
-	DOSAssume   CS,<DS>,"GetBP"
-	ASSUME	ES:NOTHING
-
-	PUSH	AX
-	ADD	AL,1			; No increment; need carry flag
-	JC	SkipGet
-	invoke	GetThisDrv
-	JNC	SkipGet 		   ;PM. good drive			;AN000;
-	XOR	AH,AH			   ;DCR. ax= error code 		;AN000;
-	CMP	AX,error_not_dos_disk	   ;DCR. is unknown media ?		;AN000;
-	JZ	SkipGet 		   ;DCR. yes, let it go 		;AN000;
-	STC				   ;DCR.				;AN000;
-	MOV	ExtErr,AX		   ;PM. invalid drive or Non DOS drive	;AN000;
-	MOV	[IFS_DRIVER_ERR],0201H	   ;PM. other errors/unknown unit	;AN000;
-SkipGet:
-	POP	AX
-	retc
-	LES	BP,[THISCDS]
-	TEST	ES:[BP.curdir_flags],curdir_isnet   ; Clears carry
-	JZ	GETBP_CDS
-	LES	BP,ES:[BP.curdir_ifs_hdr]	    ;IFS. if remote file	;AN000;
-	TEST	ES:[BP.ifs_attribute],IFSREMOTE     ;IFS.			;AN000;
-	LES	BP,[THISCDS]
-	JZ	GETBP_CDS			    ;IFS. then error		;AN000;
-	MOV	ExtErr,error_not_supported
-	STC
-	return
-
-GETBP_CDS:
-	LES	BP,ES:[BP.curdir_devptr]
-
-	entry	GOTDPB
-	DOSAssume   CS,<DS>,"GotDPB"
-; Load THISDPB from ES:BP
-
-	MOV	WORD PTR [THISDPB],BP
-	MOV	WORD PTR [THISDPB+2],ES
-	return
-EndProc GetBP
-
 BREAK <SYS_RET_OK SYS_RET_ERR CAL_LK ETAB_LK set system call returns>
 
 ASSUME	SS:DOSGROUP
@@ -334,111 +283,6 @@ EXTENDED_NORMAL:
 	return
 
 EndProc SYS_RETURN
-
-; Inputs:
-;	SI is OFFSET in DOSGROUP of CLASS,ACTION,LOCUS Table to use
-;		(DS NEED not be DOSGROUP)
-;	[EXTERR] is set with error
-; Function:
-;	Look up and set CLASS ACTION and LOCUS values for GetExtendedError
-; Outputs:
-;	[EXTERR_CLASS] set
-;	[EXTERR_ACTION] set
-;	[EXTERR_LOCUS] set  (EXCEPT on certain errors as determined by table)
-; Destroys SI, FLAGS
-
-	procedure   CAL_LK,NEAR
-ASSUME	DS:NOTHING,ES:NOTHING
-
-	PUSH	DS
-	PUSH	AX
-	PUSH	BX
-	Context DS		; DS:SI -> Table
-	MOV	BX,[EXTERR]	; Get error in BL
-TABLK1:
-	LODSB
-	CMP	AL,0FFH
-	JZ	GOT_VALS	; End of table
-	CMP	AL,BL
-	JZ	GOT_VALS	; Got entry
-	ADD	SI,3		; Next table entry
-	JMP	TABLK1
-
-GOT_VALS:
-	LODSW			; AL is CLASS, AH is ACTION
-	CMP	AH,0FFH
-	JZ	NO_SET_ACT
-	MOV	[EXTERR_ACTION],AH     ; Set ACTION
-NO_SET_ACT:
-	CMP	AL,0FFH
-	JZ	NO_SET_CLS
-	MOV	[EXTERR_CLASS],AL      ; Set CLASS
-NO_SET_CLS:
-	LODSB			; Get LOCUS
-	CMP	AL,0FFH
-	JZ	NO_SET_LOC
-	MOV	[EXTERR_LOCUS],AL
-NO_SET_LOC:
-	POP	BX
-	POP	AX
-	POP	DS
-	return
-EndProc CAL_LK
-
-; Inputs:
-;	AX is error code
-;	[USER_IN_AX] has AH value of system call involved
-; Function:
-;	Make sure error code is appropriate to this call.
-; Outputs:
-;	AX MAY be mapped error code
-;	[EXTERR] = Input AX
-; Destroys ONLY AX and FLAGS
-
-	procedure   ETAB_LK,NEAR
-ASSUME	DS:NOTHING,ES:NOTHING
-
-	PUSH	DS
-	PUSH	SI
-	PUSH	CX
-	PUSH	BX
-	Context DS
-	MOV	[EXTERR],AX		; Set EXTERR with "real" error
-	MOV	SI,OFFSET DOSGROUP:I21_MAP_E_TAB
-	MOV	BH,AL			; Real code to BH
-	MOV	BL,BYTE PTR [USER_IN_AX + 1]	; Sys call to BL
-TABLK2:
-	LODSW
-	CMP	AL,0FFH 		; End of table?
-	JZ	NOT_IN_TABLE		; Yes
-	CMP	AL,BL			; Found call?
-	JZ	GOT_CALL		; Yes
-	XCHG	AH,AL			; Count to AL
-	XOR	AH,AH			; Make word for add
-	ADD	SI,AX			; Next table entry
-	JMP	TABLK2
-
-NOT_IN_TABLE:
-	MOV	AL,BH			; Restore original code
-	JMP	SHORT NO_MAP
-
-GOT_CALL:
-	MOV	CL,AH
-	XOR	CH,CH			; Count of valid err codes to CX
-CHECK_CODE:
-	LODSB
-	CMP	AL,BH			; Code OK?
-	JZ	NO_MAP			; Yes
-	LOOP	CHECK_CODE
-NO_MAP:
-	XOR	AH,AH			; AX is now valid code
-	POP	BX
-	POP	CX
-	POP	SI
-	POP	DS
-	return
-
-EndProc ETAB_LK
 
 BREAK <DOS 2F Handler and default NET 2F handler>
 
@@ -541,45 +385,6 @@ Procedure   INT2F_etcetera,NEAR
 EndProc INT2F_etcetera
 
 ENDIF
-;Input: same as ABSDRD and ABSDWRT
-;	 ES:BP -> DPB
-;Functions: convert 32bit absolute RW input parms to 16bit input parms
-;Output: carry set when CX=-1 and drive is less then 32mb
-;	 carry clear, parms ok
-;
-Procedure   RW32_CONVERT,NEAR
-	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
-	CMP	CX,-1			     ;>32mb  new format ?		;AN000;
-	JZ	new32format		     ;>32mb  yes			;AN000;
-	PUSH	AX			     ;>32mb  save ax			;AN000;
-	PUSH	DX			     ;>32mb  save dx			;AN000;
-	MOV	AX,ES:[BP.dpb_max_cluster]   ;>32mb  get max cluster #		;AN000;
-	MOV	DL,ES:[BP.dpb_cluster_mask]  ;>32mb				;AN000;
-	CMP	DL,0FEH 		     ;>32mb  removable ?		;AN000;
-	JZ	letold			     ;>32mb  yes			;AN000;
-	INC	DL			     ;>32mb				;AN000;
-	XOR	DH,DH			     ;>32mb  dx = sector/cluster	;AN000;
-	MUL	DX			     ;>32mb  dx:ax= max sector #	;AN000;
-	OR	DX,DX			     ;>32mb  > 32mb ?			;AN000;
-letold:
-	POP	DX			     ;>32mb  retore dx			;AN000;
-	POP	AX			     ;>32mb  restore ax 		;AN000;
-	JZ	old_style		     ;>32mb  no 			;AN000;
-	MOV	[IFS_DRIVER_ERR],0207H	     ;>32mb  error			;AN000;
-	STC				     ;>32mb				;AN000;
-	return				     ;>32mb				;AN000;
-new32format:
-	MOV	DX,WORD PTR [BX.SECTOR_RBA+2];>32mb				;AN000;
-	MOV	[HIGH_SECTOR],DX	     ;>32mb				;AN000;
-	MOV	DX,WORD PTR [BX.SECTOR_RBA]  ;>32mb				;AN000;
-	MOV	CX,[BX.ABS_RW_COUNT]	     ;>32mb				;AN000;
-	LDS	BX,[BX.BUFFER_ADDR]	     ;>32mb				;AN000;
-old_style:				     ;>32mb				;AN000;
-	CLC				     ;>32mb				;AN000;
-	return				     ;>32mb				;AN000;
-EndProc RW32_CONVERT
-
-
 ;Input: None
 ;Functions: Purge Fastopen/seek Cache Buffers
 ;Output: None
@@ -610,5 +415,220 @@ nofast:
 	return				      ; exit				;AN000;
 EndProc Fastxxx_Purge
 
+        EXTRN FCB_SELECTED:NEAR
+        DosCodeEntry GETBP,46
+        DosCodeEntry RW32_CONVERT,49
+        DosCodeEntry CAL_LK,52
+        DosCodeEntry ETAB_LK,59
 CODE	ENDS
+
+DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
+        ASSUME CS:DOSCODE,SS:DOSGROUP
+
+; Inputs:
+;	AL = Logical unit number (A = 0)
+; Function:
+;	Find Drive Parameter Block
+; Outputs:
+;	ES:BP points to DPB
+;	[THISDPB] = ES:BP
+;	Carry set if unit number bad or unit is a NET device.
+;		Later case sets extended error error_I24_not_supported
+; No other registers altered
+
+Procedure FindDriveDPB,NEAR
+	DOSAssume   SS,<DS>,"GetBP"
+	ASSUME	ES:NOTHING
+
+	PUSH	AX
+	ADD	AL,1			; No increment; need carry flag
+	JC	SkipGet
+	invoke	ResolveDrive
+	JNC	SkipGet 		   ;PM. good drive			;AN000;
+	XOR	AH,AH			   ;DCR. ax= error code 		;AN000;
+	CMP	AX,error_not_dos_disk	   ;DCR. is unknown media ?		;AN000;
+	JZ	SkipGet 		   ;DCR. yes, let it go 		;AN000;
+	STC				   ;DCR.				;AN000;
+	MOV	ExtErr,AX		   ;PM. invalid drive or Non DOS drive	;AN000;
+	MOV	[IFS_DRIVER_ERR],0201H	   ;PM. other errors/unknown unit	;AN000;
+SkipGet:
+	POP	AX
+	JC	GetBPDone
+	LES	BP,[THISCDS]
+	TEST	ES:[BP.curdir_flags],curdir_isnet   ; Clears carry
+	JZ	GETBP_CDS
+	LES	BP,ES:[BP.curdir_ifs_hdr]	    ;IFS. if remote file	;AN000;
+	TEST	ES:[BP.ifs_attribute],IFSREMOTE     ;IFS.			;AN000;
+	LES	BP,[THISCDS]
+	JZ	GETBP_CDS			    ;IFS. then error		;AN000;
+	MOV	ExtErr,error_not_supported
+	STC
+GetBPDone:
+	return
+
+GETBP_CDS:
+	LES	BP,ES:[BP.curdir_devptr]
+
+	entry	GOTDPB
+	DOSAssume   SS,<DS>,"GotDPB"
+; Load THISDPB from ES:BP
+
+	MOV	WORD PTR [THISDPB],BP
+	MOV	WORD PTR [THISDPB+2],ES
+	return
+EndProc FindDriveDPB
+
+; Inputs:
+;	SI is OFFSET in DOSGROUP of CLASS,ACTION,LOCUS Table to use
+;		(DS NEED not be DOSGROUP)
+;	[EXTERR] is set with error
+; Function:
+;	Look up and set CLASS ACTION and LOCUS values for GetExtendedError
+; Outputs:
+;	[EXTERR_CLASS] set
+;	[EXTERR_ACTION] set
+;	[EXTERR_LOCUS] set  (EXCEPT on certain errors as determined by table)
+; Destroys SI, FLAGS
+
+	procedure   ClassifyExtendedError,NEAR
+ASSUME	DS:NOTHING,ES:NOTHING
+
+	PUSH	DS
+	PUSH	AX
+	PUSH	BX
+	Context DS		; DS:SI -> Table
+	MOV	BX,[EXTERR]	; Get error in BL
+TABLK1:
+	LODSB
+	CMP	AL,0FFH
+	JZ	GOT_VALS	; End of table
+	CMP	AL,BL
+	JZ	GOT_VALS	; Got entry
+	ADD	SI,3		; Next table entry
+	JMP	TABLK1
+
+GOT_VALS:
+	LODSW			; AL is CLASS, AH is ACTION
+	CMP	AH,0FFH
+	JZ	NO_SET_ACT
+	MOV	[EXTERR_ACTION],AH     ; Set ACTION
+NO_SET_ACT:
+	CMP	AL,0FFH
+	JZ	NO_SET_CLS
+	MOV	[EXTERR_CLASS],AL      ; Set CLASS
+NO_SET_CLS:
+	LODSB			; Get LOCUS
+	CMP	AL,0FFH
+	JZ	NO_SET_LOC
+	MOV	[EXTERR_LOCUS],AL
+NO_SET_LOC:
+	POP	BX
+	POP	AX
+	POP	DS
+	return
+EndProc ClassifyExtendedError
+
+; Inputs:
+;	AX is error code
+;	[USER_IN_AX] has AH value of system call involved
+; Function:
+;	Make sure error code is appropriate to this call.
+; Outputs:
+;	AX MAY be mapped error code
+;	[EXTERR] = Input AX
+; Destroys ONLY AX and FLAGS
+
+	procedure   MapFunctionError,NEAR
+ASSUME	DS:NOTHING,ES:NOTHING
+
+	PUSH	DS
+	PUSH	SI
+	PUSH	CX
+	PUSH	BX
+	Context DS
+	MOV	[EXTERR],AX		; Set EXTERR with "real" error
+	MOV	SI,OFFSET DOSGROUP:I21_MAP_E_TAB
+	MOV	BH,AL			; Real code to BH
+	MOV	BL,BYTE PTR [USER_IN_AX + 1]	; Sys call to BL
+TABLK2:
+	LODSW
+	CMP	AL,0FFH 		; End of table?
+	JZ	NOT_IN_TABLE		; Yes
+	CMP	AL,BL			; Found call?
+	JZ	GOT_CALL		; Yes
+	XCHG	AH,AL			; Count to AL
+	XOR	AH,AH			; Make word for add
+	ADD	SI,AX			; Next table entry
+	JMP	TABLK2
+
+NOT_IN_TABLE:
+	MOV	AL,BH			; Restore original code
+	JMP	SHORT NO_MAP
+
+GOT_CALL:
+	MOV	CL,AH
+	XOR	CH,CH			; Count of valid err codes to CX
+CHECK_CODE:
+	LODSB
+	CMP	AL,BH			; Code OK?
+	JZ	NO_MAP			; Yes
+	LOOP	CHECK_CODE
+NO_MAP:
+	XOR	AH,AH			; AX is now valid code
+	POP	BX
+	POP	CX
+	POP	SI
+	POP	DS
+	return
+
+EndProc MapFunctionError
+
+;Input: same as ABSDRD and ABSDWRT
+;	 ES:BP -> DPB
+;Functions: convert 32bit absolute RW input parms to 16bit input parms
+;Output: carry set if the drive requires a packet and CX is not -1
+;	 carry clear, parms ok
+;
+Procedure   DecodeAbsoluteRequest,NEAR
+	ASSUME	CS:DOSCODE,DS:NOTHING,ES:NOTHING,SS:DOSGROUP
+	CMP	CX,-1			     ;>32mb  new format ?		;AN000;
+	JZ	new32format		     ;>32mb  yes			;AN000;
+	PUSH	AX			     ;>32mb  save ax			;AN000;
+	PUSH	DX			     ;>32mb  save dx			;AN000;
+	MOV	AX,ES:[BP.dpb_max_cluster]   ;>32mb  get max cluster #		;AN000;
+	MOV	DL,ES:[BP.dpb_cluster_mask]  ;>32mb				;AN000;
+	CMP	DL,0FEH 		     ;>32mb  removable ?		;AN000;
+	JZ	letold			     ;>32mb  yes			;AN000;
+	INC	DL			     ;>32mb				;AN000;
+	XOR	DH,DH			     ;>32mb  dx = sector/cluster	;AN000;
+	MUL	DX			     ;>32mb  dx:ax= max sector #	;AN000;
+	OR	DX,DX			     ;>32mb  > 32mb ?			;AN000;
+letold:
+	POP	DX			     ;>32mb  retore dx			;AN000;
+	POP	AX			     ;>32mb  restore ax 		;AN000;
+	JZ	old_style		     ;>32mb  no 			;AN000;
+	MOV	SS:[IFS_DRIVER_ERR],0207H	     ;>32mb  error			;AN000;
+	STC				     ;>32mb				;AN000;
+	return				     ;>32mb				;AN000;
+new32format:
+	MOV	DX,WORD PTR [BX.SECTOR_RBA+2];>32mb				;AN000;
+	MOV	SS:[HIGH_SECTOR],DX	     ;>32mb				;AN000;
+	MOV	DX,WORD PTR [BX.SECTOR_RBA]  ;>32mb				;AN000;
+	MOV	CX,[BX.ABS_RW_COUNT]	     ;>32mb				;AN000;
+	LDS	BX,[BX.BUFFER_ADDR]	     ;>32mb				;AN000;
+old_style:				     ;>32mb				;AN000;
+	CLC				     ;>32mb				;AN000;
+	return				     ;>32mb				;AN000;
+EndProc DecodeAbsoluteRequest
+DOSCODE ENDS
+
+DOSEND SEGMENT BYTE PUBLIC 'DOSEND'
+        PUBLIC MsCodeEntries
+MsCodeEntries LABEL WORD
+        DW OFFSET DOSGROUP:GETBP_VECTOR, OFFSET DOSGROUP:FindDriveDPB
+        DW OFFSET DOSGROUP:RW32_CONVERT_VECTOR, OFFSET DOSGROUP:DecodeAbsoluteRequest
+        DW OFFSET DOSGROUP:CAL_LK_VECTOR, OFFSET DOSGROUP:ClassifyExtendedError
+        DW OFFSET DOSGROUP:ETAB_LK_VECTOR, OFFSET DOSGROUP:MapFunctionError
+        DW 0
+DOSEND ENDS
 

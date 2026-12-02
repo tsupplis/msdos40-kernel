@@ -296,10 +296,6 @@ DosCodeFarReturn:
 EndProc QueryDosResidency
 DOSCODE ENDS
 DOSEND SEGMENT BYTE PUBLIC 'DOSEND'
-; Only the bytes preceding this marker are copied at boot.
-        PUBLIC DosCodeEnd
-DosCodeEnd LABEL BYTE
-
         EXTRN ProcEntries:WORD,AllocEntries:WORD,CloseEntries:WORD,BufEntries:WORD,DinfoEntries:WORD,CreateEntries:WORD
         EXTRN RomEntries:WORD,MknodeEntries:WORD,FinfoEntries:WORD
         EXTRN DupEntries:WORD,DiskEntries:WORD,Disk2Entries:WORD,Disk3Entries:WORD,ExtattrEntries:WORD
@@ -311,8 +307,11 @@ DosCodeEnd LABEL BYTE
         EXTRN GetsetEntries:WORD,ParseEntries:WORD,TimeEntries:WORD,DevEntries:WORD,PathEntries:WORD,HandleEntries:WORD
         EXTRN IoctlEntries:WORD,MacroEntries:WORD,DeleteEntries:WORD,LockEntries:WORD,ShareEntries:WORD,UtilEntries:WORD
         EXTRN SrvCallEntries:WORD,Misc2Entries:WORD
+        EXTRN MsCodeEntries:WORD,MsCtrlcEntries:WORD
         PUBLIC DosCodeModules
 DosCodeModules LABEL WORD
+        DW OFFSET DOSGROUP:MsCodeEntries
+        DW OFFSET DOSGROUP:MsCtrlcEntries
         DW OFFSET DOSGROUP:MiscEntries
         DW OFFSET DOSGROUP:GetsetEntries
         DW OFFSET DOSGROUP:ParseEntries

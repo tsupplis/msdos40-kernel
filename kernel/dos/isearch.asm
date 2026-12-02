@@ -303,7 +303,7 @@ EndProc FindFirstLocal
 	JC	No_files		; Bogus drive letter
 	LES	DI,[THISCDS]		; Get CDS pointer
 	LES	BP,ES:[DI.curdir_devptr]; Get DPB pointer
-	CallResident GOTDPB			; [THISDPB] = ES:BP
+	invoke	GOTDPB			; [THISDPB] = ES:BP
 
 	mov	AL,ES:[BP.dpb_drive]
 	mov	ThisDrv,AL

@@ -1395,7 +1395,15 @@ CheckDiskSize:
         CMP     DX,2848                  ; last data cluster on the fixture
         Check   JBE
         ADD     DX,33-2
-        CALL    ReadSector
+        ; Read the data through the packet form. The root scan used CX=1.
+        MOV     WORD PTR ReadPacket,DX
+        MOV     WORD PTR ReadPacket+8,DS
+        MOV     BX,OFFSET ReadPacket
+        MOV     CX,0FFFFh
+        MOV     AL,1
+        INT     25h
+        POP     CX
+        Check   JNC
         MOV     SI,OFFSET Cache
         MOV     DI,OFFSET Payload
         PUSH    DS
@@ -1454,6 +1462,7 @@ Leaf    DB      'LEAF.TMP',0
 FullPath DB     '\HMAPATH\LEAF.TMP',0
 BadPath DB      '\MISSING\LEAF.TMP',0
 DiskName DB     'FULL    TMP'
+ReadPacket DW   0,0,1,OFFSET Cache,0    ; LBA, sector count, far buffer
 NameB   DB      'B:FULL.TMP',0
 NullDev DB      'NUL',0
 Payload DB      'ABCD'

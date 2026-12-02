@@ -140,9 +140,16 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             expect("recovered\n\nQ>")
             print("PASS Ctrl-C and prompt recovery", flush=True)
             # Fill the screen, then wrap and scroll while editing the last row.
-            for _ in range(25):
+            for rows in range(1, 25):
                 key("Return")
-            type_text("echo " + "a"*75)
+                expect("\n".join(["Q>"] * (rows + 1)))
+            # Let the editor consume each burst before filling the BIOS keyboard
+            # queue again. The last burst must still wrap and scroll the screen.
+            type_text("echo ")
+            for count in range(8, 73, 8):
+                type_text("a" * 8)
+                expect("Q>echo " + "a" * count)
+            type_text("aaa")
             expect("Q>echo " + "a"*73 + "\naa")
             key("Home")
             for _ in range(5):

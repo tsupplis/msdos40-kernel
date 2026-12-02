@@ -44,6 +44,8 @@ $(MSGDIR)/$(COUNTRY).idx: $(MSGDIR)/$(COUNTRY).msg
 msdos.cl1 msdos.cl3: msdos.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 	$(NOSRVBLD) msdos.skl 'C:\messages\$(COUNTRY).msg' > /dev/null
 
+mscode.obj: ms_code.asm
+
 msctrlc.obj: ctrlc.asm editsw.inc
 
 proc.obj: exec.asm

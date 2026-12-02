@@ -15,14 +15,15 @@ symbols = {
         r"0000:([0-9A-F]{4}) +([^\s]+)", link_map
     )
 }
-end = symbols["doscodeend"]
 # LINK supplies the placement-independent suffix shared by both boot layouts.
 segment = re.search(r"^ +([0-9A-F]+)H +[0-9A-F]+H +([0-9A-F]+)H +DOSCODE +DOSCODE", link_map, re.M)
-if not segment:
-    raise ValueError("missing DOSCODE segment")
+tables = re.search(r"^ +([0-9A-F]+)H +[0-9A-F]+H +[0-9A-F]+H +DOSEND +DOSEND", link_map, re.M)
+if not segment or not tables:
+    raise ValueError("missing DOSCODE or DOSEND segment")
 code_start, code_length = (int(value, 16) for value in segment.groups())
+end = int(tables[1], 16)
 if code_start + code_length != end:
-    raise ValueError("DOSCODE must end at DosCodeEnd")
+    raise ValueError("DOSEND must immediately follow DOSCODE")
 # Each module supplies its own zero-terminated list of (vector, body) pairs.
 module_pos = symbols["doscodemodules"]
 far_entries = {}

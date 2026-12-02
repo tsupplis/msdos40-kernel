@@ -500,7 +500,7 @@ Break	<FATREAD_SFT/FATREAD_CDS -- CHECK DRIVE GET FAT>
 	Assert	    ISDPB,<ES,BP>,"FatReadSFT"
 	MOV	AL,ES:[BP.dpb_drive]
 	MOV	[THISDRV],AL
-	CallResident GOTDPB			;Set THISDPB
+	invoke	GOTDPB			;Set THISDPB
 	CALL	FAT_GOT_DPB
 	return
 EndProc ReadFileFAT
@@ -529,7 +529,7 @@ EndProc ReadFileFAT
 	Assert	ISDPB,<ES,BP>,"FatReadCDS"
 	MOV	AL,ES:[BP.dpb_drive]
 	MOV	[THISDRV],AL
-	CallResident GOTDPB			;Set THISDPB
+	invoke	GOTDPB			;Set THISDPB
 	CALL	FAT_GOT_DPB
 	POP	DI			;Get back CDS pointer
 	POP	ES

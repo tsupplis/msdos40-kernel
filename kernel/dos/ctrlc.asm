@@ -740,12 +740,18 @@ ENDIF
 	IRET				; Long return back to user terminate address
 EndProc HardErr
 
-;
+        EXTRN FCB_SELECTED:NEAR
+        DosCodeEntry SET_I24_EXTENDED_ERROR,60
+CODE ENDS
+
+DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
+        ASSUME CS:DOSCODE,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
+
 ; This routine handles extended error codes.
 ; Input : DI = error code from device
 ; Output: All EXTERR fields are set
 ;
-Procedure SET_I24_EXTENDED_ERROR,NEAR
+Procedure SetDeviceError,NEAR
 	PUSH	AX
 	MOV	AX,OFFSET DOSGroup:ErrMap24End
 	SUB	AX,OFFSET DOSGroup:ErrMap24
@@ -756,10 +762,10 @@ Procedure SET_I24_EXTENDED_ERROR,NEAR
 	CMP	DI,AX
 	MOV	AX,DI
 	JAE	NoTrans
-	MOV	AL,ErrMap24[DI]
+	MOV	AL,SS:ErrMap24[DI]
 	XOR	AH,AH
 NoTrans:
-	MOV	[EXTERR],AX
+	MOV	SS:[EXTERR],AX
 	POP	AX
 ;
 ; Now Extended error is set correctly.	Translate it to get correct error
@@ -767,11 +773,19 @@ NoTrans:
 ;
 	PUSH	SI
 	MOV	SI,OFFSET DOSGROUP:ERR_TABLE_24
-	invoke	CAL_LK			; Set other extended error fields
+	invoke	ClassifyExtendedError			; Set other extended error fields
 	POP	SI
 	ret
-EndProc SET_I24_EXTENDED_ERROR
+EndProc SetDeviceError
 
-CODE	ENDS
+DOSCODE ENDS
+
+DOSEND SEGMENT BYTE PUBLIC 'DOSEND'
+        PUBLIC MsCtrlcEntries
+MsCtrlcEntries LABEL WORD
+        DW OFFSET DOSGROUP:SET_I24_EXTENDED_ERROR_VECTOR, OFFSET DOSGROUP:SetDeviceError
+        DW 0
+DOSEND ENDS
+
     END
 

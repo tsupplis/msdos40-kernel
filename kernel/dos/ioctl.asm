@@ -627,7 +627,7 @@ Ioctl_string_err:
 device_err:
 	AND	DI,STECODE		; mask out irrelevant bits
 	MOV	AX,DI
-	CallResident SET_I24_EXTENDED_ERROR
+	invoke	SetDeviceError
 	mov	ax, ss:[ExtErr]
 	JMP	IoctlError
 

@@ -446,6 +446,27 @@ dpb_size equ $-expected_dpb
 ; Multiplex drive services keep the application stack. The dispatcher takes
 ; the caller's AX from the word pushed before INT 2Fh.
 check_drive_mapping:
+    ; The 1222h lookup reads SS:SI. A terminal FF row leaves the extended
+    ; error fields untouched and advances SI by four, even with a foreign DS.
+    push ds
+    mov ax,0ffffh
+    push ax
+    push ax
+    mov si,sp
+    xor ax,ax
+    mov ds,ax
+    push ax
+    mov ax,1222h
+    int 2fh
+    pop bx
+    pop bx
+    pop bx
+    cmp si,sp
+    mov bx,ds
+    pop ds
+    jne fail
+    or bx,bx
+    jnz fail
     push ds
     mov ax,1                    ; zero-based B: -> DS:SI CDS
     push ax
