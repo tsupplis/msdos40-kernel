@@ -298,4 +298,4 @@ header in EXE2BIN, the intermediate I/O error branches in CHKDSK and the
 
 ### Verification
 
-The four checked-in RESTORE tests passed under PCE, including the truncated append regression. Additional DOS tests on disposable images covered fixed and removable targets, both archive formats, interrupted appends, shared files, and injected I/O and rename failures. The distribution build and media content check passed. The previous root `make check` timed out in the PCE portion of `check_gwaudit --quick`.
+The final DOS regression suite passed all 85 jobs with zero failures or skips. The four focused RESTORE tests passed under PCE, including the truncated append regression. Additional tests on disposable DOS images covered both supported CONTROL file-header sizes, fixed and removable targets, interrupted appends, shared files, and injected I/O and rename failures. The distribution build and media content check passed. The packaged BACKUP binary matched the tested build on the 360 KB and 1.44 MB images. The packaged RESTORE binary matched on the 1.44 MB image.
