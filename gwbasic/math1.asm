@@ -945,19 +945,17 @@ $DCOSC	DB	10D		; cos(r) in r*r, highest degree first
 DLn2Hi    db 000H,000H,000H,000H,000H,080H,031H,080H ; 355/512
 DLn2Lo    db 043H,065H,008H,0E3H,082H,080H,0DEH,074H ; ln(2) - 355/512
 DLog2e    db 0F1H,017H,05CH,029H,03BH,0AAH,038H,081H ; 1/ln(2)
-DLogCoef db 12D
-          db 0D7H,0A3H,070H,03DH,00AH,0D7H,023H,07CH ; 1/25
-          db 021H,00BH,059H,0C8H,042H,016H,032H,07CH ; 1/23
-          db 0C3H,030H,00CH,0C3H,030H,00CH,043H,07CH ; 1/21
-          db 043H,079H,00DH,0E5H,035H,094H,057H,07CH ; 1/19
-          db 0F1H,0F0H,0F0H,0F0H,0F0H,0F0H,070H,07CH ; 1/17
-          db 089H,088H,088H,088H,088H,088H,008H,07DH ; 1/15
-          db 09EH,0D8H,089H,09DH,0D8H,089H,01DH,07DH ; 1/13
-          db 02FH,0BAH,0E8H,0A2H,08BH,02EH,03AH,07DH ; 1/11
-          db 0E4H,038H,08EH,0E3H,038H,08EH,063H,07DH ; 1/9
-          db 092H,024H,049H,092H,024H,049H,012H,07EH ; 1/7
-          db 0CDH,0CCH,0CCH,0CCH,0CCH,0CCH,04CH,07EH ; 1/5
-          db 0ABH,0AAH,0AAH,0AAH,0AAH,0AAH,02AH,07FH ; 1/3
+DSqrtTwo  db 065H,0DEH,0F9H,033H,0F3H,004H,035H,081H ; sqrt(2)
+; Cody & Waite, Software Manual for the Elementary Functions (1980), LOG.
+DLogP db 3
+          db 047H,0E9H,0B5H,09AH,0ADH,020H,0CAH,080H ; -.78956112887491257267
+          db 065H,07FH,0B5H,000H,051H,012H,003H,085H ; 16.383943563021534222
+          db 0D2H,0ACH,09DH,095H,0F8H,03FH,080H,087H ; -64.124943423745581147
+DLogQ db 4
+          db 000H,000H,000H,000H,000H,000H,000H,081H ; 1
+          db 077H,070H,03EH,05BH,002H,0ACH,08EH,086H ; -35.667977739034646171
+          db 0EFH,033H,0A9H,0D0H,01FH,004H,01CH,089H ; 312.03222091924532844
+          db 0BCH,083H,06CH,0E0H,0F4H,05FH,0C0H,08AH ; -769.49932108494879777
 ; Cody & Waite, Software Manual for the Elementary Functions (1980), EXP.
 DExpP db 3
           db 0E2H,0E0H,0C6H,07AH,023H,095H,00AH,071H ; .165203300268279130e-4
@@ -1344,8 +1342,8 @@ DAtn50: mov bx,sp
 DAtn60: add sp,2
         ret
 
-; Write X = m * 2^k with 0.75 <= m < 1.5. With z=(m-1)/(m+1),
-; log(m) = 2*(z + z^3/3 + ...). Subtraction near one is exact in MBF.
+; Write X = m * 2^k with m between sqrt(1/2) and sqrt(2). Near one,
+; evaluate log(m) as z + z*w*P(w)/Q(w), z=2*(m-1)/(m+1), w=z^2.
 DoubleLog:
         cmp byte ptr $FAC,0
         je DLogDomain
@@ -1358,8 +1356,12 @@ DLogPositive:
         mov al,byte ptr $FAC
         sub ax,129D
         mov byte ptr $FAC,129D
-        test byte ptr $FAC-1,40h
-        jz DLogReduced
+        push ax
+        mov bx,offset DSqrtTwo
+        call $MOVAC
+        call $DCMPA
+        pop ax
+        jbe DLogReduced
         dec byte ptr $FAC
         inc ax
 DLogReduced:
@@ -1371,20 +1373,35 @@ DLogReduced:
         mov bx,offset $DP00
         call $MOVAC
         inc byte ptr $ARG       ; 2
-        call $FADDD             ; m+1
+        call $FADDD
+        dec byte ptr $FAC       ; (m+1)/2
         call $POPA
         call $FDIVD
         call $VPSHF             ; z
         call $MOVAF
         call $FMULD
         call $VPSHF             ; z^2
-        mov bx,offset DLogCoef
-        call DOddR
-        add sp,16D
-        cmp byte ptr $FAC,0
-        je DLogScale
-        inc byte ptr $FAC
-DLogScale:
+        mov bx,offset DLogQ
+        xor ax,ax
+        call DPoly
+        call $VPSHF             ; Q, w, z
+        mov bx,offset DLogP
+        mov ax,8D
+        call DPoly
+        call $VPSHF             ; P, Q, w, z
+        mov bx,sp
+        add bx,8D
+        call $VMVFM
+        call $POPA
+        call $FDIVD             ; P/Q
+        add sp,8D
+        call $POPA
+        call $FMULD             ; w*P/Q
+        mov bx,sp
+        call MOVAM
+        call $FMULD
+        call $POPA
+        call $FADDD             ; log(m)
         pop bx
         or bx,bx
         jz DLogDone
@@ -3274,12 +3291,8 @@ DPowBase:
 DPowZero:
         jmp $DZERO
 DPowSign:
-        test byte ptr $FAC-1,80h
-        jz DPowMagnitude
+        push word ptr $FAC-1    ; remember the sign while classifying abs(Y)
         and byte ptr $FAC-1,7fh
-        mov ax,offset DPowInvert
-        push ax                 ; take the reciprocal after computing X^abs(Y)
-DPowMagnitude:
         call $VPSHF             ; Y
         call $MOVFA
         call $VPSHF             ; X, Y
@@ -3298,6 +3311,12 @@ DPowMagnitude:
         mov dx,bx               ; exact positive integer exponent
         call $VPOPF
         add sp,8D
+        pop ax
+        test al,80h
+        jz DPowUseInteger
+        mov ax,offset DPowInvert
+        push ax                 ; reciprocal after integer exponentiation
+DPowUseInteger:
         jmp short DPowInteger
 DPowLarge:
         mov bx,sp
@@ -3334,6 +3353,9 @@ DPowLog:
         call DoubleLog
         pop dx
         call $POPA
+        pop ax
+        and al,80h
+        or byte ptr $ARG-1,al   ; EXP takes the signed Y*LOG(abs(X))
         or dl,dl
         jz DPowExp
         mov ax,offset $NEG

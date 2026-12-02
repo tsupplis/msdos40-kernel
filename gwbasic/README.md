@@ -34,7 +34,7 @@ The [numbered 3.23 equivalence inventory](EQUIVALENCE.md) records observed match
 | `/NOR[UN]` | Loads the named program and waits for an editor command. |
 | `/M:[bytes][,paragraphs]` | Limits the BASIC workspace in bytes and optionally the DOS allocation above the BASIC code in 16-byte paragraphs. For example, `/M:&HC000,4096` gives BASIC 49152 bytes in a 64 KiB data area. |
 | `/C:n` | Sets the receive buffer size per COM port (default 256 bytes). |
-| `/D` | Enables double-precision `SQR` for double arguments. `SIN`, `COS`, `TAN`, `ATN`, `LOG`, `EXP` and fractional powers still use single precision. |
+| `/D` | Uses double precision for double arguments to `SQR`, `SIN`, `COS`, `TAN`, `ATN`, `LOG` and `EXP`, and for `^` when either operand is double. |
 | `/I` | Preallocates one fixed buffer per file number so FIELD variables retain their addresses across CLOSE and reopen. |
 | `/F:n`, `/S:n` | With /I, sets the highest user file number (default 3) and maximum random record size (default 128). Ordinary startup allocates files and records dynamically. |
 
