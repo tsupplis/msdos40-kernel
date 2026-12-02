@@ -1596,39 +1596,7 @@ NOTDSK:	PUSH	AX
         js ScanDevice
         ; Keep the directory separate from the 8.3 leaf and its default extension.
         ; DiskName fills the drive and appends the leaf when OPEN is called.
-        push bx
-        mov bx,si
-        add bx,cx
-FindLeaf:
-        cmp bx,si
-        je CopyDirectory
-        cmp byte ptr [bx-1],5ch
-        je CopyDirectory
-        dec bx
-        jmp short FindLeaf
-CopyDirectory:
-        mov di,offset DiskPath+2
-        push cx
-        mov cx,bx
-        sub cx,si
-        cld
-        jcxz DirectoryCopied
-CopyPathByte:
-        lodsb
-        cmp al,32D
-        jb ERIFN1
-        cmp al,'*'
-        je ERIFN1
-        cmp al,'?'
-        je ERIFN1
-        stosb
-        loop CopyPathByte
-DirectoryCopied:
-        mov DiskLeaf,di
-        pop cx
-        sub di,offset DiskPath+2
-        sub cx,di
-        pop bx
+        call SplitDirectory
         mov di,offset FILNM
         jmp short SCAN1
 ScanDevice:
@@ -1694,6 +1662,46 @@ FILSPC:	MOV	AL,LOW " "	;Fill short name with spaces
 	DEC	DX
 	JNZ	FILSPC		;Keep filling
 	JMP	SHORT SCNAM3	;Done with name
+
+        public SplitDirectory
+; Split the DOS directory prefix from DS:SI,CX. Return SI,CX at the leaf.
+SplitDirectory:
+        push bx
+        mov bx,si
+        add bx,cx
+FindLeaf:
+        cmp bx,si
+        je CopyDirectory
+        cmp byte ptr [bx-1],'/'
+        je CopyDirectory
+        cmp byte ptr [bx-1],5ch
+        je CopyDirectory
+        dec bx
+        jmp short FindLeaf
+CopyDirectory:
+        mov di,offset DiskPath+2
+        push cx
+        mov cx,bx
+        sub cx,si
+        cld
+        jcxz DirectoryCopied
+CopyPathByte:
+        lodsb
+        cmp al,32D
+        jb ERIFN1
+        cmp al,'*'
+        je ERIFN1
+        cmp al,'?'
+        je ERIFN1
+        stosb
+        loop CopyPathByte
+DirectoryCopied:
+        mov DiskLeaf,di
+        pop cx
+        sub di,offset DiskPath+2
+        sub cx,di
+        pop bx
+        ret
 
 ;PARDEV - Parse device name from string
 ; Entry - (CX) = length of string
@@ -1988,6 +1996,18 @@ GW_FFREE:  pushf
         pop bx
         pop ax
 FreeNoHandle:
+        cmp byte ptr F_DEV[si],0
+        jl FreeDirectoryDone
+        cmp word ptr F_DIRSEG[si],0
+        je FreeDirectoryDone
+        push ax
+        push es
+        mov es,F_DIRSEG[si]
+        mov ah,49h
+        int 21h
+        pop es
+        pop ax
+FreeDirectoryDone:
         cmp StaticFiles,0
         je DynamicFree
         push bx
@@ -2033,7 +2053,7 @@ STILOK:
 
 FFOUND:
 	CALL	XFRSTR		;move strings and lower FDB's up
-	JMP	SHORT PFDCBA	;restore registers and exit
+	JMP	PFDCBA		;restore registers and exit
 
 ;XFRSTR(top, nbytes) {transfer string space}
 ; Entry - SI points 1 byte above block to be moved

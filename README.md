@@ -13,7 +13,7 @@ This version of DOS legitimately focuses on 8088/86, 80286 and early 80386 but i
 _**Status Summary v1.9.0**: We already have:_
 - _native `HIMEM.SYS` for XMS 2.0 on AT-compatible 286 and later systems. and extended memory management of vdisk, ramdrive and smartdrv moved to XMS_
 - _`EMM386.SYS` functionalities in line with DOS 5.0 (XMS usage, UMB, LIM 4.0, VCPI, Configurability), Early Availability_
-- _HMA,UMB support with placement configurability for a large part of DOS and installed drivers and software (Up to 616KB of free application memory)_
+- _HMA,UMB support with placement configurability for a large part of DOS and installed drivers and software (Up to 617KB of free application memory)_
 - _all common commands are in line with DOS 5.0 with a few DOS 6.22 commands added._
 - _support for up to 8 hard drives._
 - _EGA and VGA graphics modes for the rebuilt GW-BASIC interpreter_

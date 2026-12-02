@@ -63,12 +63,12 @@ The 13 review findings include nine corrections and four deliberate behavior dif
 
 | Finding | Outcome | Evidence |
 |---|---|---|
-| Directory-qualified disk OPEN | Fixed. Opening or appending to a file in a subdirectory preserves the full path and leaves the similarly named file in that directory untouched. | gwbound.bas and check_gwcompat |
+| Directory-qualified disk operations | OPEN, KILL and NAME distinguish equal 8.3 names in separate directories on a drive. A change of working directory preserves protection of an open file, including wildcard deletion. 3.23 also blocks unrelated namesakes. | gwbound.bas, gwpath.bas (default and /I), check_gwcompat |
 | Failed KILL on a read-only file | Fixed. Error 75 reaches BASIC. | gwfile.bas |
 | Wildcard KILL of an open file | Fixed. Error 55 protects the open file even when a wildcard matches it. | gwfile.bas |
 | Random files beyond record 65535 | Fixed. Explicit and sequential GET/PUT preserve the high record word. | gwbound.bas verifies distinct bytes at records 32768, 65536 and 65537 |
 | COM file-block lifetime and OPEN cleanup | Fixed. COM events survive relocation of an open file block. A rejected record length leaves the modem settings intact. | gwcom.bas |
-| EGA 64K block fills | Fixed. Aligned fills use the planar write path. | gw64k.bas checks pixel and plane readback in color and monochrome |
+| 16-color planar block fills | Fixed. Eight aligned pixels are written per byte in 16-color modes. Four-attribute 64K SCREEN 9 and monochrome SCREEN 10 retain pixel writes. | gw64k.bas checks the filled spans on VGA and on the 64K/256K EGA profiles |
 | Large double-precision trig arguments | Fixed. SIN, COS and TAN reject magnitudes at or above 2^43. | gwbound.bas |
 | FIELD buffer lifetime (#8) | Deliberate. Default startup allocates buffers on demand. Use /I for fixed buffers and 3.23-style reuse. | Case 281 |
 | Invalid WINDOW (#9) | Deliberate. A rejected WINDOW preserves the previous mapping. | Cases 196 and 223 and supplementary observations above |
@@ -76,6 +76,8 @@ The 13 review findings include nine corrections and four deliberate behavior dif
 | Nested error and edit cursor (#11) | Fixed. The redirected diagnostics, live prompts and both cursor positions match. | Cases 46 and 294 |
 | Disk PRINT comma zones (#12) | Fixed. Numeric output at a zone boundary now matches byte for byte. | gwbound.bas and check_gwcompat |
 | CTS falling before PUT (#13) | Deliberate. 4.01N with CS100 times out while CTS stays low. | Case 396 and gwcts.bas |
+
+**Open-file protection across drive letters.** In a disposable PCE DOS guest, `SUBST D: B:\ALIASES` exposed one directory under two names. With a file open for input through either name, both 4.01N and 3.23 allowed `OPEN FOR OUTPUT`, wildcard `KILL` and `NAME` through the other. All eight combinations of interpreter, opening direction and allocation mode (default or `/I/F:3`) produced the same result. Reading the replacement and renamed files and checking that the deleted and old names were absent confirmed the changes on disk. This is a shared open-file protection bug. Two network drive letters mapped to one share remain untested.
 
 ## Numbered matrix
 

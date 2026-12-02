@@ -231,6 +231,7 @@ DSKOP2:	PUSH	CX		;save user requested Random-Record-Size
         pop si
         mov word ptr FCB_RN[si],0
         mov word ptr FCB_RN+2[si],0
+        mov word ptr F_DIRSEG[si],0
         call ResolveDrive       ; Remember the drive even if the default changes.
         pop ax
         mov FD_SIZ[si],ax
@@ -257,6 +258,8 @@ DeviceOpened:
         mov word ptr FCB_FS+2[si],ax
         jmp short OPNSET
 OpenDisk:
+        call ParentPath
+        call SaveParent
         call OpenDiskFile
 OPNSET:
 	XOR	CX,CX
@@ -378,6 +381,8 @@ DeviceIODone:
 DSEG SEGMENT PUBLIC 'DATASG'
 ; An IOCTL$ result is copied to BASIC before returning. Directory statements
 ; evaluate their argument before building the ASCIIZ path in the same space.
+ParentSize dw ?
+ParentFCB db FCBSIZ dup (?)
 ControlReply label byte
 DirPath db 259 dup (?)          ; 255-byte path, optional *.*, NUL.
 DSEG ends
@@ -656,6 +661,7 @@ DiskName:
         stosb
 DiskBase:
         mov di,DiskLeaf
+FCBLeaf:
         lea bx,FCB_FN[si]
         mov cx,8
 DiskCopy:
@@ -1147,6 +1153,138 @@ ResolveDrive:
 DriveReady:
         ret
 
+; DirPath receives the absolute directory on FCB_DV's drive. A zero
+; length denotes its root. DiskPath+2 .. DiskLeaf is the caller's prefix.
+ParentPath:
+        push si
+        push bx
+        cld
+        mov di,offset DirPath
+        cmp byte ptr DiskPath+2,5ch
+        je ParentComponents
+        cmp byte ptr DiskPath+2,'/'
+        je ParentComponents
+        mov dl,FCB_DV[si]
+        mov si,di
+        inc si
+        mov ah,47h
+        int 21h
+        jc ParentInvalid
+        cmp byte ptr [si],0
+        je ParentComponents
+        mov al,5ch
+        stosb
+ParentCwd:
+        lodsb
+        or al,al
+        jz ParentComponents
+        call MAKUPC
+        stosb
+        jmp short ParentCwd
+ParentInvalid:
+        mov dl,offset ERRPNF
+        jmp ERROR
+ParentComponents:
+        mov si,offset DiskPath+2
+ParentNext:
+        cmp si,DiskLeaf
+        jae ParentDone
+        mov bx,si
+ParentEnd:
+        lodsb                   ; Each prefix component ends in a separator.
+        cmp al,5ch
+        je ParentPart
+        cmp al,'/'
+        jne ParentEnd
+ParentPart:
+        mov cx,si
+        sub cx,bx
+        dec cx
+        jz ParentNext
+        cmp byte ptr [bx],'.'
+        jne ParentAppend
+        cmp cx,1
+        je ParentNext
+        cmp cx,2
+        jne ParentAppend
+        cmp byte ptr [bx+1],'.'
+        jne ParentAppend
+ParentPop:
+        cmp di,offset DirPath
+        je ParentNext
+        dec di
+        cmp byte ptr [di],5ch
+        jne ParentPop
+        jmp short ParentNext
+ParentAppend:
+        cmp di,offset DirPath+245
+        ja ParentInvalid
+        mov al,5ch
+        stosb
+        ; Use DOS's 8.3 spelling (including case and an empty extension).
+        push di
+        push si
+        xor ax,ax
+        xchg al,[si-1]          ; Pass exactly one ASCIIZ component to DOS.
+        push ax
+        mov si,bx
+        mov di,offset ParentFCB
+        xor al,al
+        mov ah,29h
+        int 21h
+        mov cl,al
+        pop ax
+        pop si
+        mov [si-1],al
+        pop di
+        or cl,cl
+        jnz ParentInvalid
+        push si
+        mov si,offset ParentFCB-F_FCB
+        call FCBLeaf
+        dec di                  ; Replace the leaf terminator on the next pass.
+        pop si
+        jmp short ParentNext
+ParentDone:
+        mov byte ptr [di],0
+        sub di,offset DirPath
+        mov ParentSize,di
+        pop bx
+        pop si
+        ret
+
+
+; The root needs no allocation. A DOS segment stays valid if BASIC moves
+; its file blocks, and fixed /I slots keep their original FIELD capacity.
+SaveParent:
+        mov cx,ParentSize
+        jcxz SavedParent
+        inc cx                  ; Include the terminating zero.
+        mov bx,cx
+        add bx,15
+        shr bx,1
+        shr bx,1
+        shr bx,1
+        shr bx,1
+        mov ah,48h
+        int 21h
+        jnc ParentAllocated
+        extrn OMERRR:near
+        jmp OMERRR
+ParentAllocated:
+        mov F_DIRSEG[si],ax
+        push es
+        push si
+        mov es,ax
+        xor di,di
+        mov si,offset DirPath
+        cld
+        rep movsb
+        pop si
+        pop es
+SavedParent:
+        ret
+
 ; SI points to the FDB to check. Uses CX and DI.
 CHKFOP:
         push ax
@@ -1161,6 +1299,30 @@ CHKNFL:
 	JE	CHKFLX		;branch if at end of FDB chain
 	CMP	SI,DI
 	JE	IGNTFL		;branch if same as FDB in question
+        cmp byte ptr F_DEV[di],0
+        jl IGNTFL
+        mov ax,F_DIRSEG[di]
+        or ax,ax
+        jnz CheckParent
+        cmp ParentSize,0
+        jne IGNTFL
+        jmp short SameParent
+CheckParent:
+        push es
+        push si
+        push di
+        mov es,ax
+        xor di,di
+        mov si,offset DirPath
+        mov cx,ParentSize
+        inc cx
+        cld
+        repe cmpsb
+        pop di
+        pop si
+        pop es
+        jne IGNTFL
+SameParent:
 	PUSH	SI
 	PUSH	DI
 	ADD	SI,OFFSET F_FCB
@@ -1546,88 +1708,151 @@ FilesFind:
 ; Exit -  [BX] = text pointer
 ;
 KILL:
-	CALL	NAMFIL		;[SI] points to 1st byte of filename
-				;[CX] = number of bytes in filename
-	CALL	FILFCB		;FILNAM=un-opened FCB for filename
-	PUSH	BX		;save text pointer
-	MOV	DX,OFFSET FILNAM
-	PUSH	DX		;Save FCB pointer
-	CALLOS	C_OPEN		;Open file
-	INC	AL
-	JNZ	KILL2		;Brif file found
-	JMP	ER_FNF		;File not found
-KILL2:	POP	DX		;DX points to FCB
-	PUSH	DX
-	CALLOS	C_CLOS		;Close file
-	MOV	SI,OFFSET FILNAM-F_FCB	;Pretend we are FDB
-	CALL	CHKFOP		;Check for conflict with open files
-				;jumps to error if file is now opened
-	POP	DX		;DX points to FCB
-	CALLOS	C_DELE		;Delete file
+        call FileOperand
+        push bx
+        call ParentPath
+        call CHKFOP             ; Reject the whole pattern before deleting a match.
+        mov dx,offset DiskPath
+        mov cx,1                ; Include read-only files so DOS reports access denied.
+        mov ah,4eh
+        call FilesFind
+        jc KillMissing
+KillEntry:
+        mov si,offset FilesDTA+30
+        mov di,DiskLeaf
+        cld
+KillLeaf:
+        lodsb
+        stosb
         or al,al
-        jz KillDone
+        jnz KillLeaf
+        mov dx,offset DiskPath
+        mov ah,41h
+        int 21h
+        jc KillFailed
+        mov ah,4fh
+        call FilesFind
+        jnc KillEntry
+        cmp ax,18               ; No more matching files.
+        jne KillFailed
+        pop bx
+        ret
+KillMissing:
+        jmp ER_FNF
+KillFailed:
         call SaveDosError
-        mov dl,75D              ; Path/File access error
+        mov dl,75
         jmp ERROR
-KillDone:
-	POP	BX		;text pointer
-	RET	
 
-;NAME oldname AS newname
-; Entry - [BX] = text pointer
-; Exit  - [BX] = text pointer
-;
+; Parse the BASIC leaf (including its legacy 8+3 spelling) separately
+; from the directory. BX remains the BASIC text pointer, SI a temporary FDB.
+FileOperand:
+        call NAMFIL
+ParseOperand:
+        xor ax,ax
+        cmp cx,2
+        jb OperandPrefix
+        cmp byte ptr [si+1],':'
+        jne OperandPrefix
+        lodsb
+        call MAKUPC
+        sub al,'A'-1
+        cmp al,1
+        jb BadOperand
+        cmp al,26
+        ja BadOperand
+        inc si
+        sub cx,2
+OperandPrefix:
+        push ax
+        extrn SplitDirectory:near
+        call SplitDirectory
+        jcxz BadOperand
+        push si
+        push cx
+OperandByte:
+        lodsb
+        cmp al,32
+        jb BadOperand
+        cmp al,':'
+        je BadOperand
+        loop OperandByte
+        pop cx
+        pop si
+        call FILFCB
+        cmp al,0ffh
+        je BadOperand
+        pop ax
+        mov si,offset FILNAM-F_FCB
+        mov FCB_DV[si],al
+        call ResolveDrive
+        push bx
+        mov di,offset DiskPath
+        call DiskName
+        pop bx
+        ret
+BadOperand:
+        jmp DERNMF
+
 GW_NAME:
-	CALL	NAMFIL		;[SI] points to 1st byte of old filename
-				;[CX] = number of bytes in filename
-	PUSH	BX		;save text pointer
-	CALL	FILFCB		;FILNAM=un-opened FCB for old filename
-	MOV	DX,OFFSET FILNA2	;tells OS to put FCB for matching directory
-	CALLOS	C_BUFF		; entries in FILNA2
-	MOV	DX,DI		;[DX] = search FCB (FILNAM)
-	CALLOS	C_SEAR		;Search 1st
-	INC	AL
-	JZ	NA_FNF		;File not found
-	MOV	SI,OFFSET FILNAM-F_FCB	;Pretend we are FDB
-	CALL	CHKFOP		;Check for conflict with open files
-				;jumps to error if file is now opened
-	MOV	SI,OFFSET FILNAM	;save old filename in FILNA2
-	MOV	DI,OFFSET FILNA2
-	MOV	CX,OFFSET FNAML+1	;+1 for drive
-	CLD			;Set Post-Increment mode
- REP	MOVSB			;Move drive,name,ext from FILNAM to FILNA2
-	POP	BX		;text pointer
-	CALL	SYNCHR
-	DB	OFFSET "A"	; must see "AS"
-	CALL	SYNCHR
-	DB	OFFSET "S"
-	CALL	NAMFIL		;[SI] points to 1st byte of newfilename
-				;[CX] = number of bytes in filename
-	PUSH	BX		;text pointer
-	CALL	FILFCB		;FILNAM=un-opened FCB for new filename
-	MOV	AL,BYTE PTR FILNAM	;[AL]=drive for New filename
-	OR	AL,AL		;test drive id of New filename
-	JZ	SAMDRV		;branch if default drive
-	CMP	AL,BYTE PTR FILNA2	;Compare with drive of original name
-	JZ	SAMDRV		;branch if both drives are the same
-EXTRN	DERRAD:NEAR
-	JMP	DERRAD		;Rename Across Disks Error
-SAMDRV:
-	MOV	SI,OFFSET FILNAM+1	;move new filename,ext to FILNA2+17
-	MOV	DI,OFFSET FILNA2+17D	;[DI] = dest for new file name
-	MOV	CX,OFFSET FNAML	;No drive code
-	CLD			;Set Post-Increment mode
- REP	MOVSB			;Move name
-	MOV	DX,OFFSET FILNA2	;Point to FCB which contains both filenames
-	CALLOS	C_RENA		;Rename file
-	INC	AL		;error if attempted to create file which
-	JE	NA_FAE		; already existed
-	POP	BX		;text pointer
-	RET	
-
-NA_FNF:	JMP	ER_FNF		;file not found
-NA_FAE:	CALL	SaveDosError
-	JMP	DERFAE		;file already exists
+        call RenameOperand
+        call ParentPath
+        call CHKFOP
+        call SYNCHR
+        db 'A'
+        call SYNCHR
+        db 'S'
+        call NAMFIL             ; IOCTL$ in the expression can use DirPath.
+        push si
+        push cx
+        ; Keep the old path while converting the destination leaf to 8.3.
+        mov si,offset DiskPath
+        mov di,offset DirPath
+RenameCopy:
+        lodsb
+        stosb
+        or al,al
+        jnz RenameCopy
+        pop cx
+        pop si
+        call ParseOperand
+        call RenameCheck
+        mov dx,offset DirPath
+        mov di,offset DiskPath
+        push bx
+        mov ah,56h
+        int 21h
+        pop bx
+        jnc RenameDone
+        cmp ax,2
+        je RenameMissing
+        cmp ax,3
+        je RenameMissing
+        cmp ax,17               ; Cannot rename across devices.
+        jne RenameFailed
+        extrn DERRAD:near
+        jmp DERRAD
+RenameMissing:
+        jmp ER_FNF
+RenameFailed:
+        call SaveDosError
+        jmp DERFAE
+RenameDone:
+        ret
+RenameOperand:
+        call FileOperand
+RenameCheck:
+        mov di,DiskLeaf
+        mov al,'?'
+        mov cx,13
+        ; DiskName pads neither the leaf nor its extension.
+RenameScan:
+        cmp byte ptr [di],0
+        je RenameDone
+        scasb
+        je BadOperand
+        loop RenameScan
+        ret
 
 ; Directory statements adapted from TK Chia's GWBASICA DOS backend.
         PUBLIC MKDIR,RMDIR,CHDIR

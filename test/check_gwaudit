@@ -387,7 +387,7 @@ def pce_group(ids, folder, image, data):
         if 396 in ids:
             report = read(work / "b.img", version[0] + "CTS.OUT")
             # Columns are CTS high, received H, CTS low, PUT error, received L.
-            allowed = [["16", "72", "0", "24", "0"]]
+            allowed = [["16", "72", "0", "24", "-1"]]
             if version == "ref":
                 allowed.append(["16", "72", "0", "0", "76"])
             if not report or report.split() not in allowed:

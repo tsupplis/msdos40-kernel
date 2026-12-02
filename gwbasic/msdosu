@@ -101,6 +101,7 @@ ENDM
 	FCB_FS=F_FCB+16D	;FILE SIZE IN BYTES
 	FCB_DT=F_FCB+20D	;Date of last write to file
 	FCB_DT=F_FCB+22D	;Time of last write to file
+        F_DIRSEG=F_FCB+24D      ; Owned parent-directory segment in handle-backed disk FDBs.
 	FCB_NR=F_FCB+32D	;NEXT RECORD NUMBER
 	FCB_RN=F_FCB+33D	;CP/M 2.x Random Record Number
 

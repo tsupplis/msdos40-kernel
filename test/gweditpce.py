@@ -104,11 +104,12 @@ def editor_results(folder, boot, data, sequences, put, read):
             return {"screen": "\n".join(cells[i:i+80].rstrip() for i in range(0, len(cells), 80)).rstrip(),
                     "cursor": list(cursor.read_bytes())}
 
-        def expect(marker, *, ending=""):
+        def expect(marker, *, ending="", cursor=None):
             deadline = time.monotonic() + 10
             while True:
                 obs = snapshot(200000)
-                if marker in obs["screen"] and obs["screen"].endswith(ending):
+                if (marker in obs["screen"] and obs["screen"].endswith(ending)
+                        and (cursor is None or obs["cursor"] == cursor)):
                     return obs
                 if time.monotonic() >= deadline:
                     raise RuntimeError(f"Expected {marker!r}, last capture {obs!r}")
@@ -127,8 +128,8 @@ def editor_results(folder, boot, data, sequences, put, read):
                                          (diag + "system\n" + diag + line, [15, 6]),
                                          ("Syntax error in 10\nOk\n10 A=1:\n     B=2+)", [9, 4])):
                         screen = marker + message
-                        obs = expect(screen, ending=screen)
-                        if obs != {"screen": screen, "cursor": pos}:
+                        obs = expect(screen, ending=screen, cursor=pos)
+                        if obs["screen"] != screen:
                             raise RuntimeError(f"{version} error editor: expected {pos}, got {obs!r}")
                         for k in ("esc", *"system", "Return"):
                             key(k)

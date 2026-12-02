@@ -118,12 +118,14 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["mcopy", "-o", "-i", image, file, "::"], check=True)
         subprocess.run(["mcopy", "-t", "-i", image, root / "test/gwfile.bas", "::GWFILE.BAS"], check=True)
         subprocess.run(["mcopy", "-t", "-i", image, root / "test/gwcom.bas", "::GWCOM.BAS"], check=True)
+        subprocess.run(["mcopy", "-t", "-i", image, root / "test/gwpath.bas", "::GWPATH.BAS"], check=True)
         read_only = folder / "ro.dat"
         read_only.write_bytes(b"KEEP")
         subprocess.run(["mcopy", "-i", image, read_only, "::RO.DAT"], check=True)
         subprocess.run(["mattrib", "-i", image, "+r", "::RO.DAT"], check=True)
         batch = folder / "check.bat"
-        batch.write_text("b:\na:gwbasic a:gwcom.bas >com.out\nset GWFIXED=Y\n"
+        batch.write_text("b:\na:gwbasic a:gwpath.bas >path.out\na:gwbasic a:gwpath.bas /I/F:3 >ipath.out\n"
+                         "a:gwbasic a:gwcom.bas >com.out\nset GWFIXED=Y\n"
                          "a:gwbasic a:gwcom.bas /I/F:2/S:64 >fixed.out\na:gwbasic a:smoke.bas\na:gwbasic a:gwvideo.bas\n"
                          "a:gwbasic a:gwlang.bas\na:gwbasic /nob <a:gwprog.txt >nul\n"
                          "ctty con\na:seed\na:gwbasic /nob a:probe.bas >stream.txt\n"
@@ -140,10 +142,11 @@ with tempfile.TemporaryDirectory() as tmp:
         work = folder / "guest"
         subprocess.run([root / "test/run_tests", batch], cwd=root, check=True,
                        env=dict(os.environ, IMG=str(image), PCE_TEST_WORK=str(work)))
-        for name, expected_line in (("COM.OUT", b"RELOCATED"), ("FIXED.OUT", b"PRESERVED")):
+        for name, expected_line in (("COM.OUT", b"RELOCATED"), ("FIXED.OUT", b"PRESERVED"),
+                                    ("PATH.OUT", b"PATHS OK"), ("IPATH.OUT", b"PATHS OK")):
             output = subprocess.check_output(["mtype", "-i", work / "b.img", "::" + name])
             if output.splitlines() != [expected_line]:
-                raise SystemExit(f"{name}: unexpected serial result {output!r}")
+                raise SystemExit(f"{name}: unexpected result {output!r}")
         check_shared(lambda name: subprocess.check_output(["mtype", "-i", work / "b.img", "::" + name]))
         print("PASS shared MBASIC language, file and program-management cases under DOS")
         lines = subprocess.check_output(["mtype", "-i", work / "b.img", "::LINES.OUT"])
@@ -188,6 +191,13 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(binary, folder / "gwbasic.exe")
         env = dict(os.environ, EMU2_DRIVE_C=tmp)
         emu = os.environ.get("EMU2", "emu2")
+        (folder / "gwpath.bas").write_bytes(dos_text(root / "test/gwpath.bas"))
+        for switches in ([], ["/I/F:3"]):
+            output = subprocess.check_output([emu, "gwbasic.exe", "gwpath.bas", *switches],
+                                             cwd=folder, env=env, timeout=10)
+            if output.splitlines() != [b"PATHS OK"]:
+                raise SystemExit(f"Open-file directory check {switches}: {output!r}")
+        print("PASS directory-qualified OPEN, KILL and NAME in default and /I modes")
         subprocess.run([emu, "gwbasic.exe", "smoke.bas"], cwd=folder, env=env,
                        check=True, timeout=10)
         reference = binary.with_suffix(".ref")
