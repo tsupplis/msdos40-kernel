@@ -263,10 +263,15 @@ def prepare_commands(ids, folder, data):
         if n == 277:
             put(data, folder, "C277.IN", command_inputs[n] + "\nSYSTEM\n")
             continue
-        lines = ['10 OPEN "REPORT.OUT" FOR OUTPUT AS #1']
-        lines.extend(f"{100+i*10} {line}" for i, line in enumerate(cases[n].split("~")))
-        lines.append('9800 PRINT #1,"DONE":CLOSE:SYSTEM')
-        put(data, folder, f"C{n}.BAS", "\n".join(lines) + "\n")
+        body = cases[n]
+        if body.startswith("@"):
+            program = (root / "test" / body[1:]).read_text()
+        else:
+            lines = ['10 OPEN "REPORT.OUT" FOR OUTPUT AS #1']
+            lines.extend(f"{100+i*10} {line}" for i, line in enumerate(body.split("~")))
+            lines.append('9800 PRINT #1,"DONE":CLOSE:SYSTEM')
+            program = "\n".join(lines) + "\n"
+        put(data, folder, f"C{n}.BAS", program)
         put(data, folder, f"C{n}.IN", command_inputs[n] + '\nPRINT "PROMPT REACHED"\nSYSTEM\n')
 
 
