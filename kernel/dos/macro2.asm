@@ -124,9 +124,6 @@ Installed = TRUE
 	I_Need	Temp_Var,WORD		;AN000; variable for temporary use 3/31/KK
 	I_Need	DOS34_FLAG,WORD 	;AN000; variable for dos34
 	I_Need	NO_FILTER_PATH,DWORD	;AN000; pointer to orignal path
-Table	SEGMENT
-	EXTRN	CharType:BYTE
-Table	ENDS
 
 BREAK <TransFCB - convert an FCB into a path, doing substitution>
 
@@ -185,7 +182,7 @@ GetDrive:
 ;
 ; Scan the source to see if there are any illegal chars
 ;
-	MOV	BX,OFFSET DOSGroup:CharType
+	invoke	GetCharTypeTable
  IF  DBCS				;AN000;
 ;----------------------------- Start of DBCS 2/13/KK
 	SaveReg <SI>			;AN000;; back over name, ext
@@ -205,7 +202,7 @@ VolidChck:				;AN000;
 	INC	SI			 ;AN000;; next char
 	JMP	SHORT FCBScango 	 ;AN000;
 notkanj2:				 ;AN000;
-	XLAT	ES:CharType		 ;AN000;;get bits
+	XLAT	BYTE PTR CS:[BX]		 ;AN000;;get bits
 	TEST	AL,fFCB 		 ;AN000;
 	JZ	BadPack 		 ;AN000;
 NextCh: 				 ;AN000;
@@ -221,7 +218,7 @@ FCBScanE:				;AN000;
 	LODSB				;AN000;; second kanji byte
 	jmp	short NextChE		;AN000;
 notkanj3:				;AN000;
-	XLAT	ES:CharType		;AN000;; get bits
+	XLAT	BYTE PTR CS:[BX]		;AN000;; get bits
 	TEST	AL,fFCB 		;AN000;
 	JZ	BadPack 		;AN000;
 NextChE:				;AN000;
@@ -232,7 +229,7 @@ NextChE:				;AN000;
 	MOV	CX,11
 	SaveReg <SI>			; back over name, ext
 FCBScan:LODSB				; get a byte
-	XLAT	ES:CharType		; get bits
+	XLAT	BYTE PTR CS:[BX]		; get bits
 	TEST	AL,fFCB
 	JZ	BadPack
 NextCh: LOOP	FCBScan

@@ -30,6 +30,7 @@ parent:
     int 21h
     jc fail
     call check_setdpb
+    call check_drive_dpb
     call check_psp
     call check_drive_mapping
     call check_server
@@ -509,6 +510,44 @@ shared_handle dw 0
 private_handle dw 0
 mz_word dw 0
 
+; 1Fh and 32h return a DOS-owned DS:BX. These layouts boot from A:.
+check_drive_dpb:
+    mov ah,1fh
+    int 21h
+    cmp al,0
+    jne fail
+    cmp byte [bx],0
+    jne fail
+    mov si,ds
+    mov di,bx
+    mov dl,1
+    mov ah,32h
+    int 21h
+    cmp al,0
+    jne fail
+    mov ax,ds
+    cmp ax,si
+    jne fail
+    cmp bx,di
+    jne fail
+    mov dl,2
+    mov ah,32h
+    int 21h
+    cmp al,0
+    jne fail
+    cmp byte [bx],1
+    jne fail
+    cmp word [bx+2],512
+    jne fail
+    push cs
+    pop ds
+    mov dl,0ffh
+    mov ah,32h
+    int 21h
+    cmp al,0ffh
+    jne fail
+    ret
+
 ; INT 21h/53h takes DS:SI and ES:BP. Use a separate segment for the DPB
 ; and check both total-sector encodings against the same FAT16 geometry.
 check_setdpb:
@@ -689,6 +728,8 @@ check_server:
     mov dx,spool_handler
     mov ax,252fh
     int 21h
+    mov ah,0dh                  ; disk reset notifies the redirector once
+    int 21h
     mov dx,0ffffh               ; these three calls take no DPL
     mov ax,5d07h
     int 21h
@@ -714,10 +755,17 @@ check_server:
     jc fail
     popf
     jc fail
+    cmp byte [flush_seen],1
+    jne fail
     cmp byte [next_spool],0ah
     jne fail
     ret
 spool_handler:
+    cmp ax,1120h
+    jne .spool
+    inc byte [cs:flush_seen]
+    jmp .chain
+.spool:
     cmp ax,1125h
     jne .chain
     push bp
@@ -1023,6 +1071,7 @@ server_query dw 4409h,26,0,0,0,0,0,0,0,0,0
 error_dpl dw 32,0801h,0200h,0,0,5678h,0,1234h,0,0,0
 old_mpx dd 0
 next_spool db 7
+flush_seen db 0
 ioctl_packet times 256 db 0
 pathname db 'B:\SVCDIR\..\SVCTEST.TMP',0
 flatname db 'B:\SVCTEST.TMP',0

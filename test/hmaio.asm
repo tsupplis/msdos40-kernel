@@ -105,6 +105,7 @@ RunIO:  CALL    CheckMultiplex
         Check   JNC
         OR      AX,AX
         Check   JZ
+        MOV     BYTE PTR Payload,'a'
         MOV     DX,OFFSET Payload
         MOV     CX,4
         CALL    WriteFile
@@ -128,6 +129,20 @@ RunIO:  CALL    CheckMultiplex
         Check   JNC
         PUSH    BX
         CALL    CheckCommitted
+        POP     BX
+        ; Dirty the first byte again. Disk reset must write it before close.
+        XOR     DX,DX
+        CALL    Seek
+        MOV     BYTE PTR Payload,'A'
+        MOV     DX,OFFSET Payload
+        MOV     CX,1
+        CALL    WriteFile
+        CMP     AX,CX
+        Check   JE
+        MOV     AH,0Dh
+        INT     21h
+        PUSH    BX
+        CALL    CheckCommitted           ; absolute sectors bypass the DOS cache
         POP     BX
         CALL    Close                   ; original handle remains open
         POP     BX
@@ -1205,7 +1220,7 @@ CheckParse:
         POP     ES
         MOV     SI,OFFSET WildArg
         MOV     DI,OFFSET Parsed
-        MOV     AX,2900h
+        MOV     AX,2901h
         INT     21h
         CMP     AL,1
         Check   JE
@@ -1443,7 +1458,7 @@ Filled  DD      2                       ; two bytes before the fill loop
 LayoutOK DB     'LAYOUT PASS',13,10,'$'
 ProbeMode DB    ?
 Layout  DB      ?
-WildArg DB      'a:ab*.tx?'
+WildArg DB      9,', a:ab*.tx?'
 WildEnd DB      ' rest',0
 WildFCB DB      1,'AB??????TX?'
 PlainArg DB     'plain'

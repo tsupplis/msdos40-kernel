@@ -26,10 +26,6 @@ include dosseg.asm
 
 TableLook   equ -1
 
-Table	Segment
-Zero	label byte
-Table	ENDS
-
 CODE	SEGMENT BYTE PUBLIC  'CODE'
 	ASSUME	SS:DOSGROUP,CS:DOSGROUP
 
@@ -56,7 +52,7 @@ include doscntry.inc			;AN000; 	2/12/KK
         DosCodeEntry UpperFileEntry,173
         DosCodeEntry UpperTableEntry,174
         DosCodeEntry PathChrCmp,175
- ; Table pointers are DOSGROUP offsets. INT 2Fh/1213h retains the caller's SS.
+ ; The country uppercase table uses a DOSGROUP offset. INT 2Fh retains the caller's SS.
         procedure GetLet2,NEAR
         PUSH    DS
         PUSH    CS
@@ -77,6 +73,7 @@ EndProc GetLet3
 CODE ENDS
 
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
+FcbCodeStart LABEL BYTE
         ASSUME CS:DOSCODE,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
 	procedure   ParseFcb,NEAR
 ScanSeparator	=   1
@@ -305,11 +302,14 @@ Break	<ReadFileChar, DELIM -- CHECK CHARACTERS AND CONVERT>
 
 If TableLook
 ChType	Macro	ch,bits
-	ORG	CharType-Zero+ch
+	ORG	CharType-FcbCodeStart+ch
 	db	bits
 	ENDM
 
-Table	SEGMENT
+; CS:BX returns the table in any placement. The near CALL pushes the
+; actual offset of its first byte, even when DOSCODE is copied at boot.
+        procedure GetCharTypeTable,NEAR
+        CALL    CharTypeEnd
 	PUBLIC	CharType
 Public FCB001S,FCB001E
 FCB001S  label byte
@@ -363,7 +363,10 @@ CharType    DB	256 dup (-1)
 	ChType	" ", <LOW (NOT (     fChk+fDelim+fSpChk))>
 	ChType	255, -1
 FCB001E label byte
-Table	ENDS
+CharTypeEnd:
+        POP     BX
+        RET
+EndProc GetCharTypeTable
 ENDIF
 ;
 ; Get a byte from [SI], convert it to upper case, and compare for delimiter.
@@ -397,8 +400,8 @@ CHK1:
 If TableLook
 GOTIT:
 	PUSH	AX
-	MOV	BX,OFFSET DOSGROUP:CharType
-	XLAT	BYTE PTR DS:[BX]
+	CALL	GetCharTypeTable
+	XLAT	BYTE PTR CS:[BX]
 
 	TEST	AL,fChk
 	POP	AX
@@ -428,8 +431,8 @@ entry	DELIM
 IF TableLook
 	PUSH	AX
 	PUSH	BX
-	MOV	BX,OFFSET DOSGroup:CharType
-	XLAT	BYTE PTR SS:[BX]
+	CALL	GetCharTypeTable
+	XLAT	BYTE PTR CS:[BX]
 	TEST	AL,fDelim
 	POP	BX
 	POP	AX
@@ -458,8 +461,8 @@ entry SPCHK
 IF  TableLook
 	PUSH	AX
 	PUSH	BX
-	MOV	BX,OFFSET DOSGroup:CharType
-	XLAT	BYTE PTR SS:[BX]
+	CALL	GetCharTypeTable
+	XLAT	BYTE PTR CS:[BX]
 	TEST	AL,fSpChk
 	POP	BX
 	POP	AX

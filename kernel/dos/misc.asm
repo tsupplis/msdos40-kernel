@@ -158,39 +158,42 @@ EndProc $GET_IN_VARS
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
 
 
-BREAK <$Get_Default_DPB,$Get_DPB -- Return pointer to DPB>
+        DosCodeEntry $GET_DPB,77
+        procedure $GET_DEFAULT_DPB,NEAR
+        MOV     DL,0
+        JMP     $GET_DPB
+EndProc $GET_DEFAULT_DPB
+
+        DosCodeEntry $DISK_RESET2,81
+        procedure $DISK_RESET,NEAR
+        MOV     AL,-1
+        JMP     $DISK_RESET2
+EndProc $DISK_RESET
+CODE ENDS
+
+DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
+BREAK <GetDriveDpb -- Return pointer to DPB>
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
 ;	     C	A  V  E  A  T	  P  R	O  G  R  A  M  M  E  R		   ;
 ;									   ;
-; Inputs:
-;	None
-; Function:
-;	Return pointer to drive parameter table for default drive
-; Returns:
-;	DS:BX points to the DPB
-;	AL = 0 If OK, = -1 if bad drive (call 50 only)
-
-	procedure   $GET_DEFAULT_DPB,NEAR
-ASSUME	DS:NOTHING,ES:NOTHING
-
-	MOV	DL,0
-
-	entry	$GET_DPB
-; Same as above only drive passed in DL (0=default, 1=A, 2=B, ...)
+; DL = DOS drive number (0 for default). On success, return AL=0 and
+; the DPB in the saved user DS:BX. Return AL=FFh for an unavailable DPB.
+        procedure GetDriveDpb,NEAR
+        ASSUME  CS:DOSCODE,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
 
 	context DS
 	MOV	AL,DL
-	invoke	GETTHISDRV		; Get CDS structure
+	invoke	ResolveDrive		; Get CDS structure
 	JC	ISNODRV 		; no valid drive
 	LES	DI,[THISCDS]		; check for net CDS
 	TEST	ES:[DI.curdir_flags],curdir_isnet
 	JNZ	ISNODRV 		; No DPB to point at on NET stuff
-	EnterCrit CritDisk
-	invoke	FATRead_CDS		; Force Media Check and return DPB
-	LeaveCrit CritDisk
+	CallResident ECritDisk
+	invoke	ReadDirectoryFAT		; Force Media Check and return DPB
+	CallResident LCritDisk
 	JC	ISNODRV 		; User FAILed to I 24, only error we
 					;   have.
-	invoke	get_user_stack
+	CallResident get_user_stack
 ASSUME	DS:NOTHING
 	MOV	[SI.user_BX],BP
 	MOV	[SI.user_DS],ES
@@ -200,7 +203,7 @@ ASSUME	DS:NOTHING
 ISNODRV:
 	MOV	AL,-1
 	return
-EndProc $GET_Default_dpb
+EndProc GetDriveDpb
 ;									   ;
 ;	     C	A  V  E  A  T	  P  R	O  G  R  A  M  M  E  R		   ;
 ;----+----+----+----+----+----+----+----+----+----+----+----+----+----+----;
@@ -208,22 +211,18 @@ EndProc $GET_Default_dpb
 
 BREAK <$Disk_Reset -- Flush out all dirty buffers>
 
-	procedure   $DISK_RESET,NEAR
+	procedure   ResetDiskBuffers,NEAR
 ASSUME	DS:NOTHING,ES:NOTHING
 
-; Inputs:
-;	None
-; Function:
-;	Flush and invalidate all buffers
+; AL must be FFh to flush all drives. Reset invalidates the entire cache
+; even when a drive number limits which dirty buffers are written.
 ; Returns:
 ;	Nothing
 
-	MOV	AL,-1
- entry $DISK_RESET2
 	context DS
-	EnterCrit   critDisk
+	CallResident ECritDisk
 	OR	[DOS34_FLAG],FROM_DISK_RESET					;AN000;
-	invoke	FLUSHBUF
+	invoke	FlushBuffers
 	AND	[DOS34_FLAG],NO_FROM_DISK_RESET 				;AN000;
 ;
 ; We will "ignore" any errors on the flush, and go ahead and invalidate.  This
@@ -236,17 +235,20 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	MOV	WORD PTR [LASTBUFFER+2],BX
 	MOV	WORD PTR [LASTBUFFER],BX
 ;
-;	TEST	[DOS34_FLAG],IFS_DRIVE_RESET	 ;AN000;;IFS. from ifs call back ?
-;	JZ	FreeDone			 ;AN000;;IFS. no
-;	AND	[DOS34_FLAG],NO_IFS_DRIVE_RESET  ;AN000;;IFS. clear the flag
-;	LeaveCrit   critDisk			 ;AN000;;IFS.
-;	return					 ;AN000;;IFS. return
-FreeDone:
-	LeaveCrit   critDisk
-	MOV	AX,-1
-	CallInstall NetFlushBuf,multNET,32
-	return
-EndProc $DISK_RESET
+        CallResident LCritDisk
+IF Installed
+        MOV     AX,(multNET SHL 8) OR 32
+        CallResident DosMultiplex
+ELSE
+        MOV     AX,-1
+        CallResident NetFlushBuf
+ENDIF
+        return
+EndProc ResetDiskBuffers
+DOSCODE ENDS
+
+CODE SEGMENT BYTE PUBLIC 'CODE'
+        ASSUME CS:DOSGROUP,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
 
         PUBLIC  FCB_GATE,FcbReturn
 FCB_GATE DD     0
@@ -359,6 +361,8 @@ DosCodeModules LABEL WORD
         DW OFFSET DOSGROUP:Cpmio2Entries
         DW 0
 MiscEntries LABEL WORD
+        DW OFFSET DOSGROUP:$GET_DPB_VECTOR, OFFSET DOSGROUP:GetDriveDpb
+        DW OFFSET DOSGROUP:$DISK_RESET2_VECTOR, OFFSET DOSGROUP:ResetDiskBuffers
         DW OFFSET DOSGROUP:$SETDPB_VECTOR, OFFSET DOSGROUP:BuildDPB
         DW OFFSET DOSGROUP:DupPdbEntry_VECTOR, OFFSET DOSGROUP:DuplicatePsp
         DW OFFSET DOSGROUP:$CREATE_PROCESS_DATA_BLOCK_VECTOR, OFFSET DOSGROUP:CopyPsp
