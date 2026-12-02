@@ -142,6 +142,8 @@
 	"XM logical physical handle       Map an EMS page",CR,LF
 :def 90 "XS                               Show EMS status",CR,LF
 :def 91 "X device                         Select the user device",CR,LF
+:def 92 "DEBUG: Invalid switch.",CR,LF
+:def 93 "DEBUG: The destination file may have changed.",CR,LF
 :end
 
 ;=========================================================================

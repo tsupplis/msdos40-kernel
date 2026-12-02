@@ -438,6 +438,20 @@ nambad_ptr label word			;an000;"Invalid drive specification",0
 	dw	00			;an000;no keyboard buffer
 
 
+	PUBLIC SWITCH_ERR_PTR,WRITE_WARN_PTR
+SWITCH_ERR_PTR label word
+	dw 92
+	db UTILITY_MSG_CLASS
+	dw stderr,0,0
+	db no_input
+	dw 0
+WRITE_WARN_PTR label word
+	dw 93
+	db UTILITY_MSG_CLASS
+	dw stderr,0,0
+	db no_input
+	dw 0
+
 	PUBLIC	LOADERR_PTR
 loaderr_ptr label word			; Raw binary load error
 	dw	0			; DOS error number set by BINLOAD or RDWR
@@ -470,7 +484,7 @@ noroom_ptr label word			;an000;"File creation error",0
 nospace_ptr label word			;an000;"Insufficient space on disk",0
 	dw	0013			;an000;message number
 	db	UTILITY_MSG_CLASS	   ;an000;utility message
-	dw	stdout			;an000;display handle
+	dw	stderr			;an000;display handle
 	dw	00			;an000;sublist
 	dw	00			;an000;no subs
 	db	no_input		;an000;no keyboard input
@@ -541,7 +555,7 @@ synerr_ptr label word			;an000;"%1^Error",0
 hexerr_ptr label word			;an000;"Error in EXE or HEX file",0
 	dw	0020			;an000;message number
 	db	UTILITY_MSG_CLASS	   ;an000;utility message
-	dw	stdout			;an000;display handle
+	dw	stderr			;an000;display handle
 	dw	00			;an000;sublist
 	dw	00			;an000;no subs
 	db	no_input		;an000;no keyboard input
@@ -688,7 +702,7 @@ DATA	SEGMENT PUBLIC BYTE
 	PUBLIC	xm_han_alloc_ptr
 
 	EXTRN	XM_HANDLE_RET:word
-	EXTRN	XM_LOG:byte
+	EXTRN	XM_LOG:word
 	EXTRN	XM_PHY:byte
 	EXTRN	XM_PAGE_CNT:word
 	EXTRN	XM_FRAME:word
@@ -1073,9 +1087,9 @@ xm_map_sub	label	dword		;an000;sublist for mappings
 	db	Reserved		;an000;reserved field
 	dd	dg:XM_LOG		;an000;parameter 1
 	db	01			;an000;parameter 1
-	db	right_align+Bin_Hex_Byte;an000;
-	db	02			;an000;maximum width
-	db	02			;an000;minimum width
+	db	right_align+Bin_Hex_Word;an000;
+	db	04			;an000;maximum width
+	db	04			;an000;minimum width
 	db	30h			;an000;pad with zeros
 
 	db	Sublist_Length		;an000;11 bytes

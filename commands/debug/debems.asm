@@ -57,8 +57,8 @@ CSTACK	ENDS
 
 DATA	SEGMENT PUBLIC BYTE
 
-	extrn xm_page:byte			;an000;page count to allocate
-	extrn xm_log:byte			;an000;log. page to map
+	extrn xm_page:word			;an000;page count to allocate
+	extrn xm_log:word			;an000;log. page to map
 	extrn xm_phy:byte			;an000;phy. page to map
 	extrn xm_handle:word			;an000;handle to map
 	extrn xm_handle_ret:word		;an000;handle created
@@ -275,37 +275,32 @@ XM_EMS_MAP	  endp				;an000;
 ;	Date:	       6/24/87
 ;=========================================================================
 
-XM_GET_MAN_STATUS proc near			;an000;see if EMS active
-
-	push	ds				;an000;save ds - we stomp it
-	mov	ax,00h				;an000;set ax to 0
-	mov	ds,ax				;an000;set ds to 0
-	cmp	ds:word ptr[067h*4+0],0 	;an000;see if int 67h is there
-	pop	ds				;an000;restore ds
-;	$if	e				;an000;EMS not installed
-	JNE $$IF28
-		stc				;an000;flag no ems
-		mov	ah,XM_NOT_INST		;an000;signal EMS not installed
-;	$else					;an000;
-	JMP SHORT $$EN28
-$$IF28:
-		call	XM_INSTALL_CHECK	;an000;see if EMS installed
-;		$if	z			;AN000;IS EMS INSTALLED
-		JNZ $$IF30
-			clc			;AN000;EMS INSTALLED - FLAG IT
-;		$else				;an000;
-		JMP SHORT $$EN30
-$$IF30:
-			stc			;AN000;FLAG EMS NOT INSTALLED
-			mov  ah,XM_NOT_INST	;an000;signal EMS not installed
-;		$endif				;an000;
-$$EN30:
-;	$endif					;an000;
-$$EN28:
-
-	RET					;AN000;RETURN TO CALLER
-
-
+emm_name db "EMMXXXX0",0
+XM_GET_MAN_STATUS proc near
+	mov dx,offset DG:emm_name
+	mov ax,3d00h
+	int 21h
+	jc  emm_absent
+	mov bx,ax
+	mov ax,4400h                   ; An ordinary file can have the same name
+	int 21h
+	jc  emm_close
+	test dl,80h
+	jz  emm_close
+	mov ah,CLOSE
+	int 21h
+	jc  emm_absent
+	call XM_INSTALL_CHECK
+	jnz emm_absent
+	clc
+	ret
+emm_close:
+	mov ah,CLOSE
+	int 21h
+emm_absent:
+	mov ah,XM_NOT_INST
+	stc
+	ret
 XM_GET_MAN_STATUS endp				;an000;
 
 
@@ -333,7 +328,7 @@ XM_PAGE_PROMPT	  proc near			;an000;prompt user for number
 	call SCANB				;an000;see if parm entered
 ;	$if  nz 				;an000;if parm found
 	JZ $$IF34
-	     mov  cx,02 			;an000;bytes to parse
+	     mov  cx,04 			;an000;bytes to parse
 	     call GETHX 			;an000;get hex value
 ;	     $if  c				;an000;no an error occurred
 	     JNC $$IF35
@@ -341,7 +336,7 @@ XM_PAGE_PROMPT	  proc near			;an000;prompt user for number
 ;	     $else				;an000;
 	     JMP SHORT $$EN35
 $$IF35:
-		  mov  dg:XM_PAGE,dl		;an000;save page count
+		  mov  dg:XM_PAGE,dx		;an000;save page count
 ;	     $endif				;an000;
 $$EN35:
 ;	$else					;an000;
@@ -380,7 +375,7 @@ XM_LOG_PROMPT	  proc near			;an000;prompt user for the
 	call SCANB				;an000;see if parm entered
 ;	$if  nz 				;an000;parm entered
 	JZ $$IF40
-	     mov  cx,02 			;an000;bytes to parse
+	     mov  cx,04 			;an000;bytes to parse
 	     call GETHX 			;an000;get hex value
 ;	     $if  c				;an000;no an error occurred
 	     JNC $$IF41
@@ -388,7 +383,7 @@ XM_LOG_PROMPT	  proc near			;an000;prompt user for the
 ;	     $else				;an000;
 	     JMP SHORT $$EN41
 $$IF41:
-		  mov  dg:XM_LOG,dl		;an000;save logical page
+		  mov  dg:XM_LOG,dx		;an000;save logical page
 ;	     $endif				;an000;
 $$EN41:
 ;	$else					;an000;
@@ -516,8 +511,7 @@ XM_GET_HAN_ALLOC  proc near			;an000;create handle and alloc.
 						;      requested pages.
 	push bx 				;an000;save regs.
 	mov  ah,EMS_HAN_ALLOC			;an000;function 43h
-	xor  bh,bh				;an000;clear byte
-	mov  bl,dg:XM_PAGE			;an000;number of pages to
+	mov  bx,dg:XM_PAGE			;an000;number of pages to
 						;      allocate
 	int  67h				;an000;call EMS
 	or   ah,ah				;an000;was there an error
@@ -550,8 +544,7 @@ XM_MAP_MEMORY	  proc near			;an000;map a logical page to
 	push dx 				;an000;
 	mov  ah,EMS_MAP_MEMORY			;an000;function 44h
 	mov  al,dg:XM_PHY			;an000;physical page to map
-	xor  bh,bh				;an000;zero byte
-	mov  bl,dg:XM_LOG			;an000;logical page to map
+	mov  bx,dg:XM_LOG			;an000;logical page to map
 	mov  dx,dg:XM_HANDLE			;an000;handle to map page to
 	int  67h				;an000;call EMS
 	or   ah,ah				;an000;was there an error
@@ -935,9 +928,12 @@ XM_HANDLE_COUNT 	proc	near		;an000;
 
 ;	$if	z				;an000;no error
 	JNZ $$IF98
-		mov	ax,EMS_HANDLE_TOTAL	;an000;total possible handles
-		mov	dg:XM_HAN_TOTAL,ax	;an000;save total page count
-		mov	dg:XM_HAN_ALLOC,bx	;an000;save allocated pages
+		mov	dg:XM_HAN_ALLOC,bx
+		mov	ax,5402h               ; LIM 4.0 total handle capacity
+		int	67h
+		or	ah,ah
+		jnz	$$IF98
+		mov	dg:XM_HAN_TOTAL,bx
 		mov	dx,offset dg:XM_HAN_ALLOC_PTR
 						;an000;"%1 of a total %2 EMS
 						;      handles have been allocated",cr,lf
@@ -998,6 +994,8 @@ XM_INSTALL_CHECK	proc	near		;an000;see if EMS installed
 	JNZ $$IF100
 		MOV	AH,EMS_VERSION		;an000;get version number
 		INT	67h			;an000;
+		OR	AH,AH
+		JNZ	$$IF100
 		CMP	AL,EMS_LIM_40		;an000;LIM 4.0 ?
 ;		$IF	AE			;an000;4.0 or greater
 		JNAE $$IF101

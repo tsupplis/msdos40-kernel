@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Check raw binary DEBUG loads and writes on disposable DOS floppies."""
+"""Check DEBUG commands and file I/O on disposable DOS floppies."""
 import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -125,4 +126,127 @@ with tempfile.TemporaryDirectory() as work:
         assert registers in result, (log, result)
     entries = subprocess.check_output(["mdir", "-b", "-i", disk, "::"]).lower()
     assert b"::/new.bin" not in entries.splitlines(), entries
-print("PASS DEBUG binary load bounds and errors, transferred byte counts and disk-full writes")
+    def disk_file(name):
+        return subprocess.check_output(["mtype", "-i", disk, "::" + name])
+
+    def record(address, kind, data=b""):
+        fields = bytes([len(data), address >> 8, address & 255, kind]) + data
+        return b":" + (fields + bytes([-sum(fields) & 255])).hex().encode()
+
+    eof = record(0, 1)
+    data = bytes(range(255))
+    put(disk, "valid.hex", b"\r\n".join([record(0, 0), record(0x100, 0, data), eof]))
+    invalid = [record(0x100, 0, b"A")[:-2] + b"00", record(0, 4, bytes(2)),
+               record(1, 1), record(0, 1, b"x"), b":01010000", b":01xx",
+               record(0xffff, 0, b"AB"), record(0x100, 0, b"A") + b"!"]
+    for i, line in enumerate(invalid):
+        put(disk, f"bad{i}.hex", line + b"\r\n" + eof)
+    put(disk, "high.hex", eof[:-2] + b"\xc6\xc6")
+    put(disk, "noeof.hex", record(0, 0) + b"\r\n\x1a")
+    lines = ["e 100 7a"]
+    for i in range(24):
+        lines.extend([f"n b:\\bad{i % len(invalid)}.hex", "l"])
+    lines += [r"n b:\high.hex", "l", r"n b:\noeof.hex", "l", "d 100 l 1", r"n b:\valid.hex", "l", "r",
+              r"n b:\hexout.bin", "rcx", "ff", "w"]
+    script("hex.scr", lines)
+    put(disk, "chunk.bin", payload[:65535])
+    script("chunk.scr", [r"n b:\chunk.bin", "l 10f", r"n b:\chunkout.bin", "w 10f"])
+    subprocess.run(["mmd", "-i", disk, "::TEST.HEX"], check=True)
+    subprocess.run(["mcopy", "-i", disk, "::trim.bin", "::TEST.HEX/flat"], check=True)
+    for name in ["suff.hex", "suff.exe"]:
+        put(disk, name, original)
+    script("path.scr", [r"n b:\test.hex\flat", "l", "d 100 l 1",
+                        r"n b:\suff.hexx", "rcx", "1", "w", r"n b:\suff.exex", "w"])
+    # A byte at FFFF and a word spanning FFFF:0000 are displayed without executing either instruction.
+    # A harmless CS prefix takes IN through real single-step instead of DEBUG's simulated IN.
+    script("show.scr", ["e ffff 5a", "e 100 a0 ff ff", "r", "e 100 a1 ff ff", "r",
+                        "i 21", "e 100 2e e4 21 90", "t", "i 21"])
+    def mz(size, header, extra=b"", max_extra=0xffff, sp=0xffee):
+        words = [0x5a4d, size % 512, (size+511)//512, 0, header//16, 0, max_extra,
+                 0, sp, 0, 0, 0, 28, 0]
+        return struct.pack("<14H", *words).ljust(header, b"\0") + bytes(size-header) + extra
+
+    put(disk, "tiny.exe", mz(34, 32, b"overlay"))
+    short_com = bytes.fromhex("4d 5a b8 00 4c cd 21")
+    put(disk, "short.com", short_com)
+    put(disk, "borrow.exe", mz(65536, 512))
+    put(disk, "bad.exe", mz(36, 32)[:-1])
+    put(boot, "emmxxxx0", b"ordinary file")
+    script("noems.scr", ["xs"])
+    output = boot_batch([r"debug <hex.scr >b:\hex.log", r"debug b:\valid.hex <regs.scr >b:\starthex.log",
+                         r"debug <chunk.scr", r"debug <path.scr >b:\path.log",
+                         r"debug <show.scr >b:\show.log", r"debug <noems.scr",
+                         r"debug b:\tiny.exe <regs.scr >b:\tiny.log", r"debug b:\borrow.exe <regs.scr >b:\borrow.log",
+                         r"debug b:\bad.exe <regs.scr >b:\bad.log", r"debug b:\short.com <regs.scr >b:\short.log"])
+    assert output.count(b"Error in EXE or HEX file") == 26, output
+    assert b"Invalid format" in output and b"EMS not installed" in output, output
+    assert b":0100  7A" in disk_file("hex.log") and disk_file("hexout.bin") == data
+    assert b"BX=0000  CX=01FF" in disk_file("starthex.log")
+    assert disk_file("chunkout.bin") == payload[:65535]
+    assert b":0100  42" in disk_file("path.log")
+    assert output.count(b"Invalid parameter") == 2, output
+    assert disk_file("suff.hex") == disk_file("suff.exe") == original
+    assert b"BX=0000  CX=0007" in disk_file("short.log") and b"IP=0100" in disk_file("short.log")
+    assert b"BX=0000  CX=0002" in disk_file("tiny.log")
+    assert b"BX=0000  CX=FE00" in disk_file("borrow.log")
+    show = disk_file("show.log")
+    assert b"DS:FFFF=5A" in show and b"DS:FFFF=CD5A" in show, show
+    masks = re.findall(rb"^-i 21\r+\n([A-F0-9]{2})", show, re.M | re.I)
+    assert len(masks) == 2 and masks[0] == masks[1] != b"FF" and b"AX=00" + masks[0] in show, show
+
+    # The child first receives a small MZ allocation, then shrinks it to 24h
+    # paragraphs with DOS 4Ah. Its code starts 10h paragraphs above its PSP.
+    shrink = bytes.fromhex("bb 24 00 b4 4a cd 21 90 cd 20")
+    put(disk, "small.exe", mz(32 + len(shrink), 32, max_extra=2, sp=0x100)[:32] + shrink)
+    script("size.scr", ["r", "d ds:0 l 4"])
+    probe = boot_batch([r"debug b:\small.exe <size.scr"])
+    end = re.search(rb":0000  CD 20 ([0-9A-F]{2}) ([0-9A-F]{2})", probe)
+    cs = re.search(rb" CS=([0-9A-F]{4})", probe)
+    assert end and cs, probe
+    capacity = (int(end[2] + end[1], 16) - int(cs[1], 16)) * 16
+    after_resize = (0x24 - 0x10) * 16
+    assert after_resize < capacity < 0xffff
+    lines = []
+    for i, size in enumerate((capacity, after_resize)):
+        if i:
+            lines += ["g 7"]
+        # For rejections, the raw file is empty and the HEX record has no
+        # payload. Even an incorrect loader cannot write outside the block.
+        put(disk, f"edge{i}.hex", record(size - 1, 0, b"Z") + b"\r\n" + eof)
+        put(disk, f"over{i}.hex", f":01{size:04X}00".encode())
+        lines += [r"n b:\trim.bin", f"l {size-1:x}", f"d cs:{size-1:x} l 1",
+                  rf"n b:\edge{i}.hex", "l", f"d cs:{size-1:x} l 1",
+                  r"n b:\zero.bin", f"l {size+1:x}", rf"n b:\over{i}.hex", "l"]
+    script("child.scr", lines)
+    child = boot_batch([r"debug b:\small.exe <child.scr"])
+    assert child.count(b"Insufficient memory") == 4, child
+    for size in (capacity, after_resize):
+        for byte in (b"42", b"5A"):
+            row = f":{(size - 1) & ~15:04X}".encode()
+            assert re.search(row + rb" +" + byte + rb" ", child), child
+
+    for mode in range(1, 4):
+        put(disk, f"fail{mode}.bin", original)
+    put(disk, "fail0.hex", eof)
+    script("fault.scr", [r"n b:\fail0.hex", "l", "rcx", "1",
+                         r"n b:\fail1.bin", "w", r"n b:\fail2.bin", "w", r"n b:\fail3.bin", "w"])
+    launcher = folder / "dbgtail.com"
+    subprocess.run(["nasm", "-f", "bin", root / "test/dbgtail.asm", "-o", launcher], check=True)
+    put(boot, launcher.name, launcher.read_bytes())
+    put(disk, "tail.com", b"\xcd\x20")
+    script("tail.scr", ["d 80 90"])
+    output = boot_batch([r"dbgtail <tail.scr >b:\tail.log", "dbgrderr", "debug <fault.scr >nul"])
+    assert b'09 20 22 81 40 22 20 20-20 78 0D' in disk_file("tail.log"), disk_file("tail.log")
+    assert output.strip().splitlines() == [b"Read fault error", b"Seek error", b"Write fault error",
+                                   b"DEBUG: The destination file may have changed.", b"Write fault error",
+                                   b"DEBUG: The destination file may have changed."], output
+    assert disk_file("fail1.bin") == original
+
+    put(boot, "config.sys", b"DEVICE=HIMEM.SYS\r\nDEVICE=EMM386.SYS 6144 ON\r\n")
+    script("ems.scr", ["xa 101", "xs", "xm 100 0 1", "xd 1", "xs"])
+    output = boot_batch(["debug <ems.scr"])
+    assert b"Logical page 0100 mapped to physical page 00" in output, output
+    assert b"0101 pages allocated" in output and b"deallocated" in output, output
+    counts = re.findall(rb"([0-9A-F]+) of a total +([0-9A-F]+) EMS handles", output)
+    assert len(counts) == 2 and counts[0][1] == counts[1][1] and int(counts[0][0], 16) == int(counts[1][0], 16) + 1, output
+print("PASS DEBUG file transfers, executable lengths, register previews, tracing and EMS")

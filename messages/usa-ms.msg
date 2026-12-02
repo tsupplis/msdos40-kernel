@@ -1,4 +1,4 @@
-0124
+0125
 COMMON   0006 0038
 0001 U 0000 "Incorrect DOS version",CR,LF
 0002 U 0000 "%1 already installed",CR,LF
@@ -329,7 +329,7 @@ CHKDSK   2712 0066
 0070 U 0000 "%1 available allocation units on disk"
 0090 U 0000 "CHKDSK: Invalid switch.",CR,LF
 0091 U 0000 "CHKDSK: Invalid parameter.",CR,LF
-DEBUG    3386 0070
+DEBUG    3386 0072
 0004 U 0000 "Allocation failed or specified buffer too small",CR,LF
 0006 U 0000 "Bad device name"
 0007 U 0000 "Cannot open list device PRN",CR,LF
@@ -411,10 +411,12 @@ DEBUG    3386 0070
 	"XM logical physical handle       Map an EMS page",CR,LF
 0090 U 0000 "XS                               Show EMS status",CR,LF
 0091 U 0000 "X device                         Select the user device",CR,LF
-DRIVER   433d 0002
+0092 U 0000 "DEBUG: Invalid switch.",CR,LF
+0093 U 0000 "DEBUG: The destination file may have changed.",CR,LF
+DRIVER   43ac 0002
 0002 U 0000 "No drive specified",CR,LF
 0003 U 0000 "Loaded External Disk Driver for Drive %1",CR,LF
-EDLIN    43b7 0029
+EDLIN    4426 0029
 0006 U 0000 "*"
 0007 U 0000 "Invalid drive or file name",CR,LF
 0008 U 0000 "EDLIN: Required parameters missing.",CR,LF
@@ -444,7 +446,7 @@ EDLIN    43b7 0029
 0033 U 0000 "Cannot merge - code page mismatch",CR,LF
 0034 U 0000 "EDLIN: Invalid switch.",CR,LF
 0035 U 0000 "EDLIN: Invalid parameter.",CR,LF
-EXE2BIN  4828 0012
+EXE2BIN  4897 0012
 0002 U 0000 "Insufficient memory",CR,LF
 0003 U 0000 "Cannot find messages",CR,LF
 0004 U 0000 "Access denied",CR,LF
@@ -457,9 +459,9 @@ EXE2BIN  4828 0012
 0014 U 0000 "EXE2BIN: Invalid switch.",CR,LF
 0015 U 0000 "EXE2BIN: Invalid parameter.",CR,LF
 0016 U 0000 "EXE2BIN: "
-FIND     4a4f 0001
+FIND     4abe 0001
 0004 U 0000 "FIND: "
-FORMAT   4a79 0043
+FORMAT   4ae8 0043
 0002 U 0000 CR,"%1 percent of disk formatted                                        ",CR
 0004 U 0003 CR,"Format complete                                                     ",CR,LF
 0007 U 0000 "Insert new diskette for drive %1:",CR,LF
@@ -505,15 +507,15 @@ FORMAT   4a79 0043
 0053 U 0000 CR,"Same parameter entered twice",CR,LF
 0054 U 0000 CR,"Must enter both /T and /N parameters",CR,LF
 0055 U 0000 CR,"Attempting to recover allocation unit %1                          ",CR
-JOIN     547b 0002
+JOIN     54ea 0002
 0002 U 0001 "Directory not empty",CR,LF
 0003 U 0000 "Required parameters missing.",CR,LF
-MORE     54ea 0004
+MORE     5559 0004
 0002 U 0000 "-- More --"
 0003 U 0000 "Usage: MORE [filename]",CR,LF
 0004 U 0000 "MORE: Cannot open input file",CR,LF
 0005 U 0000 "MORE: Cannot read input",CR,LF
-PRINT    55a3 0021
+PRINT    5612 0021
 0002 U 0000 CR,LF
 0006 U 0000 " error reading file",CR,LF,"$"
 0007 U 0000 "File not found",CR,LF,"$"
@@ -536,7 +538,7 @@ PRINT    55a3 0021
 0025 U 0001 "Pathname too long",CR,LF
 0026 U 0001 "File not in PRINT queue",CR,LF
 0027 U 0000 "Name of list device [PRN]: "
-RECOVER  5983 0011
+RECOVER  59f2 0011
 0002 U 0000 CR,LF,"File not found",CR,LF
 0003 U 0000 CR,LF,"Cannot RECOVER an ASSIGNed or SUBSTed drive",CR,LF
 0004 U 0000 CR,LF,"Invalid drive or file name",CR,LF
@@ -548,11 +550,11 @@ RECOVER  5983 0011
 0011 U 0000 CR,LF,"Cannot read file allocation table",CR,LF
 0012 U 0000 CR,LF,"Cannot write file allocation table",CR,LF
 0013 U 0000 CR,LF
-SORT     5c03 0001
+SORT     5c72 0001
 0005 U 0000 "SORT: "
-SUBST    5c2d 0001
+SUBST    5c9c 0001
 0002 U 0001 "Incorrect number of parameters",CR,LF
-SYS      5c75 0010
+SYS      5ce4 0010
 0004 U 0000 "Invalid drive specification",CR,LF
 0007 U 0000 "No room for system on destination disk",CR,LF
 0008 U 0001 "Invalid path or System files not found",CR,LF
@@ -563,11 +565,11 @@ SYS      5c75 0010
 0016 U 0000 "Not able to SYS to %1 file system",CR,LF
 0019 U 0000 "SYS: Required parameters missing.",CR,LF
 0020 U 0000 "SYS: Cannot read target disk parameters.",CR,LF
-SHARE    5eaa 0000
-NLSFUNC  5ebe 0000
-ANSI     5ed2 0001
+SHARE    5f19 0000
+NLSFUNC  5f2d 0000
+ANSI     5f41 0001
 0010 U 0000 "Invalid parameter - %1",CR,LF
-MSBIO    5f12 0026
+MSBIO    5f81 0026
 0003 U 0000 13,10,"Unrecognized command in CONFIG.SYS"
 0004 U 0000 13,10,"$"
 0005 U 0000 13,10,"Sector size too large in file $"
@@ -595,15 +597,15 @@ MSBIO    5f12 0026
 0028 U 0000 13,10,"Press 1-$"
 0029 U 0000 " in $"
 0030 U 0000 " second(s) ...",13,10,13,10,"$"
-BOOT     649e 0001
+BOOT     650d 0001
 0001 U 0000 13,10,"Non-System disk or disk error",13,10
 	"Replace and press any key when ready",13,10,0
-DBCSDOS  651c 0000
-MSDOS    6530 0003
+DBCSDOS  658b 0000
+MSDOS    659f 0003
 0001 U 0001 13,10,"Divide overflow",13,10
 0002 U 0002 "y"
 0003 U 0002 "n"
-PSPRINT  6591 0007
+PSPRINT  6600 0007
 0002 U 0000 " error reading file",CR,LF,FORMFD,BELL,"$"
 0003 U 0000 CR,LF,LF,"File canceled by operator",CR,FORMFD,BELL
 0004 U 0000 "File allocation table bad drive "
@@ -611,7 +613,7 @@ PSPRINT  6591 0007
 0006 U 0000 "List output is not assigned to a device",CR,LF
 0007 U 0000 "PSPRINT is allready installed",CR,LF
 0008 U 0000 "PSPRINT/PRINT conflict",CR,LF
-BACKUP   6707 0023
+BACKUP   6776 0023
 0002 U 0000 CR,LF,"Insufficient memory",CR,LF
 0006 U 0000 CR,LF,"Invalid drive specification",CR,LF
 0014 U 0000 CR,LF,"Source and target drives are the same",CR,LF
@@ -637,9 +639,9 @@ BACKUP   6707 0023
 0032 U 0000 CR,LF,"Disk full error writing to BACKUP Log File",CR,LF
 0034 U 0000 CR,LF
 0035 U 0001 CR,LF,"Cannot FORMAT nonremovable drive %1:",CR,LF
-BASIC    6c98 0001
+BASIC    6d07 0001
 0001 U 0001 "Cannot exec BASICA.COM"
-COMP     6cd2 0012
+COMP     6d41 0012
 0004 U 0000 "10 Mismatches - ending compare",CR,LF
 0006 U 0000 "Compare error at OFFSET %1",CR,LF
 0007 U 0000 "File 1 = %1",CR,LF
@@ -652,7 +654,7 @@ COMP     6cd2 0012
 0020 U 0000 CR,LF
 0023 U 0000 "Files compare OK",CR,LF
 0025 U 0000 "Compare error at LINE %1",CR,LF
-DISKCOMP 6ec7 0016
+DISKCOMP 6f36 0016
 0004 U 0000 "DISKCOMP: "
 0005 U 0000 "DISKCOMP: Invalid drive. Specify a removable drive.",CR,LF
 0006 U 0000 "DISKCOMP: Invalid drive. Network drives are unsupported.",CR,LF
@@ -673,7 +675,7 @@ DISKCOMP 6ec7 0016
 0020 U 0000 CR,LF,"Compare process ended",CR,LF
 0021 U 0000 CR,LF,"Compare OK",CR,LF
 0022 U 0000 CR,LF
-DISKCOPY 72da 0017
+DISKCOPY 7349 0017
 0002 U 0000 CR,LF
 0004 U 0000 "DISKCOPY: "
 0005 U 0000 "DISKCOPY: Invalid drive. Specify a removable drive.",CR,LF
@@ -696,13 +698,13 @@ DISKCOPY 72da 0017
 0021 U 0000 CR,LF,"Copy process ended",CR,LF
 0022 U 0000 CR,LF,"SOURCE diskette bad or incompatible"
 0023 U 0000 CR,LF,"TARGET diskette bad or incompatible"
-LABL     7737 0005
+LABL     77a6 0005
 0003 U 0000 "LABEL: Invalid characters in volume label.",CR,LF
 0009 U 0003 CR,LF,"Delete current volume label (Y/N)? "
 0011 U 0000 "LABEL: Cannot read volume label.",CR,LF
 0012 U 0000 "LABEL: Could not restore the previous volume label.",CR,LF
 0013 U 0000 "LABEL: Invalid drive specification.",CR,LF
-MODE     787c 0071
+MODE     78eb 0071
 0003 U 0000 "MODE: Invalid serial port. Specify COM1, COM2, COM3 or COM4.",CR,LF
 0004 U 0000 CR,LF,"Resident portion of MODE loaded",CR,LF
 0005 U 0000 "MODE: Invalid device",CR,LF
@@ -774,7 +776,7 @@ MODE     787c 0071
 0071 U 0002 "write of font file to device",0
 0072 U 0002 "selected",0
 0073 U 0002 "system",0
-RESTORE  8523 0021
+RESTORE  8592 0021
 0002 U 0000 CR,LF,"Source and target drives are the same",CR,LF
 0003 U 0000 CR,LF,"Invalid number of parameters",CR,LF
 0006 U 0000 CR,LF,"Invalid drive specification",CR,LF
@@ -801,7 +803,7 @@ RESTORE  8523 0021
 0023 U 0000 "Diskette: %1",CR,LF
 0025 U 0000 07
 0032 U 0000 CR,LF,"Listing backup files from drive %1:",CR,LF
-SELECT   8a6a 0016
+SELECT   8ad9 0016
 0004 U 0000 "Invalid SELECT boot media",CR,LF,CR,LF
 	"Insert INSTALL diskette in drive A:, then retry"
 0005 U 0000 "Invalid disk/diskette media",cr,lf,cr,lf
@@ -836,14 +838,14 @@ SELECT   8a6a 0016
 	"Press Enter to continue, or Esc to exit SELECT.",CR,LF
 0019 U 0001 "Insert the INSTALL Diskette in drive A:",CR,LF,CR,LF
 	"Press Enter to continue.",CR,LF
-TREE     9185 0006
+TREE     91f4 0006
 0002 U 0000 "Directory PATH listing for Volume %1",CR,LF
 0003 U 0000 "Directory PATH listing",CR,LF
 0004 U 0000 "No sub-directories exist",CR,LF,LF
 0007 U 0000 "읕처"
 0008 U 0000 "TREE: Invalid switch - %1",CR,LF
 0009 U 0000 "TREE: Invalid parameter - %1",CR,LF
-REPLACE  92a5 0009
+REPLACE  9314 0009
 0003 U 0000 CR,LF,"No files replaced",CR,LF
 0004 U 0000 CR,LF,"No files added",CR,LF
 0013 U 0000 CR,LF,"Replacing %1",CR,LF
@@ -853,7 +855,7 @@ REPLACE  92a5 0009
 0017 U 0000 CR,LF,"No files found - %1",CR,LF
 0022 U 0000 CR,LF,"Replace %1? (Y/N)"
 0023 U 0000 CR,LF,"Add %1? (Y/N)"
-XCOPY    9431 0018
+XCOPY    94a0 0018
 0004 U 0000 "Does %1 specify a file name",CR,LF
 	"or directory name on the target",CR,LF
 	"(F = file, D = directory)?"
@@ -874,7 +876,7 @@ XCOPY    9431 0018
 0032 U 0000 "%1",CR,LF
 0033 U 0000 "%1%2 (Y/N)?"
 0034 U 0000 "%1\%2 (Y/N)?"
-VDISK    973d 0013
+VDISK    97ac 0013
 0002 U 0000 "Insufficient memory",CR,LF
 0003 U 0000 "MS-DOS Version 4.00, VDISK virtual disk %1",CR,LF
 0004 U 0000 "   Buffer size adjusted",CR,LF
@@ -889,7 +891,7 @@ VDISK    973d 0013
 0013 U 0000 "VDISK not installed - "
 0014 U 0000 "   Extender Card switches",CR,LF
 	"do not match system memory size",CR,LF,CR,LF
-GRAFTABL 99e3 0010
+GRAFTABL 9a52 0010
 0002 U 0000 "Active Code Page: %1",CR,LF
 0003 U 0000 "Previous Code Page: %1",CR,LF
 0004 U 0000 "None",NULL
@@ -904,7 +906,7 @@ GRAFTABL 99e3 0010
 0010 U 0002 "    863  - Canadian French Graphic Character Set",CR,LF
 	"    865  - Nordic Graphic Character Set",CR,LF
 0011 U 0000 "GRAFTABL: "
-FASTOPEN 9cb2 0018
+FASTOPEN 9d21 0018
 0003 U 0000 "FASTOPEN: Invalid switch.",CR,LF
 0004 U 0000 CR,LF,"FASTOPEN installed",CR,LF
 0005 U 0000 "FASTOPEN: Already installed.",CR,LF
@@ -923,7 +925,7 @@ FASTOPEN 9cb2 0018
 0018 U 0000 "FASTOPEN: Invalid total extent count.",CR,LF
 0019 U 0000 "FASTOPEN: Invalid total file/directory count.",CR,LF
 0020 U 0000 "FASTOPEN: Required parameters missing.",CR,LF
-APPEND   a0cf 0011
+APPEND   a13e 0011
 0010 U 0000 "APPEND: Invalid switch - %1",CR,LF
 0011 U 0000 "APPEND: Invalid parameter - %1",CR,LF
 0001 U 0000 "Incorrect APPEND version",CR,LF
@@ -935,7 +937,7 @@ APPEND   a0cf 0011
 0007 U 0000 "APPEND / TopView Conflict",CR,LF
 0008 U 0000 "Incorrect DOS version",CR,LF
 0009 U 0000 "APPEND already installed",CR,LF
-GRAPHICS a2cb 0017
+GRAPHICS a33a 0017
 0003 U 0000 "GRAPHICS: Too many parameters",CR,LF
 0004 U 0000 "GRAPHICS: Parameter value not in allowed range",CR,LF
 0005 U 0000 "GRAPHICS: Invalid parameter: %1",CR,LF
@@ -953,14 +955,14 @@ GRAPHICS a2cb 0017
 0017 U 0000 "GRAPHICS: /B invalid with a black and white printer",CR,LF
 0018 U 0000 "GRAPHICS: Unable to reload with profile supplied",CR,LF
 0019 U 0000 "GRAPHICS: Invalid switch: %1",CR,LF
-DISPLAY  a6d8 0003
+DISPLAY  a747 0003
 0002 U 0000 "%1 code page driver cannot be initialized",CR,LF,BELL
 0008 U 0000 "Insufficient memory",CR,LF,BELL
 0012 U 0000 "Invalid syntax on DISPLAY.SYS code page driver",CR,LF,BELL
-PRINTER  a7a7 0002
+PRINTER  a816 0002
 0002 U 0000 "%1 code page driver cannot be initialized",CR,LF,BELL
 0012 U 0000 "Invalid syntax on PRINTER.SYS code page driver",CR,LF,BELL
-KEYB     a848 0016
+KEYB     a8b7 0016
 0002 U 0000 "Current keyboard code: %1"
 0003 U 0000 "Current keyboard ID: %1"
 0004 U 0000 "  code page: %1",CR,LF
@@ -977,8 +979,8 @@ KEYB     a848 0016
 0015 U 0000 "Code page specified is inconsistent with the selected code page",CR,LF
 0016 U 0001 "Keyboard ID specified is inconsistent with the selected keyboard layout",CR,LF
 0017 U 0000 "Unable to create KEYB table in resident memory",CR,LF
-REDIRSYS ac23 0000
-MEM      ac37 0077
+REDIRSYS ac92 0000
+MEM      aca6 0077
 0010 U 0000  CR,LF
 0011 U 0000  "  Address     Name          Size       Type ",CR,LF
 0012 U 0000  "  컴컴컴�     컴컴컴컴     컴컴컴     컴컴컴",CR,LF
@@ -1056,7 +1058,7 @@ MEM      ac37 0077
 0084 U 0000 "DOS is not using the High Memory Area.",0
 0085 U 0000 "MEM: Invalid switch.",CR,LF
 0086 U 0000 "MEM: Invalid parameter.",CR,LF
-REDIR    b7c2 0029
+REDIR    b831 0029
 0004 U 0000 "Network has not been started",CR,LF
 0050 U 0000 "NET809: Network request not supported",CR,LF,0
 0051 U 0000 "NET801: Remote computer not listening",CR,LF,0
@@ -1086,7 +1088,7 @@ REDIR    b7c2 0029
 0084 U 0004 "NET819: Network name limit exceeded",CR,LF,0
 0085 U 0004 "NET802: Duplicate name on network",CR,LF,0
 0088 U 0000 "NET825: Network data fault",CR,LF,0
-XMA2EMS  be40 0030
+XMA2EMS  beaf 0030
 0001 U 0000 CR,LF,"$"
 0002 U 0000 "XMA2EMS: Expanded Memory Manager",CR,LF
 	"(c)Copyright Microsoft Corporation 1988                     All rights reserved",CR,LF,"$"
@@ -1118,7 +1120,7 @@ XMA2EMS  be40 0030
 0028 U 0000 "    "," KB OK","$"
 0029 U 0000 "     ",CR,LF,"$"
 0030 U 0000 "$"
-FDISK    c487 0123
+FDISK    c4f6 0123
 0004 U 0000 "Cannot FDISK with network loaded",CR,LF
 0005 U 0000 "No fixed disks present",CR,LF
 0006 U 0000 "Error reading fixed disk",CR,LF
@@ -1242,7 +1244,7 @@ FDISK    c487 0123
 1114 U 0001 "Invalid partition table",0
 1115 U 0001 "Error loading operating system",0
 1116 U 0001 "Missing operating system",0
-XMAEM    e0e0 0006
+XMAEM    e14f 0006
 0001 U 0000 "80386 XMA Emulator Version 1.10",CR,LF
 	"         (C) Copyright IBM Corporation 1987, 1988  All rights reserved",CR,LF,CR,LF,"$"
 0002 U 0000 "80386 XMA Emulator installed",CR,LF,"$"
@@ -1254,7 +1256,7 @@ XMAEM    e0e0 0006
 	"     Parameter value must specify 64 pages or greater",CR,LF,"$"
 0006 U 0000 "80386 XMA Emulator not installed",CR,LF
 	"     Insufficient memory for requested parameter value",CR,LF,"$"
-UPDATE   e399 0013
+UPDATE   e408 0013
 0100 U 0000 CR,LF,"- Enter your keyboard code: "
 0110 U 0000 "US"                    ;DEFAULT KEYBOARD CODE
 0120 U 0000 CR,LF,"- Enter the drive which contains files to be",CR,LF
@@ -1273,13 +1275,13 @@ UPDATE   e399 0013
 	"  Prepare system to be restarted",CR,LF
 	"  Press any key to restart system . . ."
 0220 U 0000 CR,LF,"Invalid keyboard code specified",CR,LF
-LOADFIX  e7c9 0005
+LOADFIX  e838 0005
 0001 U 0000 "LOADFIX: Required parameters missing.",CR,LF,"$"
 0002 U 0000 "LOADFIX: Program not found.",CR,LF,"$"
 0003 U 0000 "LOADFIX: Insufficient memory.",CR,LF,"$"
 0004 U 0000 "LOADFIX: Cannot load program.",CR,LF,"$"
 0005 U 0000 "LOADFIX: Invalid switch.",CR,LF,"$"
-MOVE     e8f1 0009
+MOVE     e960 0009
 0001 U 0000 "MOVE: Required parameters missing.",CR,LF
 0002 U 0000 "MOVE: Invalid parameter or path.",CR,LF
 0003 U 0000 "MOVE: Cannot move %1",CR,LF
@@ -1289,19 +1291,19 @@ MOVE     e8f1 0009
 0007 U 0000 "%1 -> %2",CR,LF
 0008 U 0000 "MOVE: Both %1 and %2 would move to the same name",CR,LF
 0009 U 0000 "MOVE: Destination copy retained at %1",CR,LF
-DELTREE  eac1 0005
+DELTREE  eb30 0005
 0001 U 0000 "DELTREE: Required parameters missing.",CR,LF
 0002 U 0000 "DELTREE: Invalid parameter or path.",CR,LF
 0003 U 0000 "DELTREE: Cannot delete %1",CR,LF
 0004 U 0000 "Delete %1 and all its contents (Y/N)? "
 0006 U 0000 "Deleting %1",CR,LF
-HELP     ebcf 0006
+HELP     ec3e 0006
 0001 U 0000 "HELP: Invalid parameter. Usage: HELP [topic]",CR,LF,0
 0002 U 0000 "HELP: Unknown help topic. Type HELP for the topic list.",CR,LF,0
 0003 U 0000 "No help available",CR,LF,0
 0004 U 0000 "Cannot read DOSHELP.HLP or the file is too large.",CR,LF,0
 0005 U 0000 "Type HELP topic for details about a command or driver.",CR,LF,0
 0006 U 0000 "--More--",0
-HIMEM    ed50 0002
+HIMEM    edbf 0002
 0001 U 0000 "HIMEM: 80286 or later required.",13,10,"$"
 0002 U 0000 "HIMEM: XMS provider already installed.",13,10,"$"

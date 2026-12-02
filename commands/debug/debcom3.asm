@@ -33,7 +33,7 @@ DATA	SEGMENT PUBLIC BYTE
 	EXTRN	FZTRACE:BYTE, SYNERR_PTR:BYTE
 	EXTRN	BEGSEG:WORD
 	IF	IBMVER
-	    EXTRN   OLD_MASK:BYTE
+	    EXTRN   OLD_MASK:BYTE,pic_mask_saved:BYTE
 	ENDIF
 	EXTRN	SAVESTATE:BYTE
 DATA	ENDS
@@ -270,7 +270,13 @@ CHECKOP:
 SETTRACE:
 	OR	FLSAVE,F_TRACE		 ; Turn on trace bit
 	IF	IBMVER
+	    MOV     AX,1
+	    MOV     CL,32
+	    SHR     AX,CL             ; 8086/8088 use all eight count bits
+	    OR      AX,AX
+	    JNZ     DEXIT
 	    CLI
+	    MOV     CS:[pic_mask_saved],1
 	    IN	    AL,MASK_PORT	; Get current mask
 	    JMP     SHORT FOO
 FOO:
@@ -403,8 +409,12 @@ REENTER:
 	ENDIF
 GOREENTER:
 	IF	IBMVER
+	    CMP     CS:[pic_mask_saved],0
+	    JE      mask_restored
+	    MOV     CS:[pic_mask_saved],0
 	    MOV     AL,CS:[OLD_MASK]	; Recover Old mask
 	    OUT     MASK_PORT,AL	; Restore it
+mask_restored:
 	ENDIF
 	MOV	AL,CS:[RSETFLAG]
 ; Determine, based on the previous instruction, what we are supposed to do

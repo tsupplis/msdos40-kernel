@@ -117,8 +117,8 @@ REL_READ_WRITE_TAB	label	dword		;an000;relative read/write
 
 lbtbl		dd	?			;an000;lead byte table pointer
 
-	xm_page        db   ?			;an000;page count to allocate
-	xm_log	       db   ?			;an000;log. page to map
+	xm_page        dw   ?			;an000;page count to allocate
+	xm_log	       dw   ?			;an000;log. page to map
 	xm_phy	       db   ?			;an000;phy. page to map
 	xm_deall_han   dw   ?			;an000;handle to deallocate
 	xm_handle      dw   ?			;an000;handle to map
@@ -140,7 +140,8 @@ lbtbl		dd	?			;an000;lead byte table pointer
 	xm_han_alloc	dw  ?			;an000;handles allocated
 
 	   IF	IBMVER
-	       PUBLIC OLD_MASK
+	       PUBLIC OLD_MASK,pic_mask_saved
+pic_mask_saved DB   0
 OLD_MASK       DB   ?
 	   ENDIF
 PREV24	   DD	?			; prevvious INT 24 handler

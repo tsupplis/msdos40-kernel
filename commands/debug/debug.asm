@@ -234,6 +234,15 @@ HEADER	DB	"Vers 2.40"
 
 DSTRT:
         extrn _check_help:near
+        ; The 128-byte PSP tail includes its length and terminating CR.
+        xor bx,bx
+        mov bl,ds:[80h]
+        cmp bl,126
+        jbe tail_end
+        mov bl,126
+        mov ds:[80h],bl
+tail_end:
+        mov byte ptr ds:[bx+81h],CR
         call _check_help
 ;=========================================================================
 ; invoke PRE_LOAD_MESSAGE here.  If the messages were not loaded we will
@@ -254,7 +263,7 @@ DSTRT:
 	call	PRE_LOAD_MESSAGE	;an000;invoke SYSLOADMSG
 ;	$if	c			;an000;if the load was unsuccessful
 	JNC $$IF1
-	    mov     ax,(exit shl 8)	;an000;exit EDLIN.  PRE_LOAD_MESSAGE
+	    mov     ax,(exit shl 8)+1	; PRE_LOAD_MESSAGE
 					;      has already said why
 	    int     21h 		;an000;exit
 ;	$endif				;an000;
@@ -264,6 +273,28 @@ $$IF1:
 	pop	ds			;an000;
 	assume	ds:nothing,es:nothing	;an000;back to original
 
+	CLD
+	CALL	DEBUG_LEAD_BYTE
+	MOV	SI,81H
+	CALL	prep_command_line
+	MOV	AX,CHAR_OPER SHL 8	; Get the switch character (AL=0)
+	INT	21H
+	MOV	SI,81H
+startup_first:
+	LODSB
+	EXTRN	DELIM1:NEAR
+	CALL	DELIM1
+	JE	startup_first
+	CMP	AL,DL
+	JNE	startup_ok
+	PUSH	CS
+	POP	DS
+	EXTRN	SWITCH_ERR_PTR:WORD
+	MOV	DX,OFFSET DG:SWITCH_ERR_PTR
+	CALL	STD_PRINTF
+	MOV	AX,(EXIT SHL 8)+1
+	INT	21H
+startup_ok:
 	MOV	AX,(GET_INTERRUPT_VECTOR SHL 8) OR VEC_BREAKPOINT ;get original contents
 	INT	21H			;  of the BREAKPOINT vector
 
@@ -486,29 +517,6 @@ NOLIST:
 	ENDIF
 
 PARSCHK:
-
-
-	call	DEBUG_LEAD_BYTE 	;an000;build the dbcs env. table
-					;      of valid dbcs lead bytes
-
-;=========================================================================
-; prep_command_line requires the use of ds:si.	ds is left intact for
-; the call.  si is initialized to point to the command line input buffer.
-; ds and si are saved since we stomp all over them in prep_command_line.
-;=========================================================================
-
-	push	si			;an000;save si
-
-	mov	si,81h			;an000;point to command line
-	call	prep_command_line	;an000;invoke command line conversion
-
-	pop	si			;an000;restore si
-
-;=========================================================================
-; we have prepped the command line for dbcs.  we can now enter the old
-; routines.
-;=========================================================================
-
 ; Copy rest of command line to test program's parameter area
 	MOV	DI,FCB			;es[di]=to be filled with unopened FCB
 	MOV	SI,81H			;ds[si]=command line to parse
@@ -1102,7 +1110,7 @@ FIND_DEBUG:
 ;		     lines throughout DEBUG without major modification
 ;		     to the source code.  This proc is invoked anywhere
 ;		     a command line is initially accessed.  In the case
-;		     of DEBUG it is used in PARSCHK and INBUF.
+;		     of DEBUG it is used in DSTRT and INBUF.
 ;		     Any quoted string, a string delimited by ("), will
 ;		     be ignored.
 ;
@@ -1119,56 +1127,34 @@ prep_command_line proc near		;command line conversion
     push    bx				;
     push    si				;
 
-    mov     bl,00h			;initialize flag
-					;bl is used to signal
-					;  a quote delimiter
-;   $DO 				;do while not CR
-$$DO5:
-	mov	al,[si] 		;move char from cmd line for compare
-	cmp	al,CR			;is it a CR ?
-;   $LEAVE  E				;if CR exit
-    JE $$EN5
-
-	cmp	al,quote_char		;is it a quote ?
-;	$IF	Z			;if it is a quote
-	JNZ $$IF7
-	    xor     bl,01h		;set or reset the flag
-;	$ENDIF
-$$IF7:
-
-	cmp	bl,01h			;is 1st quote set ?
-;	$IF	NZ			;if not continue
-	JZ $$IF9
-	    call    TEST_LEAD		;test for dbcs lead byte
-;	    $IF     C			;we have a lead byte
-	    JNC $$IF10
-		cmp	al,dbcs_delim	;is it a dbcs char? 81h
-;		$IF	Z		;if a dbcs char
-		JNZ $$IF11
-		    mov     al,[si+1]	    ;move next char al
-		    cmp     al,asian_blk    ;is it an Asian blank? 40h
-;		    $IF     Z		    ;if an Asian blank
-		    JNZ $$IF12
-			mov	al,amer_blk ;set up moves
-			mov	[si],al     ;  to replace
-			mov	[si+1],al   ;  Asian blank w/20h
-			inc	si	    ;point to si+1
-;		    $ELSE		;if not an asian blank
-		    JMP SHORT $$EN12
-$$IF12:
-			inc	si	;point to dbcs char
-;		    $ENDIF		;
-$$EN12:
-;		$ENDIF			;
-$$IF11:
-;	    $ENDIF			;end lead byte test
-$$IF10:
-;	$ENDIF				;
-$$IF9:
-	inc	si			;point to si+1
-;   $ENDDO				;end do while
-    JMP SHORT $$DO5
-$$EN5:
+    xor     bl,bl                       ; quote state
+prep_next:
+    mov     al,[si]
+    cmp     al,CR
+    je      prep_done
+    call    TEST_LEAD
+    jnc     prep_single
+    cmp     byte ptr [si+1],CR
+    jne     prep_pair
+    mov     byte ptr [si],CR            ; incomplete pair at the tail boundary
+    jmp     short prep_done
+prep_pair:
+    or      bl,bl
+    jnz     prep_skip_pair
+    cmp     word ptr [si],asian_blk*256+dbcs_delim
+    jne     prep_skip_pair
+    mov     word ptr [si],2020h
+prep_skip_pair:
+    inc     si
+    jmp     short prep_advance
+prep_single:
+    cmp     al,quote_char
+    jne     prep_advance
+    xor     bl,1
+prep_advance:
+    inc     si
+    jmp     short prep_next
+prep_done:
     pop     si				;restore affected regs.
     pop     bx				;
     pop     ax				;

@@ -26,10 +26,10 @@ with tempfile.TemporaryDirectory() as work:
     database = dos / "doshelp.hlp"
     database.write_bytes((root / "doshelp/doshelp.hlp").read_bytes().replace(b"\n", b"\r\n"))
 
-    def run(*args, stdin=None):
+    def run(*args, stdin=None, version="4.00"):
         result = subprocess.run(
             ["emu2", *args, "--", r"PATH=C:\DOS"], cwd=drive, capture_output=True, input=stdin,
-            env=dict(os.environ, EMU2_DRIVE_C=work, EMU2_DOSVER="4.00"), timeout=5)
+            env=dict(os.environ, EMU2_DRIVE_C=work, EMU2_DOSVER=version), timeout=5)
         return result.returncode, result.stdout, result.stderr
 
     def page(topic):
@@ -42,6 +42,9 @@ with tempfile.TemporaryDirectory() as work:
     assert run("sys.com", "C:")[2] == b"Cannot specify default drive\r\n"
     for program in external:
         assert run(program, "/?") == page(Path(program).stem.upper()), program
+    assert run("debug.com", "/bad") == (1, b"", b"DEBUG: Invalid switch.\r\n")
+    status, out, err = run("debug.com", version="3.30")
+    assert status == 1 and b"Incorrect DOS version" in out + err, (status, out, err)
     # DEBUG forwards the tail after the filename to the debuggee's PSP.
     (drive / "probe.com").write_bytes(b"\xcd\x20")
     debug = run("debug.com", "probe.com", "/?", stdin=b"d 80 85\r\nq\r\n")
