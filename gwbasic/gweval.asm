@@ -412,17 +412,7 @@ LOPREL:	SUB	AL,LOW OFFSET GREATK	;IS THIS ONE RELATION?
 	CALL	CHRGTR		;GET THE NEXT CANDIDATE
 	JMP	SHORT LOPREL
 ;
-; FOR EXPONENTIATION WE WANT TO FORCE THE CURRENT VALUE IN THE FAC
-; TO BE SINGLE PRECISION. WHEN APPLICATION TIME COMES WE FORCE
-; THE RIGHT HAND OPERAND TO SINGLE PRECISION AS WELL
-;
-	EXTRN	FPWRQ:NEAR
-EXPSTK:	CALL	FRCSNG		;COERCE LEFT HAND OPERAND
-	CALL	GW_PUSHF		;PUT IT ON THE STACK
-	MOV	CX,OFFSET FPWRQ	;PLACE TO COERCE RIGHT HAND
-				;OPERAND AND DO EXPONENTIATION
-	MOV	DH,LOW 127	;RESTORE THE PRECEDENCE
-	JMP	SHORT FINTMP	;FINISH ENTRY AND EVALUATE MORE FORMULA
+EXPSTK: jmp SelectPower
 ;
 ; FOR "AND" AND "OR" AND "\" AND "MOD" WE WANT TO FORCE THE CURRENT VALUE
 ; IN THE FAC TO BE AN INTEGER, AND AT APPLICATION TIME FORCE THE RIGHT
@@ -972,7 +962,7 @@ OKNORM:
 ;
 ; CHECK IF SPECIAL COERCION MUST BE DONE FOR ONE OF THE TRANSCENDENTAL
 ; FUNCTIONS. SQR, SIN, COS, TAN and ATN handle their own coercion because
-; /D preserves a double argument. RND, LOG and EXP take a single in FAC.
+; /D preserves a double argument for these functions and for LOG and EXP.
 ;
 	MOV	AL,BL		;[A]=FUNCTION NUMBER
 	EXTRN	BOTCON:NEAR,TOPCON:NEAR
@@ -981,15 +971,10 @@ OKNORM:
 	CMP	AL,LOW OFFSET TOPCON	;BIGGER THAN ARC-TANGENT?
 	PUSH	BX		;SAVE THE FUNCTION NUMBER
 	JNB	SHORT ??L034
-	MOV	AH,AL		;SIN, COS, TAN and ATN select precision under /D
-	SUB	AH,LOW OFFSET BOTCON
-	CMP	AH,4		;SIN
-	JE	SHORT TrigPrecision
-	CMP	AH,10D		;COS, TAN and ATN follow RND, SIN, LOG and EXP
-	JB	SHORT ForceSingle
-TrigPrecision:
-	CMP	DoubleMath,0
-	JNE	SHORT ??L034
+        cmp al,low offset BOTCON+2  ; RND always takes a single.
+        je short ForceSingle
+        cmp DoubleMath,0
+        jne short ??L034
 ForceSingle:
 	CALL	FRCSNG		;IF NOT, FORCE FAC TO SINGLE-PRECISION
 ??L034:
@@ -1005,6 +990,29 @@ DISPAT:	ADD	BX,CX		;ADD ON THE OFFSET
 
 	INS86	56		;FETCH FROM CODE SEGMENT
 	INS86	377,047		;JMPI   0(.BX)
+; Save the base before evaluating the exponent. Under /D either operand
+; can select double precision, so retain a double base at its full width.
+        extrn $VPSHF:near,FPWRQ:near,DPowQ:near,MixedPowQ:near
+SelectPower: cmp DoubleMath,0
+        je ExpSingleBase
+        cmp byte ptr VALTYP,8D
+        jne ExpMixedBase
+        call $VPSHF
+        mov cx,offset DPowQ
+        jmp short ExpStackDone
+ExpMixedBase:
+        call FRCSNG
+        call GW_PUSHF
+        mov cx,offset MixedPowQ
+        jmp short ExpStackDone
+ExpSingleBase:
+        call FRCSNG
+        call GW_PUSHF
+        mov cx,offset FPWRQ
+ExpStackDone:
+        mov dh,low 127
+        jmp FINTMP
+;
 ; THE FOLOWING ROUTINE IS CALLED FROM FIN IN F4
 ; TO SCAN LEADING SIGNS FOR NUMBERS. IT WAS MOVED
 ; TO F3 TO ELIMINATE BYTE EXTERNALS

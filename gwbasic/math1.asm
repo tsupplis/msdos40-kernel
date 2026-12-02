@@ -942,6 +942,31 @@ $DCOSC	DB	10D		; cos(r) in r*r, highest degree first
 	DB	0ABH,0AAH,0AAH,0AAH,0AAH,0AAH,02AH,07CH	; (-1)^2/4!
 	DB	000H,000H,000H,000H,000H,000H,080H,080H	; (-1)^1/2!
 	DB	000H,000H,000H,000H,000H,000H,000H,081H	; (-1)^0/0!
+DLn2Hi    db 000H,000H,000H,000H,000H,080H,031H,080H ; 355/512
+DLn2Lo    db 043H,065H,008H,0E3H,082H,080H,0DEH,074H ; ln(2) - 355/512
+DLog2e    db 0F1H,017H,05CH,029H,03BH,0AAH,038H,081H ; 1/ln(2)
+DLogCoef db 12D
+          db 0D7H,0A3H,070H,03DH,00AH,0D7H,023H,07CH ; 1/25
+          db 021H,00BH,059H,0C8H,042H,016H,032H,07CH ; 1/23
+          db 0C3H,030H,00CH,0C3H,030H,00CH,043H,07CH ; 1/21
+          db 043H,079H,00DH,0E5H,035H,094H,057H,07CH ; 1/19
+          db 0F1H,0F0H,0F0H,0F0H,0F0H,0F0H,070H,07CH ; 1/17
+          db 089H,088H,088H,088H,088H,088H,008H,07DH ; 1/15
+          db 09EH,0D8H,089H,09DH,0D8H,089H,01DH,07DH ; 1/13
+          db 02FH,0BAH,0E8H,0A2H,08BH,02EH,03AH,07DH ; 1/11
+          db 0E4H,038H,08EH,0E3H,038H,08EH,063H,07DH ; 1/9
+          db 092H,024H,049H,092H,024H,049H,012H,07EH ; 1/7
+          db 0CDH,0CCH,0CCH,0CCH,0CCH,0CCH,04CH,07EH ; 1/5
+          db 0ABH,0AAH,0AAH,0AAH,0AAH,0AAH,02AH,07FH ; 1/3
+; Cody & Waite, Software Manual for the Elementary Functions (1980), EXP.
+DExpP db 3
+          db 0E2H,0E0H,0C6H,07AH,023H,095H,00AH,071H ; .165203300268279130e-4
+          db 0FCH,0B6H,09FH,07DH,023H,087H,063H,079H ; .694360001511792852e-2
+          db 000H,000H,000H,000H,000H,000H,000H,07FH ; 1/4 (unit slope at zero)
+DExpQ db 3
+          db 04BH,0C0H,0F1H,07EH,0CBH,0FCH,001H,076H ; .495862884905441294e-3
+          db 095H,08DH,012H,08AH,073H,08CH,063H,07CH ; .555538666969001188e-1
+          db 000H,000H,000H,000H,000H,000H,000H,080H ; .5
 $DSQR3	DB	054H,065H,0C2H,042H,0D7H,0B3H,05DH,081H	; SQR(3)
 $DM1	DB	000H,000H,000H,000H,000H,000H,080H,081H	; -1
 $DPI6	DB	02CH,09BH,06BH,0C1H,091H,00AH,006H,080H	; PI/6
@@ -1318,6 +1343,150 @@ DAtn50: mov bx,sp
         call $FSUBD             ; PI/2 - FAC
 DAtn60: add sp,2
         ret
+
+; Write X = m * 2^k with 0.75 <= m < 1.5. With z=(m-1)/(m+1),
+; log(m) = 2*(z + z^3/3 + ...). Subtraction near one is exact in MBF.
+DoubleLog:
+        cmp byte ptr $FAC,0
+        je DLogDomain
+        test byte ptr $FAC-1,80h
+        jz DLogPositive
+DLogDomain:
+        jmp $FCERR
+DLogPositive:
+        xor ah,ah
+        mov al,byte ptr $FAC
+        sub ax,129D
+        mov byte ptr $FAC,129D
+        test byte ptr $FAC-1,40h
+        jz DLogReduced
+        dec byte ptr $FAC
+        inc ax
+DLogReduced:
+        push ax                 ; binary exponent k
+        mov bx,offset $DM1
+        call $MOVAC
+        call $FADDD             ; m-1
+        call $VPSHF
+        mov bx,offset $DP00
+        call $MOVAC
+        inc byte ptr $ARG       ; 2
+        call $FADDD             ; m+1
+        call $POPA
+        call $FDIVD
+        call $VPSHF             ; z
+        call $MOVAF
+        call $FMULD
+        call $VPSHF             ; z^2
+        mov bx,offset DLogCoef
+        call DOddR
+        add sp,16D
+        cmp byte ptr $FAC,0
+        je DLogScale
+        inc byte ptr $FAC
+DLogScale:
+        pop bx
+        or bx,bx
+        jz DLogDone
+        call $VPSHF
+        mov word ptr $FACLO,bx
+        mov byte ptr $VALTP,2
+        call FRCDBL
+        call $VPSHF             ; k, log(m)
+        mov bx,offset DLn2Lo
+        call $MOVAC
+        call $FMULD
+        mov bx,sp
+        add bx,8D
+        call MOVAM
+        call $FADDD             ; combine the small terms first
+        call $POPA
+        add sp,8D
+        call $VPSHF
+        mov bx,offset DLn2Hi
+        call $MOVFC
+        call $FMULD             ; k * hi is exact for every MBF exponent
+        call $POPA
+        jmp $FADDD
+DLogDone:
+        ret
+
+; exp(x) = 2^k * exp(r), k nearest to x/ln(2). Split ln(2) so that
+; subtracting k*ln(2) keeps the low bits of r even near the MBF limits.
+DoubleExp:
+        cmp byte ptr $FAC,136D  ; |x| >= 128 is already out of range
+        jb DExpReduce
+        test byte ptr $FAC-1,80h
+        jz DExpPositiveLimit
+        jmp $DZERO
+DExpPositiveLimit:
+        jmp DExpOver
+DExpReduce:
+        call $VPSHF             ; X
+        mov bx,offset DLog2e
+        call $MOVAC
+        call $FMULD
+        call $CIND              ; BX = k, FAC has integer type
+        push bx
+        call FRCDBL
+        call $VPSHF             ; [K][k][X]
+        mov bx,offset DLn2Hi
+        call $MOVAC
+        call $FMULD
+        mov bx,sp
+        add bx,10D
+        call MOVAM
+        call $FSUBD             ; X - K*hi
+        call $VPSHF
+        mov bx,sp
+        add bx,8D
+        call $VMVFM             ; K
+        mov bx,offset DLn2Lo
+        call $MOVAC
+        call $FMULD
+        call $POPA
+        call $FSUBD             ; r
+        add sp,8D
+        call $VPSHF             ; r
+        call $MOVAF
+        call $FMULD
+        call $VPSHF             ; z = r^2
+        mov bx,offset DExpP
+        xor ax,ax
+        call DPoly
+        mov bx,sp
+        add bx,8D
+        call MOVAM
+        call $FMULD             ; p = r*P(z)
+        call $VPSHF
+        mov bx,offset DExpQ
+        mov ax,8D
+        call DPoly
+        mov bx,sp
+        call MOVAM              ; p
+        call $FSUBD             ; p - Q(z)
+        call $NEG
+        call $POPA
+        call $FDIVD             ; p / (Q(z)-p)
+        call $DADDH
+        add sp,16D
+        pop dx
+        inc dx                  ; exp(r) = 2 * (1/2 + p/(Q(z)-p))
+        add sp,8D
+        xor ah,ah
+        mov al,byte ptr $FAC
+        add ax,dx
+        jle DExpUnder
+        cmp ax,255D
+        jg DExpOver
+        mov byte ptr $FAC,al
+        ret
+
+DExpOver:
+        mov byte ptr $FAC+1,0
+        jmp $OVFLS
+DExpUnder:
+        jmp $DZERO
 
 ; Odd series: on entry [ret][R2][R], BX = table of (F(R)-R)/R^3 in R2.
 ; Returns FAC = R + R*R2*P(R2).
@@ -3076,6 +3245,144 @@ FDIVT:
 	POP	BX
 	POP	DX
 	JMP	$FDIVS
+; /D power entries consume the saved base and return to the evaluator.
+        public DPowQ,MixedPowQ
+MixedPowQ:
+        cmp byte ptr $VALTP,8D
+        je DPowPromote
+        jmp FPWRQ
+DPowPromote:
+        pop word ptr $ARG-1
+        pop word ptr $ARGLO+4
+        mov word ptr $ARGLO+2,0
+        mov word ptr $ARGLO,0
+        jmp short DoublePower
+DPowQ:  call FRCDBL
+        call $POPA
+DoublePower:                    ; ARG = base, FAC = exponent
+        cmp byte ptr $FAC,0
+        jne DPowBase
+        mov bx,offset $DP00     ; includes 0^0
+        jmp $MOVFC
+DPowBase:
+        cmp byte ptr $ARG,0
+        jne DPowSign
+        test byte ptr $FAC-1,80h
+        jz DPowZero
+        xor bx,bx
+        jmp $DIV0S
+DPowZero:
+        jmp $DZERO
+DPowSign:
+        test byte ptr $FAC-1,80h
+        jz DPowMagnitude
+        and byte ptr $FAC-1,7fh
+        mov ax,offset DPowInvert
+        push ax                 ; take the reciprocal after computing X^abs(Y)
+DPowMagnitude:
+        call $VPSHF             ; Y
+        call $MOVFA
+        call $VPSHF             ; X, Y
+        mov bx,sp
+        add bx,8D
+        call $VMVFM
+        call $DINT
+        mov bx,sp
+        add bx,14D
+        call $DCMPM             ; INT(Y) = Y?
+        jne DPowFraction
+        cmp byte ptr $FAC,144D  ; integer powers below 32768 use squaring
+        jae DPowLarge
+        call $CIND
+        mov byte ptr $VALTP,8D
+        mov dx,bx               ; exact positive integer exponent
+        call $VPOPF
+        add sp,8D
+        jmp short DPowInteger
+DPowLarge:
+        mov bx,sp
+        test byte ptr [bx+6],80h
+        jz DPowPositive
+        ; For negative X the units bit of Y selects the result sign.
+        ; At 2^56 even this bit is outside the stored MBF significand.
+        mov cl,184D
+        sub cl,byte ptr $FAC
+        jc DPowDomain
+        mov al,cl
+        shr al,1
+        shr al,1
+        shr al,1
+        xor ah,ah
+        add bx,ax
+        mov dl,[bx+8D]
+        and cl,7
+        shr dl,cl
+        and dl,1
+        jmp short DPowLog
+DPowFraction:
+        mov bx,sp
+        test byte ptr [bx+6],80h
+        jz DPowPositive
+DPowDomain:
+        jmp $FCERR
+DPowPositive:
+        xor dx,dx
+DPowLog:
+        call $VPOPF             ; X, with Y still on stack
+        and byte ptr $FAC-1,7fh
+        push dx
+        call DoubleLog
+        pop dx
+        call $POPA
+        or dl,dl
+        jz DPowExp
+        mov ax,offset $NEG
+        push ax
+DPowExp:
+        call $FMULD
+        jmp DoubleExp
+
+; Binary exponentiation: stack holds the remaining exponent and factor.
+; FAC holds the accumulated product between iterations.
+DPowInteger:
+        call $VPSHF
+        push dx
+        mov bx,offset $DP00
+        call $MOVFC
+DPowBit:
+        mov bx,sp
+        shr word ptr [bx],1
+        jnc DPowNext
+        add bx,2
+        call MOVAM
+        call $FMULD
+DPowNext:
+        mov bx,sp
+        cmp word ptr [bx],0
+        je DPowDone
+        call $VPSHF             ; save product while squaring the factor
+        mov bx,sp
+        add bx,10D
+        call $VMVFM
+        call $MOVAF
+        call $FMULD
+        mov bx,sp
+        add bx,10D
+        call $VMVMF
+        call $VPOPF
+        jmp short DPowBit
+DPowDone:
+        add sp,10D
+        ret
+DPowInvert:
+        cmp byte ptr $FAC,0
+        jne DPowReciprocal
+        jmp DExpOver            ; positive magnitude underflowed before inversion
+DPowReciprocal:
+        mov bx,offset $DP00
+        call $MOVAC
+        jmp $FDIVD
+
 FPWRQ:	CALL	$FS		;FORCE FAC TO SP
 FPWRT:	POP	BX
 	POP	DX
@@ -3414,6 +3721,13 @@ CK10:	POP	BX		;GET TEXT POINTER BACK
 ;USING COEFFICIENTS FROM #1302
 ;************************************************************
 EXP:
+        cmp DoubleMath,0
+        je $EXP
+        cmp byte ptr $VALTP,8D
+        jne ExpSingle
+        jmp DoubleExp
+ExpSingle:
+        call FRCSNG
 $EXP:	MOV	DX,125073	;LOG2(e)
 	MOV	BX,100470
 	CALL	$FMULS		;y=FAC*LOG2(e)

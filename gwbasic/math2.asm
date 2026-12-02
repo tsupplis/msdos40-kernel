@@ -1008,6 +1008,13 @@ $QINT:				;DO INT(FAC) AND LEAVE IN (BLDX)
 ;************************************************************
 
 LOG:
+        cmp DoubleMath,0
+        je $LOG
+        cmp byte ptr $VALTP,8D
+        jne LogSingle
+        jmp DoubleLog
+LogSingle:
+        call FRCSNG
 $LOG:	CALL	$SIGNS		;ERROR IF ($FAC).LE..0
 	JLE	LG100
 ;****************************************************************
