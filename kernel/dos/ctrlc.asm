@@ -67,9 +67,6 @@ include version.inc
 	i_need	ALLOWED,BYTE
 	i_need	FAILERR,BYTE
 	i_need	EXTERR,WORD
-	i_need	ERR_TABLE_24,BYTE
-	I_need	ErrMap24,BYTE
-	I_need	ErrMap24End,BYTE
 	I_need	fAborting,BYTE
 	I_need	AUXStack,BYTE
 	I_need	SCAN_FLAG,BYTE
@@ -747,34 +744,52 @@ CODE ENDS
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
         ASSUME CS:DOSCODE,SS:DOSGROUP,DS:NOTHING,ES:NOTHING
 
-; This routine handles extended error codes.
-; Input : DI = error code from device
-; Output: All EXTERR fields are set
+; Obtain the map offset from the running IP for each DOSCODE placement.
+GetDeviceErrorMap:
+	CALL	DeviceErrorMapEnd
 ;
+; We need to map old int 24 errors and device driver errors into the new set
+; of errors.  The following table is indexed by the new errors
+;
+Public  ErrMap24
+ErrMap24    Label   BYTE
+    DB  error_write_protect             ;   0
+    DB  error_bad_unit                  ;   1
+    DB  error_not_ready                 ;   2
+    DB  error_bad_command               ;   3
+    DB  error_CRC                       ;   4
+    DB  error_bad_length                ;   5
+    DB  error_Seek                      ;   6
+    DB  error_not_DOS_disk              ;   7
+    DB  error_sector_not_found          ;   8
+    DB  error_out_of_paper              ;   9
+    DB  error_write_fault               ;   A
+    DB  error_read_fault                ;   B
+    DB  error_gen_failure               ;   C
+    DB  error_gen_failure               ;   D   RESERVED
+    DB  error_gen_failure               ;   E   RESERVED
+    DB  error_wrong_disk                ;   F
+
+Public  ErrMap24End
+ErrMap24End LABEL   BYTE
+DeviceErrorMapEnd:
+	POP	BX
+	RET
+
+; DI is the device error. Values beyond the map are already DOS errors.
 Procedure SetDeviceError,NEAR
 	PUSH	AX
-	MOV	AX,OFFSET DOSGroup:ErrMap24End
-	SUB	AX,OFFSET DOSGroup:ErrMap24
-;
-; AX is the index of the first unavailable error.  Do not translate if
-; greater or equal to AX.
-;
-	CMP	DI,AX
 	MOV	AX,DI
+	CMP	DI,ErrMap24End-ErrMap24
 	JAE	NoTrans
-	MOV	AL,SS:ErrMap24[DI]
-	XOR	AH,AH
+	PUSH	BX
+	CALL	GetDeviceErrorMap
+	MOV	AL,CS:[BX+DI]
+	POP	BX
 NoTrans:
 	MOV	SS:[EXTERR],AX
 	POP	AX
-;
-; Now Extended error is set correctly.	Translate it to get correct error
-; locus class and recommended action.
-;
-	PUSH	SI
-	MOV	SI,OFFSET DOSGROUP:ERR_TABLE_24
-	invoke	ClassifyExtendedError			; Set other extended error fields
-	POP	SI
+	invoke	ClassifyDeviceError
 	ret
 EndProc SetDeviceError
 

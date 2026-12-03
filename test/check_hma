@@ -34,6 +34,9 @@ with tempfile.TemporaryDirectory(dir=work) as temp:
         probe = folder / (name + ".com")
         subprocess.run(["nasm", "-f", "bin", root / "test" / (name + ".asm"), "-o", probe], check=True)
         subprocess.run(["mcopy", "-i", image, probe, "::" + probe.name], check=True)
+    # DOS selects the counted and persistent version overrides by EXEC filename.
+    for alias in ("WIN200.BIN", "IBMCACHE.COM"):
+        subprocess.run(["mcopy", "-i", image, folder / "hmasvc.com", "::" + alias], check=True)
     # 128 distinct entries span two EXEC relocation-buffer reads.
     overlay = folder / "svcovl.exe"
     count = 128

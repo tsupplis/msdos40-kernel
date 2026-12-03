@@ -346,8 +346,13 @@ CheckShare:
         XOR     BX,BX
         MOV     AH,59h                  ; extended error identifies sharing
         INT     21h
+        MOV     DX,BX                   ; BH class, BL action, CH locus
         POP     BX
         CMP     AX,32
+        Check   JE
+        CMP     DX,0A02h                ; locked, retry after a delay
+        Check   JE
+        CMP     CH,2                    ; disk
         Check   JE
         CALL    Close
         CALL    CheckShareRetry

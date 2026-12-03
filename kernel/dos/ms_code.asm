@@ -28,12 +28,10 @@ ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
     I_need  DskStack,BYTE		; stack segment inside DOS
     I_need  ThisCDS,DWORD		; Currently referenced CDS pointer
     I_need  ThisDPB,DWORD		; Currently referenced DPB pointer
-    I_need  Err_Table_21		; allowed return map table for errors
     I_need  FailErr,BYTE		; TRUE => system call is being failed
     I_need  ExtErr_Action,BYTE		; recommended action
     I_need  ExtErr_Class,BYTE		; error classification
     I_need  ExtErr_Locus,BYTE		; error location
-    I_need  I21_Map_E_Tab,BYTE		; mapping extended error table
     I_need  User_In_AX,WORD		; initial input user AX
     I_need  FOO,WORD			; return address for dos 2f dispatch
     I_need  DTAB,WORD			; dos 2f dispatch table
@@ -270,18 +268,6 @@ DO_RET:
 	MOV	AL,-1
 	return
 
-	entry	errorMap
-	PUSH	SI
-	MOV	SI,OFFSET DOSGROUP:ERR_TABLE_21
-	CMP	[FAILERR],0		; Check for SPECIAL case.
-	JZ	EXTENDED_NORMAL 	; All is OK.
-	MOV	[EXTERR],error_FAIL_I24 ; Ooops, this is the REAL reason
-	MOV	SI,OFFSET DOSGROUP:ERR_TABLE_21
-EXTENDED_NORMAL:
-	invoke	CAL_LK			; Set CLASS,ACTION,LOCUS for EXTERR
-	POP	SI
-	return
-
 EndProc SYS_RETURN
 
 BREAK <DOS 2F Handler and default NET 2F handler>
@@ -420,6 +406,7 @@ EndProc Fastxxx_Purge
         DosCodeEntry RW32_CONVERT,49
         DosCodeEntry CAL_LK,52
         DosCodeEntry ETAB_LK,59
+        DosCodeEntry ErrorMap,232
 CODE	ENDS
 
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
@@ -478,26 +465,138 @@ GETBP_CDS:
 	return
 EndProc FindDriveDPB
 
-; Inputs:
-;	SI is OFFSET in DOSGROUP of CLASS,ACTION,LOCUS Table to use
-;		(DS NEED not be DOSGROUP)
-;	[EXTERR] is set with error
-; Function:
-;	Look up and set CLASS ACTION and LOCUS values for GetExtendedError
-; Outputs:
-;	[EXTERR_CLASS] set
-;	[EXTERR_ACTION] set
-;	[EXTERR_LOCUS] set  (EXCEPT on certain errors as determined by table)
-; Destroys SI, FLAGS
+; Get the running offset of the two consecutive classification tables.
+GetErrorTables:
+	CALL	ErrorTablesEnd
+;
+; The following table defines CLASS ACTION and LOCUS info for the INT 21H
+; errors.  Each entry is 4 bytes long:
+;
+;       Err#,Class,Action,Locus
+;
+; A value of 0FFh indicates a call specific value (ie.  should already
+; be set).  AN ERROR CODE NOT IN THE TABLE FALLS THROUGH TO THE CATCH ALL AT
+; THE END, IT IS ASSUMES THAT CLASS, ACTION, LOCUS IS ALREADY SET.
+ErrTab  Macro   err,class,action,locus
+ifidn <locus>,<0FFh>
+    DB  error_&err,errCLASS_&class,errACT_&action,0FFh
+ELSE
+    DB  error_&err,errCLASS_&class,errACT_&action,errLOC_&locus
+ENDIF
+ENDM
 
-	procedure   ClassifyExtendedError,NEAR
-ASSUME	DS:NOTHING,ES:NOTHING
+PUBLIC  ERR_TABLE_21
+ERR_TABLE_21    LABEL   BYTE
+    ErrTab  invalid_function,       Apperr,     Abort,      0FFh
+    ErrTab  file_not_found,         NotFnd,     User,       Disk
+    ErrTab  path_not_found,         NotFnd,     User,       Disk
+    ErrTab  too_many_open_files,    OutRes,     Abort,      Unk
+    ErrTab  access_denied,          Auth,       User,       0FFh
+    ErrTab  invalid_handle,         Apperr,     Abort,      Unk
+    ErrTab  arena_trashed,          Apperr,     Panic,      Mem
+    ErrTab  not_enough_memory,      OutRes,     Abort,      Mem
+    ErrTab  invalid_block,          Apperr,     Abort,      Mem
+    ErrTab  bad_environment,        Apperr,     Abort,      Mem
+    ErrTab  bad_format,             BadFmt,     User,       Unk
+    ErrTab  invalid_access,         Apperr,     Abort,      Unk
+    ErrTab  invalid_data,           BadFmt,     Abort,      Unk
+    ErrTab  invalid_drive,          NotFnd,     User,       Disk
+    ErrTab  current_directory,      Auth,       User,       Disk
+    ErrTab  not_same_device,        Unk,        User,       Disk
+    ErrTab  no_more_files,          NotFnd,     User,       Disk
+    ErrTab  file_exists,            Already,    User,       Disk
+    ErrTab  sharing_violation,      Locked,     DlyRet,     Disk
+    ErrTab  lock_violation,         Locked,     DlyRet,     Disk
+    ErrTab  out_of_structures,      OutRes,     Abort,      0FFh
+    ErrTab  invalid_password,       Auth,       User,       Unk
+    ErrTab  cannot_make,            OutRes,     Abort,      Disk
+    ErrTab  Not_supported,          BadFmt,     User,       Net
+    ErrTab  Already_assigned,       Already,    User,       Net
+    ErrTab  Invalid_Parameter,      BadFmt,     User,       Unk
+    ErrTab  FAIL_I24,               Unk,        Abort,      Unk
+    ErrTab  Sharing_buffer_exceeded,OutRes,     Abort,      Mem
+    ErrTab  Handle_EOF,             OutRes,     Abort,      Unk     ;AN000;
+    ErrTab  Handle_DISK_FULL,       OutRes,     Abort,      Unk     ;AN000;
+    ErrTab  sys_comp_not_loaded,    Unk,        Abort,      Disk    ;AN001;
+    DB      0FFh,                   0FFH,       0FFH,       0FFh
 
+;
+; The following table defines CLASS ACTION and LOCUS info for the INT 24H
+; errors.  Each entry is 4 bytes long:
+;
+;       Err#,Class,Action,Locus
+;
+; A Locus value of 0FFh indicates a call specific value (ie.  should already
+; be set).  AN ERROR CODE NOT IN THE TABLE FALLS THROUGH TO THE CATCH ALL AT
+; THE END.
+
+PUBLIC  ERR_TABLE_24
+ERR_TABLE_24    LABEL   BYTE
+    ErrTab  write_protect,          Media,      IntRet,     Disk
+    ErrTab  bad_unit,               Intrn,      Panic,      Unk
+    ErrTab  not_ready,              HrdFail,    IntRet,     0FFh
+    ErrTab  bad_command,            Intrn,      Panic,      Unk
+    ErrTab  CRC,                    Media,      Abort,      Disk
+    ErrTab  bad_length,             Intrn,      Panic,      Unk
+    ErrTab  Seek,                   HrdFail,    Retry,      Disk
+    ErrTab  not_DOS_disk,           Media,      IntRet,     Disk
+    ErrTab  sector_not_found,       Media,      Abort,      Disk
+    ErrTab  out_of_paper,           TempSit,    IntRet,     SerDev
+    ErrTab  write_fault,            HrdFail,    Abort,      0FFh
+    ErrTab  read_fault,             HrdFail,    Abort,      0FFh
+    ErrTab  gen_failure,            Unk,        Abort,      0FFh
+    ErrTab  sharing_violation,      Locked,     DlyRet,     Disk
+    ErrTab  lock_violation,         Locked,     DlyRet,     Disk
+    ErrTab  wrong_disk,             Media,      IntRet,     Disk
+    ErrTab  not_supported,          BadFmt,     User,       Net
+    ErrTab  FCB_unavailable,        Apperr,     Abort,      Unk
+    ErrTab  Sharing_buffer_exceeded,OutRes,     Abort,      Mem
+    DB      0FFh,                   errCLASS_Unk, errACT_Panic, 0FFh
+
+ErrorTablesEnd:
+	POP	SI
+	RET
+
+; Classify DOS and FCB call failures using the built-in INT 21h table.
+Procedure ClassifyCallError,NEAR
+	CMP	SS:[FAILERR],0
+	JE	CallErrorReady
+	MOV	SS:[EXTERR],error_FAIL_I24
+CallErrorReady:
+	PUSH	SI
+	CALL	GetErrorTables
+	JMP	SHORT ClassifyBuiltin
+EndProc ClassifyCallError
+
+; Device errors use the second table in the same DOSCODE segment.
+Procedure ClassifyDeviceError,NEAR
+	PUSH	SI
+	CALL	GetErrorTables
+	ADD	SI,ERR_TABLE_24-ERR_TABLE_21
+ClassifyBuiltin:
 	PUSH	DS
+	PUSH	CS
+	POP	DS
+	CALL	ScanExtendedError
+	POP	DS
+	POP	SI
+	RET
+EndProc ClassifyDeviceError
+
+; INT 2Fh/1222h supplies its own table at SS:SI and receives the advanced SI.
+Procedure ClassifyExtendedError,NEAR
+	PUSH	DS
+	Context DS
+	CALL	ScanExtendedError
+	POP	DS
+	RET
+EndProc ClassifyExtendedError
+
+; DS:SI addresses either table. Extended-error state is relative to SS.
+ScanExtendedError:
 	PUSH	AX
 	PUSH	BX
-	Context DS		; DS:SI -> Table
-	MOV	BX,[EXTERR]	; Get error in BL
+	MOV	BX,SS:[EXTERR]
 TABLK1:
 	LODSB
 	CMP	AL,0FFH
@@ -511,22 +610,110 @@ GOT_VALS:
 	LODSW			; AL is CLASS, AH is ACTION
 	CMP	AH,0FFH
 	JZ	NO_SET_ACT
-	MOV	[EXTERR_ACTION],AH     ; Set ACTION
+	MOV	SS:[EXTERR_ACTION],AH     ; Set ACTION
 NO_SET_ACT:
 	CMP	AL,0FFH
 	JZ	NO_SET_CLS
-	MOV	[EXTERR_CLASS],AL      ; Set CLASS
+	MOV	SS:[EXTERR_CLASS],AL      ; Set CLASS
 NO_SET_CLS:
 	LODSB			; Get LOCUS
 	CMP	AL,0FFH
 	JZ	NO_SET_LOC
-	MOV	[EXTERR_LOCUS],AL
+	MOV	SS:[EXTERR_LOCUS],AL
 NO_SET_LOC:
 	POP	BX
 	POP	AX
-	POP	DS
-	return
-EndProc ClassifyExtendedError
+	RET
+
+;
+; This is the error code mapping table for INT 21 errors.  This table defines
+; those error codes which are "allowed" for each system call.  If the error
+; code ABOUT to be returned is not "allowed" for the call, the correct action
+; is to return the "real" error via Extended error, and one of the allowed
+; errors on the actual call.
+;
+; The table is organized as follows:
+;
+;    Each entry in the table is of variable size, but the first
+;       two bytes are always:
+;
+;       Call#,Cnt of bytes following this byte
+;
+; EXAMPLE:
+;       Call 61 (OPEN)
+;
+;       DB      61,5,12,3,2,4,5
+;
+;       61 is the AH INT 21 call value for OPEN.
+;        5 indicates that there are 5 bytes after this byte (12,3,2,4,5).
+;       Next five bytes are those error codes which are "allowed" on OPEN.
+;       The order of these values is not important EXCEPT FOR THE LAST ONE (in
+;       this case 5).  The last value will be the one returned on the call if
+;       the "real" error is not one of the allowed ones.
+;
+; There are a number of calls (for instance all of the FCB calls) for which
+;   there is NO entry.  This means that NO error codes are returned on this
+;   call, so set up an Extended error and leave the current error code alone.
+;
+; The table is terminated by a call value of 0FFh
+
+PUBLIC  I21_MAP_E_TAB
+I21_MAP_E_TAB   LABEL   BYTE
+    DB  International,2,error_invalid_function,error_file_not_found
+    DB  MKDir,3,error_path_not_found,error_file_not_found,error_access_denied
+    DB  RMDir,4,error_current_directory,error_path_not_found
+    DB          error_file_not_found,error_access_denied
+    DB  CHDir,2,error_file_not_found,error_path_not_found
+    DB  Creat,4,error_path_not_found,error_file_not_found
+    DB          error_too_many_open_files
+    DB          error_access_denied
+    DB  Open,6,error_path_not_found,error_file_not_found,error_invalid_access
+    DB          error_too_many_open_files
+    DB          error_not_dos_disk,error_access_denied
+    DB  Close,1,error_invalid_handle
+    DB  Read,2,error_invalid_handle,error_access_denied
+    DB  Write,2,error_invalid_handle,error_access_denied
+    DB  Unlink,3,error_path_not_found,error_file_not_found,error_access_denied
+    DB  LSeek,2,error_invalid_handle,error_invalid_function
+    DB  CHMod,4,error_path_not_found,error_file_not_found,error_invalid_function
+    DB          error_access_denied
+    DB  IOCtl,5,error_invalid_drive,error_invalid_data,error_invalid_function
+    DB          error_invalid_handle,error_access_denied
+    DB  XDup,2,error_invalid_handle,error_too_many_open_files
+    DB  XDup2,2,error_invalid_handle,error_too_many_open_files
+    DB  Current_Dir,2,error_not_DOS_disk,error_invalid_drive
+    DB  Alloc,2,error_arena_trashed,error_not_enough_memory
+    DB  Dealloc,2,error_arena_trashed,error_invalid_block
+    DB  Setblock,3,error_arena_trashed,error_invalid_block,error_not_enough_memory
+    DB  Exec,8,error_path_not_found,error_invalid_function,error_file_not_found
+    DB          error_too_many_open_files,error_bad_format,error_bad_environment
+    DB          error_not_enough_memory,error_access_denied
+    DB  Find_First,3,error_path_not_found,error_file_not_found,error_no_more_files
+    DB  Find_Next,1,error_no_more_files
+    DB  Rename,5,error_not_same_device,error_path_not_found,error_file_not_found
+    DB          error_current_directory,error_access_denied
+    DB  File_Times,4,error_invalid_handle,error_not_enough_memory
+    DB               error_invalid_data,error_invalid_function
+    DB  AllocOper,1,error_invalid_function
+    DB  CreateTempFile,4,error_path_not_found,error_file_not_found
+    DB          error_too_many_open_files,error_access_denied
+    DB  CreateNewFile,5,error_file_exists,error_path_not_found
+    DB          error_file_not_found,error_too_many_open_files,error_access_denied
+    DB  LockOper,4,error_invalid_handle,error_invalid_function
+    DB          error_sharing_buffer_exceeded,error_lock_violation
+    DB  GetExtCntry,2,error_invalid_function,error_file_not_found       ;DOS 3.3
+    DB  GetSetCdPg,2,error_invalid_function,error_file_not_found        ;DOS 3.3
+    DB  Commit,1,error_invalid_handle                                   ;DOS 3.3
+    DB  ExtHandle,3,error_too_many_open_files,error_not_enough_memory
+    DB              error_invalid_function
+    DB  ExtOpen,10
+    DB    error_path_not_found,error_file_not_found,error_invalid_access
+    DB          error_too_many_open_files,error_file_exists,error_not_enough_memory
+    DB          error_not_dos_disk,error_invalid_data
+    DB              error_invalid_function,error_access_denied
+    DB  GetSetMediaID,4,error_invalid_drive,error_invalid_data
+    DB          error_invalid_function,error_access_denied
+    DB  0FFh
 
 ; Inputs:
 ;	AX is error code
@@ -545,11 +732,15 @@ ASSUME	DS:NOTHING,ES:NOTHING
 	PUSH	SI
 	PUSH	CX
 	PUSH	BX
-	Context DS
-	MOV	[EXTERR],AX		; Set EXTERR with "real" error
-	MOV	SI,OFFSET DOSGROUP:I21_MAP_E_TAB
+	MOV	SS:[EXTERR],AX		; Set EXTERR with "real" error
 	MOV	BH,AL			; Real code to BH
-	MOV	BL,BYTE PTR [USER_IN_AX + 1]	; Sys call to BL
+	MOV	BL,BYTE PTR SS:[USER_IN_AX + 1]	; Sys call to BL
+	PUSH	CS
+	POP	DS			; LODS reads the table in the running DOSCODE
+	CALL	MapErrorPosition
+MapErrorPosition:
+	POP	SI
+	ADD	SI,I21_MAP_E_TAB-MapErrorPosition
 TABLK2:
 	LODSW
 	CMP	AL,0FFH 		; End of table?
@@ -629,6 +820,7 @@ MsCodeEntries LABEL WORD
         DW OFFSET DOSGROUP:RW32_CONVERT_VECTOR, OFFSET DOSGROUP:DecodeAbsoluteRequest
         DW OFFSET DOSGROUP:CAL_LK_VECTOR, OFFSET DOSGROUP:ClassifyExtendedError
         DW OFFSET DOSGROUP:ETAB_LK_VECTOR, OFFSET DOSGROUP:MapFunctionError
+        DW OFFSET DOSGROUP:ErrorMap_VECTOR, OFFSET DOSGROUP:ClassifyCallError
         DW 0
 DOSEND ENDS
 

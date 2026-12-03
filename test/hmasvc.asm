@@ -2,7 +2,7 @@
 bits 16
 cpu 8086
 org 100h
-    ; A child invocation exercises each legacy termination interface.
+    ; Child modes exercise termination and the built-in version overrides.
     cmp byte [80h],1
     jne parent
     mov al,[81h]
@@ -21,9 +21,38 @@ try_keep:
     mov ax,315ah
     int 21h
 try_int27:
+    cmp al,'3'
+    jne version_child
     mov dx,1f1h
     int 27h
+version_child:
+    mov di,4                    ; WIN200.BIN reports 3.40 exactly four times
+    cmp al,'4'
+    je .version
+    inc di                      ; IBMCACHE.COM still reports 3.40 on call five
+.version:
+    mov ah,30h
+    int 21h
+    cmp ax,2803h
+    jne fail
+    dec di
+    jnz .version
+    cmp byte [81h],'4'
+    jne .done
+    call check_native_version
+.done:
+    mov ax,4c00h
+    int 21h
+
+check_native_version:
+    mov ah,30h
+    int 21h
+    cmp ax,0004h                ; kernel API version 4.00
+    jne fail
+    ret
+
 parent:
+    call check_native_version
     mov sp,stacktop
     mov bx,(stacktop-$$+100h+15)/16
     mov ah,4ah
@@ -353,7 +382,11 @@ child_exit:
 children_done:
     mov word [child_block+2],tail
 legacy_child:
-    mov dx,self_name
+    xor bx,bx
+    mov bl,[tail+1]
+    sub bl,'0'
+    shl bx,1
+    mov dx,[child_paths+bx]
     mov bx,child_block
     mov ax,4b00h
     int 21h
@@ -378,8 +411,9 @@ legacy_child:
     or ax,ax
     jnz fail
     inc byte [tail+1]
-    cmp byte [tail+1],'3'
+    cmp byte [tail+1],'5'
     jbe legacy_child
+    call check_native_version   ; the persistent override ended with its child
     mov dx,okmsg
     mov ah,9
     int 21h
@@ -1056,7 +1090,10 @@ child_block dw 0,80h,0,5ch,0,6ch,0,0,0,0,0
 child_stage db 0
 saved_sp dw 0
 self_name db 'A:\HMASVC.COM',0
-status dw 0,0,035ah,0300h
+counted_name db 'A:\WIN200.BIN',0
+persistent_name db 'A:\IBMCACHE.COM',0
+child_paths dw self_name,self_name,self_name,self_name,counted_name,persistent_name
+status dw 0,0,035ah,0300h,0,0
 tail db 1,'0',13
      times 125 db 0
 child_name db 'A:\SVCCHILD.EXE',0

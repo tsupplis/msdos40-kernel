@@ -153,24 +153,27 @@ All six placement checks passed. On matched `DOS=HIGH,UMB` boots the largest exe
 
 ## Data moving to UMB
 
-The MSDOS.SYS link map accounts for 5,487 B across CONSTANTS (954 B), DATA (2,396 B) and TABLE (2,137 B). The audit below covers TABLE. DOS already uses UMB for separately allocated structures such as the buffer cache, the file-table extension and the current-directory table. Moving linked DOSGROUP storage requires tracing each reader, writer and exported pointer. For example, INT 21h/34h and /52h construct pointers to InDOS and the List of Lists using the DOS stack segment. Copying the target alone would leave callers addressing the old location.
+The MSDOS.SYS link map accounts for 4,830 B across CONSTANTS (954 B), DATA (2,396 B) and TABLE (1,480 B). The audit below covers TABLE. DOS already uses UMB for separately allocated structures such as the buffer cache, the file-table extension and the current-directory table. Moving linked DOSGROUP storage requires tracing each reader, writer and exported pointer. For example, INT 21h/34h and /52h construct pointers to InDOS and the List of Lists using the DOS stack segment. Copying the target alone would leave callers addressing the old location.
 
 | Contents of TABLE | Bytes | Use and placement constraint |
 |---|---:|---|
 | Country, uppercase, filename, collation and DBCS | 726 | SYSINIT writes country data and binds far pointers. DOS also uses direct offsets and returns table addresses to callers. Preserve all access paths and country changes. |
-| INT 21h and INT 24h error maps | 403 | Read-only. The resident critical-error path needs these lookups. Review placement with the readers. |
 | INT 21h and INT 2Fh dispatch | 321 | Fixed counts and near offsets. The resident dispatcher indexes its own code segment. |
-| Version-compatibility counter (`FAKE_COUNT`) | 255 | EXEC and GETSET use one byte. The [declaration](dos/ms_table.asm) supplies 255 as the allocation size. Check the initial value, version overrides and layout compatibility before reclaiming the apparent 254 B excess. |
+| Version-compatibility counter (`FAKE_COUNT`) | 1 | Initially zero. EXEC installs the override count and GETSET consumes it. FFh keeps the override active for the program. |
 | Initialization pointers, FASTOPEN/cache state, console flags, EXEC workspace and other state | 197 | Boot or runtime writes. Includes the 34 B used for the incoming MZ header and initial registers. FASTOPEN also updates shared storage. |
 | Copyright text, divide-error message and default volume name | 127 | Fixed bytes, including the message length. |
 | Editor key tables and national yes/no characters | 48 | Fixed in this image. The key table includes offsets to editor handlers. |
 | Absolute-disk, create-error and device-command lookups | 38 | Fixed lookup values. |
 | Version and calendar | 22 | Mixed. TIME writes the February entry in `MONTAB` for leap years. |
-| Total | 2,137 | Linked bytes. Net savings require a matched boot measurement. |
+| Total | 1,480 | Linked bytes in TABLE. |
 
 FCB’s 256-byte read-only `CharType` table now resides in DOSCODE. FCB and MACRO2 call `GetCharTypeTable`, which returns the table’s offset in BX from a near CALL placed immediately before its first byte. Both readers use CS:BX for XLAT. This works at the different offsets used by near and far placement. The country uppercase table still uses DOSGROUP.
 
-The version-counter allocation is the next data candidate (254 B potentially reclaimable). For a writable candidate, establish who owns the allocation, when its final address becomes known, and what points to it before designing a UMB placement with conventional fallback. See the [table declarations](dos/ms_table.asm), [country loader](bios/sysinit2.asm), [FCB lookups](dos/fcb.asm) and [macro lookups](dos/macro2.asm).
+The version counter shrank by 254 B. Its regression checks four version queries for WIN200.BIN, a persistent override for IBMCACHE.COM and the native version after the child exits. The 179 B function-specific error map now follows its sole reader, `MapFunctionError`, into DOSCODE. The reader derives the table offset from its running IP and uses SS for DOSGROUP state. Together these changes grew the largest executable block from 625,760 to 626,192 B (+432 B) on matched `DOS=HIGH,UMB` boots.
+
+The INT 21h and INT 24h classification tables (128 B and 80 B) move with their shared scanner in MSCODE. The 16 B device-error translation table moves with its reader in MSCTRLC. INT 2Fh/1222h still accepts a caller's table at SS:SI and returns the advanced SI. On the same boot configuration, this step grew the largest executable block from 626,192 to 626,432 B (+240 B).
+
+For a writable candidate, establish who owns the allocation, when its final address becomes known, and what points to it before designing a UMB placement with conventional fallback. See the [table declarations](dos/ms_table.asm), [country loader](bios/sysinit2.asm), [FCB lookups](dos/fcb.asm) and [macro lookups](dos/macro2.asm).
 
 ## Near calls moving to far placement
 
@@ -203,11 +206,12 @@ MISC’s INT 21h/1Fh and /32h share `GetDriveDpb`. It returns the DOS-owned DPB 
 |---|---|---|
 | `GETBP` | `FindDriveDPB` | Returns ES:BP and carry. FAT and ISEARCH call the shared `GOTDPB` tail directly with DS addressing DOSGROUP. |
 | `RW32_CONVERT` | `DecodeAbsoluteRequest` | The DOS stack addresses kernel state. The 32-bit packet supplies the caller’s transfer address in DS:BX. |
+| `ErrorMap` | `ClassifyCallError` | Classifies the DOS or FCB failure using the built-in INT 21h table and preserves SI. |
 | `CAL_LK` | `ClassifyExtendedError` | Reads the error table through SS:SI and preserves DS. INT 2Fh/1222h retains its incoming stack. |
 | `ETAB_LK` | `MapFunctionError` | Records the original error in `EXTERR` and returns the function-specific error in AX. |
-| `SET_I24_EXTENDED_ERROR` | `SetDeviceError` | Translates DI and calls `ClassifyExtendedError` with the INT 24h table. IOCTL calls the body directly. |
+| `SET_I24_EXTENDED_ERROR` | `SetDeviceError` | Translates DI and calls `ClassifyDeviceError` for the built-in INT 24h table. IOCTL calls the body directly. |
 
-The five bodies occupy 281 B in DOSCODE. Resident CODE fell by 218 B across the two objects, including the cost of their gateways. On matched PCE boots with `DOS=HIGH,UMB`, 20 buffers, 20 files and LASTDRIVE=E, the largest executable block grew from 625,024 to 625,248 B (+224 B). The placement probes cover both absolute-read formats, INT 2Fh/1222h with a caller-owned stack, and critical-error abort.
+At the time of this move, the five bodies occupied 281 B in DOSCODE. Resident CODE fell by 218 B across the two objects, including the cost of their gateways. On matched PCE boots with `DOS=HIGH,UMB`, 20 buffers, 20 files and LASTDRIVE=E, the largest executable block grew from 625,024 to 625,248 B (+224 B). The placement probes cover both absolute-read formats, INT 2Fh/1222h with a caller-owned stack, and critical-error abort.
 
 ## Linked modules and dependencies
 
@@ -219,7 +223,7 @@ The module name is the object filename in the LINK response file. Each row lists
 
 **PROC example.** `proc.asm` directly includes `dosseg.asm`, `dossym.inc`, `devsym.inc` and `exec.asm`. In turn, `exec.asm` includes `ea.inc` and `version.inc`. `dosseg.asm` declares the shared segments and DOSGROUP. `exec.asm` emits code and data into those segments as part of PROC. Both are assembly-time dependencies. At link time, for example, PROC's `DosCallbackPtr` reference resolves to MISC and its near call to `AllocateBlock` resolves to ALLOC.
 
-Estimates use the current MASM object segment lengths and public-symbol offsets in `msdos.map`. “Up to” gives the module’s resident CODE size before allowing for gateways and callbacks. A named subset counts only those routine bodies. The net conventional-memory gain requires a before/after boot with the same configuration. For scale, TIME keeps 65 B resident for five gateways. The current build has 29,971 B in DOSCODE.
+Estimates use the current MASM object segment lengths and public-symbol offsets in `msdos.map`. “Up to” gives the module’s resident CODE size before allowing for gateways and callbacks. A named subset counts only those routine bodies. The net conventional-memory gain requires a before/after boot with the same configuration. For scale, TIME keeps 65 B resident for five gateways. The current build has 30,428 B in DOSCODE.
 
 NIBDOS has 0 B to move under this model.
 
@@ -261,12 +265,12 @@ NIBDOS has 0 B to move under this model.
 | MISC | dosseg.asm, dossym.inc, devsym.inc, bugtyp.asm | ABORT, ALLOC, BUF, CLOSE, CONST2, CPMIO, CPMIO2, CREATE, CRIT, DELETE, DEV, DINFO, DIR, DIR2, DIRCALL, DISK, DISK2, DISK3, DUP, FAT, FCB, FCBIO, FCBIO2, FILE, FINFO, HANDLE, IOCTL, ISEARCH, LOCK, MACRO, MACRO2, MISC2, MKNODE, MSCODE, MSCTRLC, MSDATA, MSDISP, MSTABLE, NIBDOS, OPEN, PATH, PROC, RENAME, ROM, SEARCH, SHARE, SRVCALL, UTIL | Partially relocatable. DPB construction and lookup, disk reset and PSP construction run in DOSCODE. Owns the module entry list, resident dispatch stub, near-placement callback and DOSCODE far-return stub. FCBLOAD handles A20 and far gateway frames. |
 | MISC2 | dosseg.asm, dossym.inc, fastseek.inc, fastxxxx.inc, bugtyp.asm | CONST2, FCB, FILE, HANDLE, IOCTL, MISC, MSDATA, MSTABLE, NIBDOS | Partially relocatable. String helpers and network predicates use DOSCODE. Dispatch and external entry code remain resident. |
 | MKNODE | dosseg.asm, fastopen.inc, dossym.inc, devsym.inc | BUF, CONST2, CRIT, DELETE, DEV, DIR, DIR2, DISK, FAT, MISC, MSDATA, MSTABLE, ROM, SHARE, TIME | DOSCODE, Whole Module Relocatable |
-| MSCODE | mssw.asm, ms_code.asm | BUF, CONST2, CRIT, DELETE, DISK2, MACRO, MISC, MISC2, MSDATA, MSDISP, MSTABLE | Partially relocatable. Four DOSCODE helpers (247 B). Interrupt entries, callbacks and returns occupy 462 B in resident CODE, including gateways. |
-| MSCTRLC | mssw.asm, ctrlc.asm | ABORT, ALLOC, BUF, CONST2, CPMIO, CPMIO2, CRIT, DEV, DISK, GETSET, MISC, MKNODE, MSCODE, MSDATA, MSDISP, MSDOSME, MSTABLE, NIBDOS, PROC | Partially relocatable. Device-error translation runs in DOSCODE (34 B). The interrupt, abort and stack paths occupy 1,030 B in resident CODE, including the gateway. |
+| MSCODE | mssw.asm, ms_code.asm | BUF, CONST2, CRIT, DELETE, DISK2, MACRO, MISC, MISC2, MSDATA, MSDISP, MSTABLE | Partially relocatable. The function-specific error map, both classification tables and their readers run in DOSCODE. Interrupt entries, callbacks and returns occupy 448 B in resident CODE, including gateways. |
+| MSCTRLC | mssw.asm, ctrlc.asm | ABORT, ALLOC, BUF, CONST2, CPMIO, CPMIO2, CRIT, DEV, DISK, GETSET, MISC, MKNODE, MSCODE, MSDATA, MSDISP, MSDOSME, MSTABLE, NIBDOS, PROC | Partially relocatable. Device-error translation and its table occupy 46 B in DOSCODE. The interrupt, abort and stack paths occupy 1,030 B in resident CODE, including the gateway. |
 | MSDATA | mssw.asm, dosseg.asm, dosmac.inc, sf.inc, dirent.inc, curdir.inc, dpb.inc, buffer.inc, arena.inc, vector.inc, devsym.inc, pdb.inc, find.inc, mi.inc, ms_data.asm, msinit.asm | CONST2, DEV, MISC, MSCODE, MSCTRLC, MSDISP, MSDOSME, MSTABLE, NIBDOS, PROC | No further code to move to DOSCODE under the current model. DOS data stays resident. The initialization code in LAST is reclaimed at boot. |
 | MSDISP | mssw.asm, disp.asm | CONST2, CRIT, MSCTRLC, MSDATA, MSTABLE, NIBDOS | No further code to move to DOSCODE under the current model. The dispatcher, interrupt returns, user-stack switching and EMS save/restore occupy 575 B in resident CODE. |
 | MSDOSME | mssw.asm, dosseg.asm, dosmes.asm | CPMIO | No further code to move to DOSCODE under the current model. The OEM key dispatcher already occupies 36 B in DOSCODE. Keep the country far callback and BIOS cursor helper resident (65 B in CODE). |
-| MSTABLE | mssw.asm, ms_table.asm | ALLOC, BUF, CLOSE, CPMIO, CPMIO2, DIR2, FCB, FCBIO, FCBIO2, FILE, GETSET, HANDLE, IOCTL, LOCK, MACRO, MACRO2, MISC, MISC2, MSCODE, MSCTRLC, MSDISP, MSDOSME, NIBDOS, OPEN, PARSE, PATH, PROC, SEARCH, SHARE, SRVCALL, TIME, UTIL | No further code to move to DOSCODE under the current model. The 1,270 B in TABLE hold dispatch and lookup data. |
+| MSTABLE | mssw.asm, ms_table.asm | ALLOC, BUF, CLOSE, CPMIO, CPMIO2, DIR2, FCB, FCBIO, FCBIO2, FILE, GETSET, HANDLE, IOCTL, LOCK, MACRO, MACRO2, MISC, MISC2, MSCODE, MSCTRLC, MSDISP, MSDOSME, NIBDOS, OPEN, PARSE, PATH, PROC, SEARCH, SHARE, SRVCALL, TIME, UTIL | No further code to move to DOSCODE under the current model. The 613 B in TABLE hold dispatch and lookup data. |
 | NIBDOS | mssw.asm, msconst.asm | CONST2, MSCODE, MSDATA, MSDISP | No further code to move to DOSCODE under the current model. Resident boot jump to DOSINIT and fixed DOSGROUP data. |
 | OPEN | dosseg.asm, dossym.inc, devsym.inc, fastopen.inc, fastxxxx.inc, ifssym.inc | CONST2, CRIT, DELETE, DEV, DIR2, MISC, MISC2, MKNODE, MSDATA, MSTABLE, NIBDOS, SHARE | DOSCODE, Whole Module Relocatable |
 | PARSE | dosseg.asm, dossym.inc, devsym.inc | FCB, MSDISP | DOSCODE, Whole Module Relocatable. INT 21h/29h calls FCB directly and returns SI through the saved caller frame. |
