@@ -444,3 +444,44 @@ The existing `test/check_install` regression passed a full installation from the
 | Medium | PRINT activity check (`cpspm10.asm`, `CHECK_PRINT_ACTIVE`) | The driver queries the resident spooler before external code-page changes. PRINT answers from its queue without re-entering the printer driver. The DOS regression verified rejection during a print job and successful selection after cancellation. | CLOSED |
 
 With the documented 4201 configuration, MODE prepared, selected and reported code page 437. With no device argument, the driver supplied no code-page service on LPT1. SHARE, PRINT and SELECT displayed their DOSHELP topics through `/?`; `HELP PRINTER.SYS` displayed the driver topic. All five packaged binaries, including both SELECT entry points, matched the local build outputs byte for byte.
+
+## KEYBOARD.SYS
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| Medium | French 120 Ctrl keys (`kdffr120.asm`) | The XT table now counts every translation. With the original catalog, Ctrl at both the French A and Q positions produced ASCII 01h. On the same XT the rebuilt catalog returned 01h for A and 11h for Q. | CLOSED |
+| Medium | Explicit layout and ID (`kdfnow.asm`) | The catalog groups French and Belgian ID 120 together, includes both Swedish and Finnish ID 153, and identifies the US/103 entry as US. The original KEYB.COM accepted all 20 explicit layout/ID combinations. The DOS regression checks both languages for each shared ID, their default code pages, US/103, and preservation of the active layout after a mismatched ID. | CLOSED |
+| Medium | Conflicting Ctrl mappings (`kdffr120.asm`, `kdffr189.asm`, `kdfbe.asm`, `kdfge.asm`) | Removed six earlier entries which masked Ctrl mappings at the bracket and backslash positions identified by the same layout's third-shift table. BIOS INT 16h returned 2B1Ch for Ctrl+backslash on all four XT layouts and 0C1Dh for Ctrl+right bracket on enhanced FR/189. The FR/120 P12 mapping was verified in the binary. | CLOSED |
+| Low | Spanish and UK entry counts (`kdfsp.asm`, `kdfuk166.asm`, `kdfuk168.asm`) | The Spanish enhanced shifted table now counts 15 pairs, and both UK XT tables count all three. BIOS returned underscore for Spanish Shift+scan 35h and backslash for scan 2Bh on both UK IDs. The binary regression checks translation counts, unique scans and table boundaries across the catalog. | CLOSED |
+| Low | Resident size (`kdfnow.asm`) | The header allows 419 bytes for state logic. Moving 19 bytes from the common-table allowance preserves the resident allocation. The largest filtered common section measured 500 bytes against 631 available. A single resident KEYB switched from the original catalog to the rebuilt catalog and back. | CLOSED |
+| Low | Incremental build (`kernel/keyboard/Makefile`) | Marking `asminc/postequ.inc` newer scheduled all 18 layout objects for assembly. Marking `asminc/copyrigh.inc` newer scheduled the EOF object. Both dry runs scheduled the final link and conversion. | CLOSED |
+
+The 37 layout/code-page selections across 17 layouts and all 20 explicit layout/ID combinations passed under DOS. Eight XT and three enhanced-keyboard probes read actual BIOS key results. The packaged catalog on each of the three system volumes carrying it matched the rebuilt 23,296-byte output.
+
+Root `make check` passed. The full DOS suite passed all 90 jobs with zero failures or skips.
+
+## XMA2EMS.SYS and XMAEM.SYS testability
+
+The kernel build produces both drivers. Distribution floppies omit them because successful operation on a supported configuration remains unverified. The refusal checks below used the binaries packaged before that change.
+
+| Path | Evidence and acceptance condition | Status |
+|---|---|---|
+| Unsupported PC and invalid arguments | Two scratch DOS boots used the packaged drivers on the suite's QEMU PC/486 configuration. XMAEM reported an unsupported system. Bare XMA2EMS reported a missing adapter, and XMA2EMS with `/BAD` reported a parameter error. Both boots reached AUTOEXEC and DOS returned file-not-found when opening each of `386XMAEM` and `EMMXXXX0`. | VERIFIED |
+| Model 80 software path | Use a PS/2 Model 80 with a 386 and extended memory. Load XMAEM first, then XMA2EMS, with other memory managers omitted. XMA2EMS opens `386XMAEM` and queries the highest XMA block with DOS IOCTL 440Ch/0060h. Check that result, open `EMMXXXX0`, then use INT 67h to allocate two pages, write distinct data through the same page frame, remap and read both, release the handle and verify the original free-page count. 86Box implements this machine. [86Box machine definitions](https://github.com/86Box/86Box/blob/master/src/machine/machine_table.c) | UNTESTED |
+| XMA adapter paths | XMA2EMS also probes an XMA 1 card on older PCs and XMA/A or XMO hardware on PS/2 Models 50 and 60. Each path needs the corresponding adapter or a verified emulation. The existing EMM386 regression exercises a different EMS provider. | UNTESTED |
+
+## RAMDRIVE.SYS
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Incomplete absolute I/O (`ramdrive.asm`, `MEMIO`) | The sector-to-word conversion can truncate a request while the driver reports the full sector count. On a 256 KiB XMS disk with 512-byte sectors, DOS absolute reads of 256 and 512 sectors both returned success and left the final sector of the destination buffer untouched. Reads of 128 and 129 sectors matched the independent final-sector read. | OPEN |
+| High | FAT12 capacity (`CLUSHOME`) | When two candidate FAT sizes alternate, the iteration limit accepts the last candidate without checking its capacity. The boot sector of a 173 KiB disk advertised 340 data clusters. Including the two reserved entries requires 513 bytes, but the FAT occupied 512. The 174 KiB control had two FAT sectors. | OPEN |
+| High | Memory ownership after DOS rejects a sector size (`SET_SECTOR`, `XMS_INIT`) | RAMDRIVE accepts a 1,024-byte sector before checking whether DOS can register it. On the packaged floppy, DOS rejected `128 1024 /E` with “Sector size too large in file RAMDRIVE.SYS”. An XMS free-memory measurement taken before RAMDRIVE loaded and again in AUTOEXEC showed that the rejected drive still held 128 KiB. The 512-byte control registered and could be read. | OPEN |
+| High | EMS format errors (`INIMEMIO`, `DRIVE_SET`) | Source inspection shows that initialization records failed boot-sector, FAT and root-directory writes for every backend, but only the XMS path tests the flag. After an EMS format write fails, INIT can still return one unit and retain the EMS allocation for an incomplete volume. | OPEN |
+| High | EMS transfer error cleanup (`new_code`, `ab$33`) | Source inspection shows that the page-frame overlap path saves four words of transfer state. A page-mapping failure discards three before restoring the mapping context. The return then uses the remaining saved word as its return address, so the caller cannot reliably receive the device error. | OPEN |
+| Medium | Numeric operands (`GETNUM`) | Decimal overflow wraps before the range checks for all three positions. Separate DOS boots accepted `65600` as 64 KiB, `64 66048` as 512-byte sectors and `64 512 65568` as 32 root entries. Each consumed a drive letter. | OPEN |
+| Low | DOSHELP (`RAMDRIVE.SYS` topic) | The packaged topic omits the bare defaults, numeric limits and host sector-size restriction. A bare installation produced a 64 KiB conventional disk with 512-byte sectors and 64 root entries. The parser accepts 16–4,096 KiB, sector sizes of 128, 256, 512 or 1,024 bytes, and 2–1,024 root entries. | OPEN |
+
+A clean component build matched the RAMDRIVE.SYS on the 1.44 MB distribution floppy byte for byte. All 16 cases in `test/check_memdisk` passed, including 80,000-byte file round trips with conventional, XMS and EMS memory. Separate boots rejected `/Z` and `/A /E` without assigning C:. The boot console displayed `RAMDrive: Invalid parameter` for `/Z`. The driver uses DOS standard output for its initialization messages and signals rejection through the INIT unit count. CONFIG.SYS loading has no process ERRORLEVEL. The hardware-specific `/U` path and the two EMS error paths were reviewed from source only.
+
+The `d_ramdrv` XT regression passed. CHKDSK reported 122 allocation units, FC confirmed the copied file matched, and the batch reached its completion marker. The first sandboxed PCE launch produced no guest serial output within 40 seconds. The same test completed outside the sandbox.

@@ -455,7 +455,7 @@ COM_NA_LO_K2_END:			  ;;					;AN000;
 				       ;;					;AN000;
    DW	 COM_NA_LO_K3_T1_END-$		  ;; Size of xlat table 		;AN000;
    DB	 STANDARD_TABLE 	       ;; xlat options: 			;AN000;
-   DB	 2			       ;; number of entries			;AN000;
+   DB	 3			       ;; number of entries			;AN000;
    DB	 40,"'"                        ;; '                                     ;AN000;
    DB	 41,'#'                        ;; #                                     ;AN000;
    DB	 43,'\'                        ;; #                                     ;AN000;

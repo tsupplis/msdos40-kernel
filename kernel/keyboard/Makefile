@@ -26,6 +26,9 @@ all: keyboard.sys
 $(OBJS): %.obj: %.asm $(wildcard *.inc)
 	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
 
+$(filter-out kdfnow.obj kdfeof.obj,$(OBJS)): $(ROOT)/asminc/postequ.inc
+kdfeof.obj: $(ROOT)/asminc/copyrigh.inc
+
 keyboard.sys: $(OBJS) keyboard.lnk
 	$(LINK) @keyboard.lnk
 	$(EXE2BIN) keyboard.exe keyboard.sys

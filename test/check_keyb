@@ -3,11 +3,61 @@
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
 run = subprocess.check_output
+
+
+def check_translation_tables(data):
+    """Verify the lengths and scan counts that the resident keyboard handler uses."""
+    def word(offset):
+        return struct.unpack_from("<H", data, offset)[0]
+
+    def pointer(offset):
+        return struct.unpack_from("<I", data, offset)[0]
+
+    sections = set()
+    id_count, language_count = struct.unpack_from("<HH", data, 24)
+    for index in range(language_count + id_count):
+        record = pointer(28 + index * 6 + 2)
+        logic = pointer(record + 4)
+        assert 4 <= word(logic) <= word(20), ("state logic", record)
+        sections.add(logic + word(logic))
+        for page in range(data[record + 9]):
+            entry = record + 10 + page * 6
+            section = pointer(entry + 2)
+            assert word(section + 2) == word(entry), ("code page", entry)
+            sections.add(section)
+
+    for section in sections:
+        state = section + 4
+        while word(state):
+            end = state + word(state)
+            table = state + 7
+            if data[state + 2] in (1, 2, 24, 30):  # dead-key flag tables
+                assert table + 2 + 3 * word(table) == end, ("flag count", state)
+            else:
+                while word(table):
+                    options = data[table + 2]
+                    width = 1 if options & 0xA0 else 2  # ASCII-only or zero scan
+                    if options & 0x40:  # list of scan codes and translations
+                        count = data[table + 3]
+                        length = 4 + count * (1 + width)
+                        scans = data[table + 4:table + length:1 + width]
+                        assert len(set(scans)) == count, ("duplicate scan", table)
+                    else:  # translations indexed by an inclusive scan range
+                        low, high = data[table + 3:table + 5]
+                        assert low <= high, ("scan range", table)
+                        length = 5 + (high - low + 1) * width
+                    assert length == word(table), ("translation count", table)
+                    table += length
+                assert table + 2 == end, ("state terminator", state)
+            state = end
+        assert state + 2 == section + word(section), ("section terminator", section)
+
 
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
@@ -16,6 +66,8 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
     assert run(["mtype", "-i", boot, "::KEYB.COM"]) == (root / "commands/keyb/keyb.com").read_bytes()
     layout = run(["mtype", "-i", boot, "::KEYBOARD.SYS"])
+    assert layout == (root / "kernel/keyboard/keyboard.sys").read_bytes()
+    check_translation_tables(layout)
     # The 28-byte header ends with the language count. Use the shipped layout's signature.
     for name, data in [("HEADER", layout[:27]), ("TABLE", layout[:29]),
                        ("EMPTY", layout[:26] + bytes(2)), ("COUNT", layout[:26] + bytes([51, 0]))]:
@@ -37,6 +89,14 @@ with tempfile.TemporaryDirectory() as tmp:
     lines += ["KEYB >FR.OUT", r"KEYB FR,,A:\KEYBOARD.SYS /ID:120",
               "if errorlevel 1 echo FAILED valid ID", r"KEYB US,,A:\KEYBOARD.SYS", "if errorlevel 1 echo FAILED switch",
               "KEYB >US.OUT"]
+    # Shared IDs must select the requested language and its default code page.
+    selections = [("FR", 120, 437), ("BE", 120, 850), ("SV", 153, 437),
+                  ("SU", 153, 850), ("US", 103, 437)]
+    for code, keyboard_id, _ in selections:
+        lines += [fr"KEYB {code},,A:\KEYBOARD.SYS /ID:{keyboard_id}",
+                  f"if errorlevel 1 echo FAILED {code}/{keyboard_id}", f"KEYB >{code}ID.OUT"]
+    lines += [r"KEYB BE,,A:\KEYBOARD.SYS /ID:153",
+              "if not errorlevel 1 echo FAILED mismatched ID", "KEYB >AFTER.OUT"]
     batch = folder / "keyboard.bat"
     batch.write_text("\n".join(lines) + "\n")
     result = subprocess.run([root / "test/run_tests", batch], stdout=subprocess.PIPE,
@@ -50,4 +110,10 @@ with tempfile.TemporaryDirectory() as tmp:
     for layout in ("FR", "US"):
         query = run(["mtype", "-i", guest / "boot.img", "::" + layout + ".OUT"])
         assert ("Current keyboard code: " + layout).encode() in query, query
+    for code, keyboard_id, page in selections:
+        query = run(["mtype", "-i", guest / "boot.img", f"::{code}ID.OUT"])
+        assert f"Current keyboard code: {code}  code page: {page}".encode() in query, query
+        assert f"Current keyboard ID: {keyboard_id}".encode() in query, query
+    assert run(["mtype", "-i", guest / "boot.img", "::AFTER.OUT"]) == run(
+        ["mtype", "-i", guest / "boot.img", "::USID.OUT"])
     print("PASS KEYB definition reads, redirected diagnostics, layouts and resident handles")

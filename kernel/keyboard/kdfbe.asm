@@ -551,9 +551,8 @@ COM_CTRL_K2_END:		       ;;
 				       ;; Set Flag Table
    DW	 COM_CTRL_K3_T3_END-$	       ;; Size of xlat table
    DB	 TYPE_2_TAB		       ;;
-   DB	 11			       ;; Number of entries
+   DB	 10			       ;; Number of entries
    DB	 12,-1,-1		       ;;
-   DB	 43,-1,-1		       ;;
    DB	 43,28,43		       ;; valid ctl + \
    DB	 07,30,07		       ;; ctl + number six key
    DB	 13,31,13		       ;; ctl - or _

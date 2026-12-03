@@ -55,11 +55,12 @@ CODE	SEGMENT PUBLIC 'CODE'          ;;
 				     ;;
 DB   0FFh,'KEYB   '                  ;; signature
 DB   8 DUP(0)			     ;; reserved
-DW   650			     ;; maximum size of Common Xlat Sect
+; KEYB pools these maxima. Keep the resident allocation compatible with older catalogs.
+DW   631			     ;; maximum size of Common Xlat Sect after keyboard filtering
 DW   350			     ;; max size of Specific Xlat Sect
-DW   400			     ;; max size of State Logic
+DW   419			     ;; max size of State Logic
 DW   0				     ;;AC000;reserved
-DW   19 			     ;;AC000 number of IDs
+DW   20 			     ;;AC000 number of IDs
 DW   17 			     ;;AC000 number of languages
 DB   'GR'                            ;; LANGUAGE CODE TABLE
 DW   OFFSET GE_LANG_ENT,0	     ;;
@@ -101,6 +102,9 @@ DW    163			     ;;AN000;
 DW   OFFSET PO_LANG_ENT,0	     ;;AN000;
 DW    120			     ;;AN000;
 DW   OFFSET FR1_LANG_ENT,0	     ;;AN000;
+; KEYB searches consecutive entries for a shared ID, starting with its default.
+DW    120			     ;;AN000;
+DW   OFFSET BE_LANG_ENT,0	     ;;AN000;
 DW    189			     ;;AN000;
 DW   OFFSET FR2_LANG_ENT,0	     ;;AN000;
 DW    159			     ;;AN000;
@@ -119,8 +123,6 @@ DW    166			     ;;AN000;
 DW   OFFSET UK2_LANG_ENT,0	     ;;AN000;
 DW    150			     ;;AN000;
 DW   OFFSET SF_LANG_ENT,0	     ;;AN000;
-DW    120			     ;;AN000;
-DW   OFFSET BE_LANG_ENT,0	     ;;AN000;
 DW    143			     ;;AN000;
 DW   OFFSET NL_LANG_ENT,0	     ;;AN000;
 DW    155			     ;;AN000;
@@ -129,6 +131,8 @@ DW    058			     ;;AN000;
 DW   OFFSET CF_LANG_ENT,0	     ;;AN000;
 DW    153			     ;;AN000;
 DW   OFFSET SV_LANG_ENT,0	     ;;AN000;
+DW    153
+DW   OFFSET SU_LANG_ENT,0
 DW    171			     ;;AN000;
 DW   OFFSET LA_LANG_ENT,0	     ;;AN000;
 DW    103			     ;;AN000;
@@ -391,7 +395,7 @@ BE_LANG_ENT:				 ;; language entry for BELGIUM
     DB	 'SV'                            ;;
     DW	 153				 ;;AN000; ID entry
     DW	 OFFSET SV_LOGIC,0		 ;; pointer to LANG kb table
-    DB	 1				 ;;AN000; number of ids
+    DB   2                             ;; ID 153 covers SV and SU
     DB	 2				 ;;AN000; number of code pages
     DW	 437				 ;; code page
     DW	 OFFSET SV_437_XLAT,0		 ;; table pointer
@@ -452,7 +456,7 @@ BE_LANG_ENT:				 ;; language entry for BELGIUM
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 				       ;;
 DUMMY_ENT:			       ;; language entry
-  DB   'XX'                            ;;
+  DB   'US'                            ;;
   DW   103			       ;;AC000; ID entry
   DW   OFFSET DUMMY_LOGIC,0	       ;; pointer to LANG kb table
   DB   1			       ;;AC000; number of ids

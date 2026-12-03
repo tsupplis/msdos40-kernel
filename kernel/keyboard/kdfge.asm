@@ -501,10 +501,9 @@ COM_CTRL_K2_END:		       ;;
 				       ;;
    DW	 COM_CTRL_K3_T3_END-$	       ;; Size of xlat table
    DB	 TYPE_2_TAB		       ;; xlat options:
-   DB	 6			       ;; number of entries
+   DB	 5			       ;; number of entries
 ;;***BD THIS ENTRY IS A TEST ENTRY
 ;; DB	 53,226,0		       ;; TEST ENTRY
-   DB	 43,-1,-1		       ;; no backslash
    DB	 12,-1,-1		       ;; invalid key U.S. -
    DB	 53,31,53		       ;; ctl + - or _
    DB	 21,1AH,21		       ;; ctl z function

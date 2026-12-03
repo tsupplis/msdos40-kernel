@@ -161,6 +161,11 @@ The batch comparison covers `CALL` with arguments, `ECHO` and leading `@`, `FOR 
 
 ## Driver enhancements
 
+The kernel build produces `kernel/xmaem/xmaem.sys` and `kernel/xma2ems/xma2ems.sys`.
+All distribution floppies omit these drivers because the project has no test setup
+for successful operation on a PS/2 Model 80 or an IBM XMA adapter. To use SELECT's
+XMA option on compatible hardware, supply the drivers from your own build.
+
 | Driver | Functionality |
 |---|---|
 | `ansi` | Cursor positioning and position reports use the active video page. `HELP ANSI.SYS` documents cursor control, position reporting and erase sequences. |

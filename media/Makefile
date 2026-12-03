@@ -40,8 +40,6 @@ EXTRA_FILES  = $(ROOT)/commands/graphics/graphics.pro $(SELECT_FILES) \
                $(ROOT)/kernel/smartdrv/smartdrv.sys \
                $(ROOT)/kernel/ramdrive/ramdrive.sys \
                $(ROOT)/kernel/driver/driver.sys \
-               $(ROOT)/kernel/xma2ems/xma2ems.sys \
-               $(ROOT)/kernel/xmaem/xmaem.sys \
                $(ROOT)/kernel/vdisk/vdisk.sys \
                $(ROOT)/kernel/memm/memm/emm386.sys \
                $(ROOT)/kernel/himem/himem.sys \

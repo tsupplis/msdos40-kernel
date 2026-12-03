@@ -712,7 +712,7 @@ COM_NA_LO_K3_END:		       ;;
 				       ;;
    DW	 COM_NA_UP_K1_T1_END-$	       ;; Size of xlat table
    DB	 STANDARD_TABLE 	       ;; xlat options:
-   DB	 16			       ;; number of entries
+   DB	 15			       ;; number of entries
    DB	  3,'"'                        ;;
    DB	  4,250 		       ;; diacritic
    DB	  7,'&'                        ;;

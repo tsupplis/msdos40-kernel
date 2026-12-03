@@ -427,7 +427,7 @@ COM_NA_LO_K2_END:			  ;;
 				       ;;
    DW	 COM_NA_LO_K3_T1_END-$		  ;; Size of xlat table
    DB	 STANDARD_TABLE 	       ;; xlat options:
-   DB	 2			       ;; number of entries
+   DB	 3			       ;; number of entries
    DB	 40,"'"                        ;; '
    DB	 41,'#'                        ;; #
    DB	 43,'\'                        ;; #
