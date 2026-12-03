@@ -260,6 +260,7 @@ intStk			dw   ?
 ;	the keep process
 ; 2 = Already installed: process only print commands AND flag
 ;	configuration parameters as errors
+request_error db 0
 PInst			db   0		; defaults to not installed
 CanFlag 		db   0		; cancel mode flag (0= no cancel)
 Ambig			db   ?		; =1 if a filename is ambigous
@@ -598,6 +599,8 @@ TRANSIENT:
        mov  ah,dealloc
        int  21h
        pop  es
+       jc   $$IF1
+       mov  word ptr ds:[pdb_environ],0
 
 ;  $endif				;				       ;AC000;
 $$IF1:
@@ -882,7 +885,8 @@ $$EN35:
 
        mov  ax,0105H			; unlock the print queue
        call IntWhileBusy		; on return DS:SI points to queue
-       cmp  [PInst],1			; are we partially installed ?
+finish_request:
+       cmp  cs:[PInst],1			; are we partially installed ?
 
 ;      $if  e				; if so...  complete the process       ;AC000;
        JNE $$IF40
@@ -923,13 +927,15 @@ $$EN40:
 $$IF30:
 
        call DispMsg			; display the error message	       ;AC000;
-       mov  ax,(EXIT shl 8)		; quit with error
+       mov  cs:[request_error],1
+       jmp short finish_request
 
 
 ;  $endif				; erdif - errors		       ;AC000;
 $$EN30:
 
 
+   or     al,cs:[request_error]
    int	21h				; either EXIT or KEEP_PROCESS
 
    push es
@@ -1341,6 +1347,7 @@ CASE_END:				; End_case			       ;AN000;
 ;      $if  ne				;  if installed 		       ;AN005;
        JE $$IF78
 
+	   mov cs:[request_error],1
 	   call DispMsg 		;  display the message and keep going  ;AN005;
 
 ;      $endif				;  endif			       ;AN005;
@@ -1808,6 +1815,7 @@ $$IF124:
 	   JNC $$IF130
 
 	       mov  ax,(CLASS_C shl 8) + BadNameMes ;			       ;AC000;
+	       mov cs:[request_error],1
 	       call DispMsg		; call DispMsg			       ;AN000;
 
 ;	   $else long			; there is at least 1 name	       ;AC000;
@@ -1937,6 +1945,8 @@ $$EN135:
 ;		   $if	c		; if error			       ;AC000;
 		   JNC $$IF144
 
+		       mov cs:[request_error],1
+
 		       call DispMsg	; display the error with this file     ;AC000;
 
 ;		   $endif		;				       ;AC000;
@@ -1989,6 +1999,8 @@ $$IF114:
 
 ;  $if	c				; if error			       ;AC000;
    JNC $$IF156
+
+       mov cs:[request_error],1
 
        call DispMsg			; display the submit error	       ;AC000;
 

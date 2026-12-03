@@ -774,7 +774,7 @@ SHARE        Install file sharing and locking support.
  SHARE [/F:bytes] [/L:locks] [/NC]
 
    /F:bytes        Reserve space for file-sharing information.
-   /L:locks        Set the lock limit.
+   /L:locks        Set the lock limit (minimum and default 20).
    /NC             Disable sharing checks.
 SHELL=       Select the command interpreter and its arguments.
 

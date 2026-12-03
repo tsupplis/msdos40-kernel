@@ -215,6 +215,7 @@ EXTRN	 S_DOS_SEL_360:WORD		;AN111;JW
 EXTRN	 E_FILE_ATTR:ABS		;AN111;JW
 
 EXTRN	 FIND_FILE_ROUTINE:FAR		;AN111;JW
+EXTRN    INVALID_SELECT:near, RESTORE_INT_24:far
 EXTRN	 EXIT_SELECT:near		;AN111;JW
 
 ;-------------------------------
@@ -378,6 +379,16 @@ T_DEPTH DB	0	   ;AN000;
 ;; T_PARENT LABEL  BYTE 		; SAR
 ;; T_DRV_2 DB	   'B:'                 ; SAR
 ;; T_PARENT_1 DB   '..',0               ; SAR
+stage_name db 'A:SEL000.TMP',0
+backup_name db 'A:SEL000.BAK',0
+; Set only when rollback fails. The copy header is freed during cleanup.
+recovery_file db 13 dup (0)
+recovery_msg db 'SELECT: Unable to restore ',0
+backup_msg db 13,10,'Original file saved as ',0
+line_end db 13,10,0
+path_sep db '\',0
+stage_owned db 0
+stage_open db 0
 T_HANDLE DW	0			;AN000;target handle created
 ;; T_MKDIR_LVL DB  0			; SAR	;# of target starting directories created.
 ;
@@ -562,6 +573,8 @@ MOD_XCOPY    PROC    NEAR		     ;AN000; SAR
     POP  ES				    ;AN000; SAR
     MOV  SP_SAVE, SP			    ;AN000; SAR
 					    ; SAR
+    mov FILE_FLAG,0
+    mov COPY_STATUS,0
     MOV  SOURCE_IN,YES			    ;AN111;JW
     .IF < AL eq 1 >	     ;AN000;
        MOV  AL,2	     ;AN000;
@@ -607,7 +620,11 @@ MAIN_EXIT:		;AN000;
 ;;;;;	MOV	ES, BX			; SAR exit here if the status of source, target or default drv has been changed.
 ;;;;;	CALL	CHK_FILE_NOT_FOUND	; SAR if no files has been found, show the message.
 
-MAIN_EXIT_A:		;AN000;
+MAIN_EXIT_A:
+    mov ax,DATA
+    mov ds,ax
+    call discard_stage
+	;AN000;
     STC 				;AN000; SAR
 
 RESTORE_DIRS:;AN000;
@@ -637,6 +654,13 @@ DO_DEALLOCATE:				;AN000; SAR
     MOV  SP, SP_SAVE			;AN000; SAR
     POP  BP				;AN000; SAR
     POP  ES				;AN000; SAR
+    jnc copy_return
+    cmp recovery_file,0
+    je copy_error_return
+    jmp recovery_exit
+copy_error_return:
+    stc
+copy_return:
     RET 				;AN000; SAR
 
 ;	MOV	AH, 4Ch 		;return to dos
@@ -698,6 +722,7 @@ TREE_COPY PROC	NEAR	  ;AN000;
     MOV     DI,OFFSET T_DRV_PATH		 ;AN000; SAR
     CLD 					 ;AN000; SAR
     REP MOVSB					 ;AN000; SAR
+    mov byte ptr es:[di],0       ; counted installation paths need a terminator
 
 
 
@@ -1676,14 +1701,21 @@ WFB_WRITE:     ;AN000;
 ;	$IF	E
 	JNE $$IF40     ;AN000;
 $$LL40: 	;AN000;
-	    MOV     BX, ES:T_HANDLE;AN000;
-	    CALL    SET_FILE_DATE_TIME	;AN000;then set file's date, time
-	    PUSH    DS			;AN005;SAVE THE BUFFER PTR
-	    PUSH    ES			;AN005;WE NEED THE DATA PTR
-	    POP     DS			;AN005;DS = THE DATA PTR
-	    CALL    CLOSE_A_FILE	;AN000;and close the handle
-	    POP     DS			;AN005;DS = THE BUFFER PTR AGAIN
-;;;;;;;     CALL    RESTORE_FILENAME_FOUND ; SAR  if filename_found has been changed, restore it for reset_s_archieve.
+            mov bx,es:T_HANDLE
+            call SET_FILE_DATE_TIME
+            jc   staged_copy_failed
+            push ds
+            push es
+            pop ds
+            call CLOSE_A_FILE
+            pop ds
+            jc   staged_copy_failed
+            mov es:stage_open,0
+            call install_stage
+            jnc staged_copy_done
+staged_copy_failed:
+            jmp MAIN_EXIT
+staged_copy_done:
 	    AND     ES:FILE_FLAG, RESET_CREATED ;AN000;and reset created_flag
 	    CALL    INC_FILE_COUNT	;AN000;increase file count
 ;	$ENDIF
@@ -1817,15 +1849,32 @@ CREATE_A_FILE PROC NEAR;AN000;
 	MOV	WORD PTR ES:E_A_LST,DX	;AN005; set offset
 	MOV	WORD PTR ES:E_A_LST+WORD,DS ;AN005; set segment
 
-	MOV	AX, Ext_Open		;AN000; = 6Ch
-	MOV	DX,CREATE_FLAG		;AN000; flag = 0111H
-	MOV	BX,CREATE_MODE		;AN000;CREATE MODE = 0011H
-	MOV	CX,CREATE_ATTR		;AN000; attribute = 0
-	MOV	SI,OFFSET TARGET_DRV_LET ;AN005; DS:SI-->NAME TO CREATE
-	LEA	DI,ES:PARAM_LIST	;AN005;PARAMETER LIST (ES:DI)
-	INT	21H			;AN000; create file
-
-	JC	CAF_ERROR		;AN000;
+        mov al,ds:TARGET_DRV_LET
+        mov es:stage_name,al
+        mov es:backup_name,al
+        push es
+        pop ds
+        lea si,stage_name
+        call first_name
+create_stage:
+        mov ax,Ext_Open
+        mov dx,0110h             ; create with EAs, fail if the name exists
+        mov bx,CREATE_MODE
+        mov cx,CREATE_ATTR
+        lea di,PARAM_LIST
+        int 21h
+        jnc stage_created
+        cmp ax,80
+        je next_stage
+        cmp ax,183
+        jne CAF_ERROR
+next_stage:
+        call next_name
+        jnc create_stage
+        jmp CAF_ERROR
+stage_created:
+        mov stage_owned,1
+        mov stage_open,1
 	MOV	ES:T_HANDLE, AX 	;AN000;save handle
 
 ;;;;;	CALL	CHK_T_RES_DEVICE	; SAR check target handle is a reserved dev
@@ -2294,21 +2343,198 @@ QUICK_EXIT:	;AN000;
 
 EXTENDED_ERROR_HANDLER ENDP;AN000;
 ;
-CLOSE_DELETE_FILE PROC NEAR;AN000;
-;when writing error occurs, then this routine is called to
-;clean up the troubled target file.
-;INPUT: DS - buffer seg
-;	ES - data seg
+first_name proc near
+        mov word ptr [si+5],3030h
+        mov byte ptr [si+7],'0'
+        ret
+first_name endp
 
-	MOV	BX, ES:T_HANDLE 	;AN000;close target file
-	PUSH	DS			;AN005;SAVE THE BUFFER PTR
-	PUSH	ES			;AN005;WE NEED THE DATA PTR
-	POP	DS			;AN005;DS = THE DATA PTR
-	CALL	CLOSE_A_FILE;AN000;
-	POP	DS			;AN005;DS = THE BUFFER PTR AGAIN
-	LEA	DX, DS:target_drv_let	;AN000;target drv, filename
-	CALL	DELETE_A_FILE		;AN000;delete it
-	RET		    ;AN000;
+next_name proc near
+        push di
+        push cx
+        lea di,[si+7]
+        mov cx,3
+next_digit:
+        inc byte ptr [di]
+        cmp byte ptr [di],'9'
+        jbe name_ready
+        mov byte ptr [di],'0'
+        dec di
+        loop next_digit
+        stc
+        jmp short name_done
+name_ready:
+        clc
+name_done:
+        pop cx
+        pop di
+        ret
+next_name endp
+
+discard_stage proc near
+        cmp stage_owned,0
+        je discard_done
+        cmp stage_open,0
+        je discard_name
+        mov bx,T_HANDLE
+        mov ah,3eh
+        int 21h
+        mov stage_open,0
+discard_name:
+        lea dx,stage_name
+        mov ah,41h
+        int 21h
+        mov stage_owned,0
+discard_done:
+        ret
+discard_stage endp
+
+; DS is the copy header, ES is DATA. Rename the closed sibling into place.
+install_stage proc near
+        push ds
+        push es
+        mov dx,OFFSET TARGET_DRV_LET
+        mov ax,4300h
+        int 21h
+        jnc save_original
+        cmp ax,2
+        jne publish_failed
+        call publish_name
+        jmp short publish_done
+save_original:
+        test cx,11h
+        jnz publish_failed
+        lea si,backup_name
+        push ds
+        push es
+        pop ds
+        call first_name
+choose_backup:
+        mov dx,si
+        mov ax,4300h
+        int 21h
+        jc backup_available
+        call next_name
+        jnc choose_backup
+        pop ds
+        jmp short publish_failed
+backup_available:
+        pop ds
+        cmp ax,2
+        jne publish_failed
+        mov dx,OFFSET TARGET_DRV_LET
+        mov di,si
+        mov ah,56h
+        int 21h
+        jc publish_done
+        call publish_name
+        jc restore_original
+        push es
+        pop ds
+        lea dx,backup_name
+        mov ah,41h
+        int 21h
+        jmp short publish_done
+restore_original:
+        push ds
+        push es
+        pop ds
+        pop es
+        lea dx,backup_name
+        mov di,OFFSET TARGET_DRV_LET
+        mov ah,56h
+        int 21h
+        jnc publish_failed
+        ; DS is DATA, ES is the header. Save the original name before unwind.
+        push ds
+        push es
+        pop ds
+        pop es
+        mov si,OFFSET FILENAME_FOUND
+        lea di,recovery_file
+        mov cx,13
+        cld
+        rep movsb
+publish_failed:
+        stc
+publish_done:
+        pop es
+        pop ds
+        ret
+install_stage endp
+
+; Both renames failed. Stop installation after normal copy cleanup so a retry
+; cannot hide the retained backup. Names may contain '$', so use handle I/O.
+recovery_exit:
+        call RESTORE_INT_24
+        CLEAR_SCREEN2
+        lea dx,recovery_msg
+        call recovery_write
+        lea si,recovery_file
+        call recovery_path
+        lea dx,backup_msg
+        call recovery_write
+        lea si,backup_name+2
+        call recovery_path
+        lea dx,line_end
+        call recovery_write
+        jmp INVALID_SELECT
+
+recovery_path proc near
+        lea dx,T_DRV_PATH
+        call recovery_write
+        cmp byte ptr [di-1],'\'
+        je recovery_basename
+        lea dx,path_sep
+        call recovery_write
+recovery_basename:
+        mov dx,si
+        ; Fall through to write the basename.
+recovery_path endp
+
+; Write DS:DX to stderr and leave DI at its terminator.
+recovery_write proc near
+        mov di,dx
+recovery_length:
+        cmp byte ptr [di],0
+        je recovery_output
+        inc di
+        jmp short recovery_length
+recovery_output:
+        mov cx,di
+        sub cx,dx
+        mov bx,2
+        mov ah,40h
+        int 21h
+        ret
+recovery_write endp
+
+publish_name proc near
+        push ds
+        push es
+        push ds
+        push es
+        pop ds
+        pop es
+        lea dx,stage_name
+        mov di,OFFSET TARGET_DRV_LET
+        mov ah,56h
+        int 21h
+        jc publish_return
+        mov stage_owned,0
+publish_return:
+        pop es
+        pop ds
+        ret
+publish_name endp
+
+CLOSE_DELETE_FILE PROC NEAR
+        push ds
+        push es
+        pop ds
+        call discard_stage
+        pop ds
+        ret
 CLOSE_DELETE_FILE ENDP;AN000;
 ;
 ;

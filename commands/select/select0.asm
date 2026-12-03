@@ -275,6 +275,7 @@ AGROUP GROUP CODE,CODE_FAR,DATA,PARSER,SERVICE,SELECT,OUR_STACK,ZSEG  ;AN000;
 	PUBLIC	INSTALL 					;AN000;
 	PUBLIC	SYSDISPMSG					;AN000;
 	PUBLIC	EXIT_SELECT					;AN000;
+	PUBLIC  INVALID_SELECT
 	PUBLIC	EXIT_SELECT2					;AN000;
 	PUBLIC	INITIALIZATION					;AN000;
 	PUBLIC	ABORT_SELECT					;AN000;
@@ -331,6 +332,9 @@ EXIT_SELECT:							;AN000;
 	   CLEAR_SCREEN2					;AN000;JW
 	.ENDIF							;AN000;
 								;
+	jmp short EXIT_SELECT2
+INVALID_SELECT:
+	MOV CS:exit_status,1
 EXIT_SELECT2:							;AN000;
 								;
 	DEALLOCATE_MEMORY					;AN000;free up allocated segment
@@ -340,7 +344,8 @@ EXIT_SELECT2:							;AN000;
 	   MOV	   SS,AX					;AN000;
 	   MOV	   SP,OLD_STACK_OFF				;AN000;
 	   CALL    CURSORON					;AN000;
-	   MOV	   AX,4C00H					;AN000;
+	   MOV        AH,4Ch
+	   MOV     AL,CS:exit_status					;AN000;
 	   INT	   21H						;AN000;
 	 .ELSE							;AN000;
 ABORT_SELECT:							;AN000;exit without handling allocated memory
@@ -349,9 +354,10 @@ ABORT_SELECT:							;AN000;exit without handling allocated memory
 	   MOV	   SS,AX					;AN000;
 	   MOV	   SP,OLD_STACK_OFF				;AN000;
 	   CALL    CURSORON					;AN000;
-	   MOV	   AX,4C00H					;AN000;
+	   MOV        AX,4C01h					;AN000;
 	   INT	   21H						;AN000;
 	.ENDIF							;AN000;
+exit_status db 0
 INSTALL ENDP							;AN000;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;

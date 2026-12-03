@@ -1327,7 +1327,11 @@ SAVE_PRINTER_PARAMS_ROUTINE  ENDP		;AN000;
 ;****************************************************************************
 PUBLIC	 DISPLAY_MESSAGE_ROUTINE		;AN000;
 DISPLAY_MESSAGE_ROUTINE PROC FAR		;AN000; AX already contains the message number
-    MOV  BX, -1 				;AN000; HANDLE -1 ==> USE ONLY DOS FUNCTION 1-12
+    MOV  BX, -1
+    CMP  AX,6                      ; invalid command line
+    JNE  select_msg_handle
+    MOV  BX,2
+select_msg_handle:                 ; HANDLE -1 ==> USE ONLY DOS FUNCTION 1-12
     MOV  SI, 0					;AN000; SUBSTITUTION LIST
     MOV  CX, 0					;AN000; SUBSTITUTION COUNT
     MOV  DL, 00 				;AN000; DOS INT21H FUNCTION FOR INPUT 0==> NO INPUT

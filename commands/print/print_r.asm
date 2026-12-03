@@ -145,7 +145,6 @@ COMDISP 		LABEL WORD	; Communications dispatch table
 			DW   OFFSET CodeR:CanAll
 			DW   OFFSET CodeR:QSTAT
 			DW   OFFSET CodeR:EndStat
-			DW   OFFSET CodeR:QSTATDEV
 
 query_list		label word
 
@@ -1061,6 +1060,19 @@ INST_REQ:
    iret
 
 PSPDISP:
+   ; A printer driver can query us inside its interrupt routine.
+   ; Read the queue directly, without calling DOS or the device.
+   cmp al,6
+   jne normal_dispatch
+   xor ax,ax
+   cmp byte ptr cs:[FileQueue],0
+   jne active_device
+   jmp clear_return
+active_device:
+   mov ax,error_queue_full
+   lds si,cs:[listdev]
+   jmp setcret
+normal_dispatch:
 
    cmp	[BUSY],0
    jz	SETCBUSY
@@ -1081,7 +1093,7 @@ setcret:
 SETCBUSY:
 
    XOR	AH,AH
-   CMP	AX,6				; check function within valid range
+   CMP	AX,5				; check function within valid range
    Jbe	GoForIt
    mov	ax,error_invalid_function
    jmp	setcret
@@ -1136,6 +1148,7 @@ $$IF37:
    pop	es
    pop	di				;G
    jc	setcret
+clear_return:
    push bp
    mov	bp,sp
    and	word ptr [bp+6],NOT f_Carry
@@ -1166,34 +1179,6 @@ QSTAT:
    clc
 
    ret
-					;---------------------------------------
-					;--- Return pointer to device ---
-					;     --- driver if active ---
-					;---------------------------------------
-QSTATDEV:
-
-   ASSUME DS:CodeR,ES:nothing
-
-   xor	ax,ax				;g assume not busy
-   mov	[QueueLock],1			;g lock the print queue
-   call PSTAT				;g Tweek error counter
-   cmp	byte ptr FileQueue,0		;g is there anything in the queue?
-   clc					;g
-   jz	qstatdev_end			;g no - just exit
-   mov	ax,error_queue_full		;g yes - set error queue full
-   mov	si,word ptr [listdev+2] 	;g get segment of list device
-   push bp				;g
-   mov	bp,sp				;g  0	 2   4
-   mov	[bp+2+2],si			;g <BP><RET><DS> seg of device to DS
-   pop	bp				;g
-   mov	si,word ptr [listdev]		;g offset of device to SI
-   stc					;g
-
-qstatdev_end:				;g
-
-   mov	[QueueLock],0			;g unlock the print queue
-   ret					;g
-
    BREAK <Resident Code: EndStat>
 
 					;---------------------------------------

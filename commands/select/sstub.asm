@@ -18,7 +18,7 @@ CODE	 SEGMENT PARA  PUBLIC 'CODE'            ;AN000;
 MAIN	 PROC	 FAR				;AN000;
 BEGIN:	 JMP	 A0				;AN000;
 
-prognm	 DB	 "SELECT.EXE",0      ;AN000; EXEC this program
+prognm	 DB	 "A:\SELECT.EXE",0      ;AN000; EXEC this program
 
 execparm DW	0		;AN000; environment string
 	 DW	 80H		 ;AN000; command string offset
@@ -78,6 +78,7 @@ DSKTOK: 			 ;AN000;
 	 MOV	 BX,AX		 ;AN000; set up call
 	 MOV	 AH,4AH 	 ;AN000; setblock function code
 	 INT	 21H		 ;AN000; issue function to free memory
+	 JC      launch_failed
 
 ; EXEC the main program
 
@@ -90,6 +91,21 @@ DSKTOK: 			 ;AN000;
 	 MOV	 BX,OFFSET execparm ;AN000; get a pointer to the program parms
 	 MOV	 AX,4BH*256	 ;AN000; get function code - load & execute
 	 INT	 21H		 ;AN000; exec SELECT
+	 JC      launch_failed
+	 MOV     AH,4Dh
+	 INT     21h
+	 OR      AL,AL
+	 JNZ     child_done
+	 CMP     AH,1            ; Ctrl-Break or critical-error termination
+	 JE      launch_failed
+	 CMP     AH,2
+	 JE      launch_failed
+child_done:
+	 MOV     AH,4Ch
+	 INT     21h
+launch_failed:
+	 MOV     AX,4C01h
+	 INT     21h
 EXIT:				 ;AN000;
 	 MOV	 AX,4C00H	 ;AN000;
 	 INT	 21H		 ;AN000;

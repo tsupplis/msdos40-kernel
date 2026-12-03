@@ -83,7 +83,7 @@ CSEG	SEGMENT PARA PUBLIC 'CODE'                                                 
 	ASSUME CS:CSEG								    ;AN000;
 
 
-EXTRN	INVOKE:NEAR								    ;AN000;
+EXTRN	IVK_PROCESS_CONT:NEAR								    ;AN000;
 EXTRN	BUF0:BYTE								    ;AN000;
 EXTRN	BUF1:BYTE								    ;AN000;
 EXTRN	BUF2:BYTE								    ;AN000;
@@ -232,7 +232,7 @@ UNLOCK_CP      PROC  NEAR							    ;AN000;
 		     LEA    DI,INVOKE_BLOCK	  ;				    ;AN000;
 		     MOV    CS:[BX].RH_PTRO,DI	  ;				    ;AN000;
 		     MOV    CS:[BX].RH_PTRS,ES	  ;				    ;AN000;
-		     CALL   INVOKE		  ;				    ;AN000;
+		     CALL   IVK_PROCESS_CONT		  ;				    ;AN000;
 		     .IF <AL NE ZERO>		  ; error on invoke?		    ;AN000;
 		       MOV    AX,ONE		  ; yes...change the active..	    ;AN000;
 		       CALL   FIND_ACTIVE_CP	  ; to inactive.		    ;AN000;
@@ -306,7 +306,7 @@ LOCK_CP        PROC   NEAR							    ;AN000;
 		     MOV    CS:[BX].RH_PTRO,DI	;				    ;AN000;
 		     MOV    CS:[BX].RH_PTRS,ES	;				    ;AN000;
 		     PUSH   DX			;				    ;AN000;
-		     CALL   INVOKE		;				    ;AN000;
+		     CALL   IVK_PROCESS_CONT		;				    ;AN000;
 		     POP    DX			;				    ;AN000;
 		     .IF <AL NE ZERO>		; error on invoke?		    ;AN000;
 		       STC			; yes...set error flag. 	    ;AN000;

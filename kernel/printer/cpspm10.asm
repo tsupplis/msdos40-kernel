@@ -45,6 +45,7 @@ INCLUDE CPSPEQU.INC			;;
 PUBLIC	PRINTER_DESC_NUM		;;
 PUBLIC	PRINTER_DESC_TBL		;;
 PUBLIC	INIT_CHK,TABLE,DEVICE_NUM	;; WGR						 ;AN000;
+PUBLIC  IVK_PROCESS_CONT
 PUBLIC	INVOKE				;; WGR						 ;AN000;
 PUBLIC	BUF0,BUF1,BUF2,BUF3		;; WGR						 ;AN000;
 PUBLIC	HARD_SL1,RAM_SL1		;;
@@ -3816,19 +3817,27 @@ CHECK_PRINT_ACTIVE	PROC		;G;
 	PUSH	ES			;G;
 					;G;
 	MOV	DI,BUF.DEV_HDRS 	;G; SETUP ES: = ACTIVE DEVICE SEGMENT
-	MOV	ES,DI			;G;		  &
-	MOV	DI,BUF.DEV_HDRO 	;G; SETUP DI: = ACTIVE DEVICE OFFSET
+	MOV	ES,DI			;G;
 					;G;
 	MOV	AX,0106H		;G; PRINT (GET LIST DEVICE)
-	CLC				;G;
+	CLC
+	INT     2Fh
 	JNC	CPA_5			;G; CY=0 IF NOT LOADED/NOT ACTIVE
 					;G;
-	CMP	SI,DI			;G; ES:DI POINTS TO THE ACTIVE DEVICE
-	JNE	CPA_5			;G;
-	MOV	SI,DS			;G;
-	MOV	DI,ES			;G;
-	CMP	SI,DI			;G;
-	JNE	CPA_5			;G;
+        mov ax,ds
+        mov di,es
+        cmp ax,di
+        jne CPA_5
+        cmp si,BUF.DEV_HDRO
+        je  active_printer
+        ; PRN and LPT1 are two headers for the same physical printer.
+        cmp BUF.DEV_HDRO,offset DEV_HDR1
+        ja  CPA_5
+        cmp si,offset DEV_HDR1
+        je  active_printer
+        cmp si,offset DEV_HDR0
+        jne CPA_5
+active_printer:
 	STC				;G; OTHERWISE, THIS DEVICE IS PRESENTLY
 	JMP	CPA_6			;G; UNDER PRINT!!!  PREVENT DATASTREAM
 					;G; CONFLICT IN THIS CASE.

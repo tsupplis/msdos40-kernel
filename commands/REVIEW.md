@@ -403,3 +403,44 @@ The large-FAT regression in `test/check_chkdsk` exercises both utilities against
 | Medium | Country identity for code page 437 | The Japanese, Korean, PRC and Taiwanese records previously shared US country ID 1. They retain their CP437 formatting defaults and now carry their own country IDs. DOS returned 81, 82, 86 and 88 respectively. | CLOSED |
 
 The full DOS suite passed all 90 jobs with zero failures or skips. Root `make check` passed. The packaged NLSFUNC.EXE, REPLACE.EXE, RECOVER.COM and COUNTRY.SYS matched the tested build outputs byte for byte.
+
+## SHARE
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Unsupported multiplex requests (`gshare2.asm`, `Freeze`) | Unclaimed low-numbered subfunctions now chain to the previous multiplex handler. Source inspection verified the self-loop was removed. | CLOSED |
+| Medium | Resident environment (`gshare2.asm`, `SHAREINIT`) | The installer clears the PSP field after DOS releases the environment. The DOS memory probe found a zero environment segment in the resident PSP. | CLOSED |
+| Medium | Documented lock limit (`gshare2.asm`, `ShComndParse`, and DOSHELP) | DOSHELP now documents the minimum and default of 20. Separate DOS boots verified the existing limits of 20 for `/L:1` and 21 for `/L:21`. | CLOSED |
+
+Bare SHARE installed successfully. An invalid switch wrote to stderr and returned failure. The existing GW-BASIC SHARE regression matched all three reference cases.
+
+## PRINT
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| Medium | Failure exit status (`print_t.asm`, transient exit) | PRINT retains a request failure through queue reporting and resident installation. An invalid switch and a missing file both returned failure. Installation, a valid submission, and cancellation returned zero. | CLOSED |
+| Medium | Resident environment (`print_t.asm`, initialization) | PRINT clears the PSP field after DOS releases the environment. The resident PSP probe verified a zero environment segment. | CLOSED |
+
+Bare PRINT accepted Enter for its default PRN device. A subsequent bare invocation reported the empty queue. A valid file was queued, and `/T` emptied the queue.
+
+## SELECT
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Replacing an existing installation file (`mod_copy.asm`, `CREATE_A_FILE` and `WAF_DISKFULL`) | The internal copy routine writes a create-new sibling, closes it, then renames it into place with rollback. A diagnostic entry linked to the production copy object preserved the original bytes on a full disk and a failed installation rename. A successful 8 KiB replacement matched its source and an occupied temporary name survived. | CLOSED |
+| High | Counting an unfinished copy (`mod_copy.asm`, `WFB_WRITE`) | The internal copy routine checks timestamp and close before publication or counting the file. Injecting each failure through DOS returned failure, preserved the original bytes and left no owned temporary file. | CLOSED |
+| High | Installation media selection (`sstub.asm`, `CHECK_DISKETTE` and EXEC) | The launcher probes and executes the absolute A: installation path. With B: current and distinct diagnostic children on both drives, the launcher returned the A: child’s status of 7. | CLOSED |
+| Medium | Failure status and output (`sstub.asm`, `select1.asm` and `select0.asm`) | The launcher propagates child status and checks DOS resize and EXEC errors. Direct SELECT.EXE with invalid arguments returned failure and sent its diagnostic to stderr with redirected stdout empty. | CLOSED |
+| Medium | Recovery after a failed rollback (`mod_copy.asm`, `restore_original`) | SELECT stops after copy cleanup, writes the destination and actual backup paths to stderr, and returns failure. With SEL000.BAK occupied, the packaged installer identified C:\CONFIG.400 and C:\SEL001.BAK. The backup contained the original bytes. | CLOSED |
+| Medium | Repeatable copy failure coverage (`test/check_install`) | The installer regression injects one or two rename failures on disposable hard disks. It checks the continue prompt after successful restoration, the recovery diagnostic and failure status after failed restoration, both original and unrelated file contents, and the remaining temporary and backup names. | CLOSED |
+
+The existing `test/check_install` regression passed a full installation from the 1.44 MB floppy, then booted the installed hard disk with DOS high and verified HELP. That regression launches SELECT.EXE directly.
+
+## PRINTER.SYS
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| Medium | Hardware code-page numbers (`parser.asm`, `PARSE_MAIN` and `PARSE_COMP`) | The scalar and list parsers validate the full numeric value before narrowing it. Two DOS boots rejected 65973 in scalar and list form. The 4201 control still prepared and selected page 437. | CLOSED |
+| Medium | PRINT activity check (`cpspm10.asm`, `CHECK_PRINT_ACTIVE`) | The driver queries the resident spooler before external code-page changes. PRINT answers from its queue without re-entering the printer driver. The DOS regression verified rejection during a print job and successful selection after cancellation. | CLOSED |
+
+With the documented 4201 configuration, MODE prepared, selected and reported code page 437. With no device argument, the driver supplied no code-page service on LPT1. SHARE, PRINT and SELECT displayed their DOSHELP topics through `/?`; `HELP PRINTER.SYS` displayed the driver topic. All five packaged binaries, including both SELECT entry points, matched the local build outputs byte for byte.

@@ -47,7 +47,7 @@ def qmp(guest, command, **arguments):
             raise RuntimeError(f"{command}: {reply['error']}")
 
 
-def run_select(guest, folder):
+def run_select(guest, folder, rollback):
     # Changes to the installer floppy (including SELECT's attribute changes)
     # are confined to a scratch copy. SELECT also asks for a blank work disk.
     if "QMP" not in json.loads(guest.stdout.readline()):
@@ -60,7 +60,18 @@ def run_select(guest, folder):
         qmp(guest, "pmemsave", val=0xb8000, size=4000, filename=str(screen_file))
         video = screen_file.read_bytes()
         screen = video[::2].decode("cp437")
+        if rollback == "B" and "ROLLBACK FAILED" in screen:
+            lines = [screen[i:i+80].rstrip() for i in range(0, 2000, 80)]
+            for expected in (r"SELECT: Unable to restore C:\CONFIG.400",
+                             r"Original file saved as C:\SEL001.BAK"):
+                if expected not in lines:
+                    raise RuntimeError(f"Missing recovery diagnostic {expected!r}: {lines}")
+            return
+        if rollback == "R" and "An error occurred while installing DOS." in screen:
+            return  # The installer received a copy failure and is offering to continue.
         if "Installation Complete" in screen:
+            if rollback:
+                raise RuntimeError("Installer completed despite an injected publication failure")
             return
         if "An error occurred" in screen or "Incorrect diskette" in screen:
             raise RuntimeError(screen)
@@ -91,7 +102,7 @@ def run_select(guest, folder):
     raise RuntimeError("SELECT timed out on\n" + "\n".join(screen[i:i+80] for i in range(0, 2000, 80)))
 
 
-def install(image, folder):
+def install(image, folder, rollback=None):
     boot = folder / "boot.img"
     shutil.copyfile(image, boot)
     scratch = folder / "input"
@@ -104,19 +115,62 @@ def install(image, folder):
 
     disk = folder / "hard.img"
     volume = prepare_disk(disk)
-    put(boot, "AUTOEXEC.BAT", b"@echo off\r\nfdisk /mbr\r\nselect.exe menu\r\n")
+    if read(boot, "SELECT.EXE") != (root / "commands/select/select.exe").read_bytes():
+        raise RuntimeError("Installation disk differs from the built SELECT.EXE")
+    if rollback:
+        probe = folder / "selren.com"
+        subprocess.run(["nasm", "-f", "bin", root / "test/selren.asm", "-o", probe], check=True)
+        put(boot, "SELREN.COM", probe.read_bytes())
+        put(volume, "CONFIG.400", b"original config")
+        put(volume, "SEL000.BAK", b"unrelated backup")
+        put(volume, "SEL000.TMP", b"unrelated temporary")
+        put(boot, "AUTOEXEC.BAT", ("@echo off\r\nfdisk /mbr\r\nselren " + rollback +
+            "\r\nselect.exe menu\r\nif errorlevel 1 echo ROLLBACK FAILED\r\n").encode("ascii"))
+    else:
+        put(boot, "AUTOEXEC.BAT", b"@echo off\r\nfdisk /mbr\r\nselect.exe BADARG >BAD.OUT\r\n"
+            b"if errorlevel 1 goto badargsok\r\necho success>BAD.RC\r\ngoto install\r\n"
+            b":badargsok\r\necho failure>BAD.RC\r\n:install\r\nselect.exe menu\r\n")
     subprocess.run(["mformat", "-C", "-f", "1440", "-i", folder / "work.img", "::"], check=True)
     qemu = ["qemu-system-i386", "-accel", "tcg", "-cpu", "486", "-m", "4", "-display", "none",
             "-monitor", "none", "-serial", "none", "-no-reboot", "-drive",
             f"if=none,id=hard,format=raw,file={disk}", "-device",
             "ide-hd,drive=hard,cyls=32,heads=16,secs=63,bios-chs-trans=none"]
+    if rollback:
+        qemu += ["-debugcon", f"file:{folder / 'faults.log'}"]
     with subprocess.Popen(qemu + ["-boot", "a", "-drive", f"if=floppy,format=raw,file={boot}",
                                   "-qmp", "stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as guest:
         try:
-            run_select(guest, folder)
+            run_select(guest, folder, rollback)
         finally:
             qmp(guest, "quit")
+
+    if rollback:
+        faults = (folder / "faults.log").read_bytes()
+        if faults != (b"F" if rollback == "R" else b"FF"):
+            raise RuntimeError(f"Unexpected SELECT rename fault count: {faults!r}")
+        files = set(subprocess.check_output(["mdir", "-a", "-b", "-i", volume, "::"]).splitlines())
+        siblings = {name for name in files if name.startswith(b"::/SEL") and
+                    name.endswith((b".TMP", b".BAK"))}
+        expected = {b"::/SEL000.BAK", b"::/SEL000.TMP"}
+        original = "CONFIG.400"
+        if rollback == "B":
+            expected.add(b"::/SEL001.BAK")
+            original = "SEL001.BAK"
+            if b"::/CONFIG.400" in files:
+                raise RuntimeError("Destination unexpectedly present after failed restoration")
+        if (siblings != expected or read(volume, original) != b"original config" or
+                read(volume, "SEL000.BAK") != b"unrelated backup" or
+                read(volume, "SEL000.TMP") != b"unrelated temporary"):
+            raise RuntimeError(f"Incorrect SELECT rollback contents ({rollback}): {files}")
+        print(f"PASS SELECT publication failure with rollback {'successful' if rollback == 'R' else 'failed'}",
+              flush=True)
+        return
+
+    bad_output = read(boot, "BAD.OUT")
+    bad_status = read(boot, "BAD.RC").strip() != b"failure"
+    if bad_output or bad_status:
+        raise RuntimeError(f"SELECT invalid arguments: stdout={bad_output!r}, returned success={bad_status}")
 
     for name, driver in (("HIMEM.SYS", "himem"), ("UMBS.SYS", "umbs")):
         expected = (root / "kernel" / driver / name.lower()).read_bytes()
@@ -141,5 +195,6 @@ def install(image, folder):
 image = Path(os.environ.get("IMG", root / "media/msdos40-1440.img"))
 work = root / "test/work"
 work.mkdir(exist_ok=True)
-with tempfile.TemporaryDirectory(dir=work) as tmp:
-    install(image, Path(tmp))
+for rollback in ("R", "B", None):
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        install(image, Path(tmp), rollback)

@@ -1884,8 +1884,7 @@ $$IF29:
 	   je   ContJ
 
 	       or   al,al		;    loop it any other value caus'     ;AC010;
-Freeze:
-	       jnz  freeze		;    no one should EVER issue this     ;AC010;
+	       jnz  ContJ		;    no one should EVER issue this     ;AC010;
 	       cmp  skip_check,1	; is skip_check set ?		       ;AN010;
 ;	       $if  e			; if it is			       ;AN011;
 	       JNE $$IF40
@@ -2363,6 +2362,8 @@ $$IF58:
        mov  es,ax
        mov  ah,dealloc
        int  21h
+       jc   $$IF60
+       mov  word ptr ds:[pdb_environ],0
 ;  $endif				; endif - > 0 deallocate memory        ;AC000;
 $$IF60:
 

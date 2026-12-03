@@ -302,11 +302,13 @@ PRT_TYPE       LABEL BYTE							    ;AN000;
 	       DW	NOVALS		   ; value list 			    ;AN000;
 	       DB	0		   ; no keyword/switch synonyms 	    ;AN000;
 
+CP_range db 1,1,1
+         dd 0,65535
 HWCP	       LABEL BYTE							    ;AN000;
 	       DW	8401H		   ; numeric or complex list (optional)     ;AN000;
 	       DW	0		   ; no functions			    ;AN000;
 	       DW	RESULT_BUF	   ; result				    ;AN000;
-	       DW	NOVALS		   ; no value checking done		    ;AN000;
+	       DW	CP_range		   ; no value checking done		    ;AN000;
 	       DB	0		   ; no keyword/switch synonyms 	    ;AN000;
 
 CP_PREPS       LABEL BYTE							    ;AN000;
@@ -346,7 +348,7 @@ HWCPS	       LABEL BYTE							    ;AN000;
 	       DW	8003H		   ; numeric, repeats allowed		    ;AN000;
 	       DW	0		   ; no functions			    ;AN000;
 	       DW	RESULT_BUF	   ; result				    ;AN000;
-	       DW	NOVALS		   ; no value checking done		    ;AN000;
+	       DW	CP_range		   ; no value checking done		    ;AN000;
 	       DB	0		   ; no keyword/switch synonyms 	    ;AN000;
 
 
