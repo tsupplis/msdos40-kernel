@@ -41,7 +41,7 @@ DRVLET1     db	    "A",0
 found	db	no
 done	db	no
 PSP_Segment dw	0
-ExitStatus db	0			;Errorlevel code		;AN000;
+ExitStatus db	1			;Errorlevel code		;AN000;
 
 					;
 BPB_Buffer A_DeviceParameters <>	;				;AN000;

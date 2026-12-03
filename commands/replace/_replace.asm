@@ -23,7 +23,8 @@ title	Critical error or control break exit
 ;-------------------------------------------------------------------
 RET_EXIT equ	4ch			; terminate				;AN000;
 CTLBRK	equ	3			; errorlevel return in al		;AN000;
-ABORT	equ	2			; if >=, retry				;AN000;
+FAIL_ALLOWED equ 08h			; bit 3 of AH on entry to INT 24h
+ABORT	equ	2			; DOS critical-error response				;AN000;
 XABORT	equ	1			; errorlevel return in al		;AN000;
 ;-------------------------------------------------------------------
 
@@ -31,6 +32,7 @@ XABORT	equ	1			; errorlevel return in al		;AN000;
 NULL	SEGMENT PARA PUBLIC 'BEGDATA'	;AN000;
 NULL	ENDS				;AN000;
 _DATA	SEGMENT PARA PUBLIC 'DATA'	;AN000;
+	extrn	_critical_failure:byte
 	extrn	_oldint24:dword 	;AN000;
 _DATA	ENDS				;AN000;
 CONST	SEGMENT WORD PUBLIC 'CONST'	;AN000;
@@ -48,6 +50,7 @@ DGROUP	GROUP	NULL, _DATA, CONST, _BSS, STACK ;AN000;
 _TEXT	segment para public 'CODE'	;AN000;
 	ASSUME	CS:PGROUP		;AN000;
 
+	extrn	_restore_append:near
 	extrn	_restore:near		;AN000;
 
 ;-------------------------------------------------------------------
@@ -57,6 +60,8 @@ vector	dd	0			;receives a copy of _oldint24		;AN000;
 
 _crit_err_handler proc near		;AN000;
 
+	push	bx
+	push	ax			; save allowed responses across the chained handler
 	pushf				; req by int24 handler			;AN000;
 	push	ax			; will use ax				;AN000;
 	push	ds			; will use ds				;AN000;
@@ -77,18 +82,31 @@ _crit_err_handler proc near		;AN000;
 
 	call	dword ptr vector	; invoke DOS err hndlr			;AN000;
 
-	cmp	al,ABORT		; what was the user's response          ;AN000;
-	jnge	retry			;					;AN000;
+	pop	bx
+	cmp	al,ABORT
+	jb	return_response
+	test	bh,FAIL_ALLOWED
+	jz	check_abort
+	push	ds
+	push	ax
+	mov	ax,dgroup
+	mov	ds,ax
+	ASSUME DS:DGROUP
+	mov	_critical_failure,1
+	pop	ax
+	pop	ds
+	ASSUME DS:NOTHING
+	mov	al,3			; let the interrupted DOS call fail and unwind
+return_response:
+	pop	bx
+	iret
 
-	mov	ax,(RET_EXIT shl 8)+XABORT ; return to DOS w/criterr error	;AN000;
-	call	call_restore		; restore user's orig append/x          ;AN000;
-; =================== this call does not return ===============
-
-retry:					;AN000;
-	ASSUME	DS:NOTHING
-	ASSUME	ES:NOTHING
-
-	iret				; user response was "retry"		;AN000;
+check_abort:
+	pop	bx
+	; DOS cannot resume this call. Restore APPEND without filesystem I/O.
+	mov	cx,offset _restore_append
+	mov	ax,(RET_EXIT shl 8)+XABORT
+	jmp	short call_restore
 
 _crit_err_handler endp			;AN000;
 
@@ -101,6 +119,7 @@ _ctl_brk_handler proc near		;AN000;
 	ASSUME	DS:NOTHING
 	ASSUME	ES:NOTHING
 
+	mov	cx,offset _restore
 	mov	ax,(RET_EXIT shl 8)+CTLBRK ; return to DOS w/ctlbrk error	;AN000;
 ;-------------------------------------------------------------------
 	call	call_restore		; restore user's orig append/x          ;AN000;
@@ -126,7 +145,7 @@ call_restore proc near
 	ASSUME	ES:DGROUP		;AN000;
 
 ;-------------------------------------------------------------------
-	call	_restore		; restore user's orig append/x          ;AN000;
+	call	cx			; cleanup selected by the interrupt handler          ;AN000;
 ;-------------------------------------------------------------------
 
 	pop	es

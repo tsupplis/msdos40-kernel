@@ -362,3 +362,44 @@ The original boot probe also confirmed that omitting `/D` registered no alias. T
 | Medium | Standalone XMS version (`umbs.asm`, `XMSrequest`) | Standalone UMBS previously returned AX=0000h. It now reports XMS 2.0 with no HMA. In the chained configuration the native HIMEM version, HMA, and extended-memory services remained available. | CLOSED |
 
 The existing `test/check_himem` regression exercises range rejection and the XMS interface on AT boots. Its discovery probe checks release and reuse with UMBS alone and with native HIMEM underneath.
+
+## NLSFUNC
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Country lookup across buffer refills | A refill could revisit a directory record and leave Taiwan/437 unreachable. NLSFUNC now refills at the current record's absolute offset. DOS function 6501h returned the requested country and code page for all 46 shipped pairs. | CLOSED |
+| Medium | Installation errors | Invalid switches previously returned success. The parser now sets a failing exit code. The regression checks an invalid switch and a missing data file with stdout redirected. | CLOSED |
+| Medium | Resident resource ownership | The installer now obtains its PSP from DOS, frees its environment and closes handles 0 through 4 before staying resident. A DOS probe located the installed interrupt handler's PSP and verified its environment pointer was zero and all five handle slots were closed after installation with redirected input. | CLOSED |
+| High | Short country-table reads | NLSFUNC checks the actual bytes read before consuming a record or copying a table. A country change publishes its tables after every requested read succeeds. Four cuts in a country file, spanning its header, country record, table list and payload, each returned a DOS error. A late table failure preserved the active US locale. A complete file switched to Japan/932 and supplied all 256 expected collation bytes. | CLOSED |
+| Medium | Returning to a single-byte country | Installing an empty DBCS table now writes the terminating zero pair used by INT 21h/6300h. The DOS regression verified both Japanese lead-byte ranges before switching to the US and an empty list afterward. The pre-fix executable retained the Japanese ranges. | CLOSED |
+
+The focused DOS regression is `test/check_nlsfunc`. It also exercises the COUNTRY.SYS generator. A separate boot with country 049 configured verified that bare NLSFUNC resolved all 46 pairs and a second installation returned 80.
+
+## REPLACE
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Existing destination on disk full | REPLACE previously deleted the original after a short write. It now writes a sibling, checks timestamp and close, and retains the original until the new name is installed. A floppy with 2,048 bytes free preserved the original when replacing it with an 8,192-byte file. Timestamp, close and installation-rename failures also preserved the original. The DOS tests cover read-only rollback, an occupied temporary name and successful `/A`, `/R` and `/S` copies. | CLOSED |
+| Medium | Missing-source diagnostic | An explicitly missing source now returns 2, names the file on stderr and leaves redirected stdout empty. | CLOSED |
+| High | Rollback inside the critical-error handler | REPLACE now lets a failed DOS call return before rolling back. The regression forced a real INT 24h on the installation rename. For both Abort and Fail, the rename returned an error, REPLACE exited with status 1, and the original survived with no temporary file. The pre-fix executable exited inside the handler. If DOS forbids Fail, the handler restores APPEND and terminates without attempting file rollback. | CLOSED |
+| Medium | APPEND state after a failed installation rename | Normal exits now restore APPEND through the common exit routine. A failed installation rename previously changed the APPEND status from B001h to 0000h. With the fix, DOS found a file through the configured APPEND directory both before and after the failed rename. | CLOSED |
+
+The focused DOS regression is `test/check_replace`. Replacing a file requires space for both the original and the staged copy until publication.
+
+## RECOVER
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Writing both copies of a large FAT | A multi-chunk transfer left the caller's buffer and count at the final chunk, corrupting the second FAT. The disk writer now preserves the original transfer parameters. Both disk routines return immediately on a failed intermediate chunk. After recovering a healthy 13-byte file on a volume with two 256-sector FATs, the entire disk matched its pre-run image byte for byte. | CLOSED |
+| Medium | Failure exit status | Initialization and recovery errors now survive cleanup. An empty invocation, an invalid switch and a nonexistent file each returned failure. The healthy file returned 0 and DOS reported all 13 bytes recovered. | CLOSED |
+
+The large-FAT regression in `test/check_chkdsk` exercises both utilities against the same volume geometry.
+
+## COUNTRY.SYS
+
+| Priority | Area | Finding and verification | Status |
+|---|---|---|---|
+| High | Publishing the generated file | MKCNTRY now checks creation, the byte count, close and rename before reporting success. It writes a sibling and retains any original until publication. Disk full, an occupied destination directory and a failed close each returned failure. An existing catalog survived the failed close, unrelated temporary and backup names were preserved, and a successful rebuild matched the packaged file byte for byte. | CLOSED |
+| Medium | Country identity for code page 437 | The Japanese, Korean, PRC and Taiwanese records previously shared US country ID 1. They retain their CP437 formatting defaults and now carry their own country IDs. DOS returned 81, 82, 86 and 88 respectively. | CLOSED |
+
+The full DOS suite passed all 90 jobs with zero failures or skips. Root `make check` passed. The packaged NLSFUNC.EXE, REPLACE.EXE, RECOVER.COM and COUNTRY.SYS matched the tested build outputs byte for byte.

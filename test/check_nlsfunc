@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Verify resident NLSFUNC queries and COUNTRY.SYS publication on DOS."""
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+run = subprocess.check_output
+
+with tempfile.TemporaryDirectory() as work:
+    folder = Path(work)
+    boot, disk = folder / "boot.img", folder / "data.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    data = (root / "kernel/country/country.sys").read_bytes()
+    assert run(["mtype", "-i", boot, "::COUNTRY.SYS"]) == data
+    assert run(["mtype", "-i", boot, "::NLSFUNC.EXE"]) == (root / "commands/nlsfunc/nlsfunc.exe").read_bytes()
+    run(["mformat", "-C", "-f", "1440", "-i", disk, "::"])
+    run(["mcopy", "-i", disk, root / "kernel/country/mkcntry.exe", "::"])
+    for name in ("nlsquery", "nlsowner", "nlsset", "xcpfault"):
+        program = folder / (name + ".com")
+        run(["nasm", "-f", "bin", root / ("test/" + name + ".asm"), "-o", program])
+        run(["mcopy", "-i", disk, program, "::"])
+
+    def put(name, content):
+        path = folder / name
+        path.write_bytes(content)
+        run(["mcopy", "-i", disk, path, "::"])
+
+    for name in ("CNTRY000.TMP", "CNTRY000.BAK"):
+        put(name, b"existing sibling")
+    directory, = struct.unpack_from("<I", data, 19)
+    count, = struct.unpack_from("<H", data, directory)
+    pairs = [struct.unpack_from("<HH", data, directory + 4 + 14*i) for i in range(count)]
+    assert count == len(set(pairs)) == 46
+    put("PAIRS.BIN", b"".join(struct.pack("<HH", *pair) for pair in pairs))
+    # Use Japan/932 for a nonresident table. Cut each file at an ordinary
+    # interrupted-write boundary (header, country record, table list, payload).
+    index = pairs.index((81, 932))
+    record = directory + 2 + 14*index
+    table, = struct.unpack_from("<I", data, record + 10)
+    payload, = struct.unpack_from("<I", data, table + 6)
+    put("ONE.BIN", struct.pack("<HH", *pairs[index]))
+    descriptors = dict((data[table+4+8*j], struct.unpack_from("<I", data, table+6+8*j)[0])
+                       for j in range(6))
+    collate = descriptors[6]+8
+    put("LATE.SYS", data[:descriptors[7]+10])
+    put("ACTIVE.BIN", struct.pack("<HH", 0xffff, 0xffff))
+    short = [20, record+10, table+6, payload+12]
+    for i, size in enumerate(short):
+        put(f"CUT{i}.SYS", data[:size])
+    batch = folder / "nls.bat"
+    lines = ["nlsfunc /Z >SW.OUT", "if not errorlevel 1 echo FAILED invalid switch",
+             r"nlsfunc B:\COUNTRY.SYS >NO.OUT", "if not errorlevel 1 echo FAILED missing file",
+             "B:", "md COUNTRY.SYS", "mkcntry >CREATE.OUT",
+             "if not errorlevel 1 echo FAILED occupied name", "rd COUNTRY.SYS",
+             "mkcntry", "if errorlevel 1 echo FAILED generator", "xcpfault C", "mkcntry >CLOSE.OUT",
+             "if not errorlevel 1 echo FAILED close", r"A:\NLSFUNC B:\COUNTRY.SYS <A:\CR.TXT",
+             "if errorlevel 1 echo FAILED install", "nlsowner", "if errorlevel 1 echo FAILED ownership",
+             "nlsquery <PAIRS.BIN >RESULT.BIN", "if errorlevel 1 echo FAILED queries",
+             "nlsset >COLLATE.BIN", "if errorlevel 1 echo FAILED collating table",
+             "copy LATE.SYS COUNTRY.SYS >NUL", "nlsset /S",
+             "if not errorlevel 1 echo FAILED incomplete country installed",
+             "nlsquery <ACTIVE.BIN >BEFORE.BIN", "mkcntry", "if errorlevel 1 echo FAILED rebuild",
+             ]
+    for i in range(len(short)):
+        lines += [f"copy CUT{i}.SYS COUNTRY.SYS >NUL", f"nlsquery <ONE.BIN >R{i}.BIN"]
+    lines += ["mkcntry", "if errorlevel 1 echo FAILED regenerate", "nlsset /S",
+              "if errorlevel 1 echo FAILED country change", "nlsquery <ACTIVE.BIN >AFTER.BIN",
+              "nlsset /U", "if errorlevel 1 echo FAILED lead-byte ranges after return to US", "A:"]
+    batch.write_text("\n".join(lines)+"\n")
+    guest = folder / "guest"
+    result = subprocess.run([root / "test/run_tests", batch], env=dict(os.environ, IMG=str(boot),
+              PCE_TEST_WORK=str(guest), PCE_TEST_FLOPPY_B=str(disk)), stdout=subprocess.PIPE)
+    out = result.stdout
+    assert result.returncode == 0, out.decode("cp437")
+    assert b"Injected XCOPY failure" in run(["mtype", "-i", guest/"b.img", "::CLOSE.OUT"])
+    result = run(["mtype", "-i", guest/"b.img", "::RESULT.BIN"])
+    assert run(["mtype", "-i", guest/"b.img", "::COLLATE.BIN"]) == data[collate:collate+258]
+    for name, pair in [("BEFORE", (1, 437)), ("AFTER", (81, 932))]:
+        active = run(["mtype", "-i", guest/"b.img", "::"+name+".BIN"])
+        assert struct.unpack_from("<HBHHH", active) == (0, 1, 38, *pair), (name, active)
+    assert len(result) == 43*count
+    for i, pair in enumerate(pairs):
+        error, tag, length, country, cp = struct.unpack_from("<HBHHH", result, i*43)
+        assert (error, tag, length, country, cp) == (0, 1, 38, *pair), pair
+    for i in range(len(short)):
+        result = run(["mtype", "-i", guest/"b.img", f"::R{i}.BIN"])
+        assert len(result) == 43 and int.from_bytes(result[:2], "little") != 0, i
+    assert run(["mtype", "-i", guest/"b.img", "::COUNTRY.SYS"]) == data
+    for name in ("CNTRY000.TMP", "CNTRY000.BAK"):
+        assert run(["mtype", "-i", guest/"b.img", "::"+name]) == b"existing sibling"
+    assert not run(["mtype", "-i", guest/"b.img", "::CREATE.OUT"])
+    assert not run(["mtype", "-i", guest/"boot.img", "::SW.OUT"])
+    print("PASS NLSFUNC resident resources, 46 country queries, short reads and COUNTRY.SYS generation")

@@ -1,5 +1,5 @@
-; One-shot DOS failure on XCOPY's current output. Track only a file opened
-; by Create New (the staged replacement); fault its timestamp, close or publish.
+; One-shot DOS failure on a staged output. Track DOS create-new and the
+; extended-open equivalent used by REPLACE, then fault finalization or rename.
 bits 16
 cpu 8086
 org 100h
@@ -12,8 +12,12 @@ hook:
         cmp byte [cs:mode],0
         je chain
         cmp ah,5bh
+        je created
+        cmp ax,6c00h
         jne check_timestamp
-        pushf
+        cmp dx,10h              ; create only if absent
+        jne check_timestamp
+created: pushf
         call far [cs:old]
         jc returned
         mov [cs:handle],ax

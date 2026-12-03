@@ -338,14 +338,13 @@ INVALID_DATA	 equ	13		     ;=L
 PAD_CHAR	 equ	' '                  ;AN000;
 BAD_INVOKE	 equ	65		     ;=E
 UPCASE_A	 equ	'A'
-BUFFSIZE	 equ	512 ;	      ;AC000;REDUCTION OF ORIGINAL (128 BYTES) TO STORE
-LOCATE_INFOTYPE  equ	18	      ;THE DEVICE LIST & THE OLD COUNTRY INFO
-CTL_BUFF	 equ	256 ;	      ;AC000;
-ID_TAG		 equ	8
-DATA_BUFF_LENG	 equ	(BUFFSIZE - CTL_BUFF)
-MAXBUFF_FIT	 equ	(BUFFSIZE - (CTL_BUFF + ID_TAG))
-DATA_N_ID	 equ	(CTL_BUFF + ID_TAG)
-SETCTY_LENG	 equ	38
+LOCATE_INFOTYPE  equ    18
+CTL_BUFF         equ    256
+ID_TAG           equ    8
+DATA_BUFF_LENG   equ    (ID_TAG + 2 + 256) ; tag, size, largest collating table
+BUFFSIZE         equ    (CTL_BUFF + DATA_BUFF_LENG + 2) ; whole far-pointer slots
+DATA_N_ID        equ    (CTL_BUFF + ID_TAG)
+SETCTY_LENG      equ    NEW_COUNTRY_SIZE
 ;SPACE		  equ	 ' '
 BACKSLASH	 equ	'\'
 PERIOD		 equ	'.'
@@ -395,7 +394,21 @@ SI_DOSLOCATE	dw	0
 DS_DOSLOCATE	dw	0
 SAVEDX		dw	0		;=FC  file offset
 SAVECX		dw	0		;=FC
-NOFFSET 	dw	2		;=FC
+CTL_END		dw	0		; first byte past this control read
+ ; SET requests stage all tables before changing DOS. A later failed read
+ ; leaves the active country and its tables consistent. GET uses NLS_BUFFER.
+TABLE_LIMIT	dw	0,SETCTY_LENG,128,128,128,46,256,16
+TABLE_STAGE	dw	0,offset stage_country,offset stage_upper,offset stage_lower
+		dw	offset stage_fileupper,offset stage_chars,offset stage_collate,offset stage_dbcs
+stage_country	db	SETCTY_LENG+2 dup (?)
+stage_upper	db	130 dup (?)
+stage_lower	db	130 dup (?)
+stage_fileupper	db	130 dup (?)
+stage_chars	db	48 dup (?)
+stage_collate	db	258 dup (?)
+stage_dbcs	db	18 dup (?)
+table_dest_off	dw	8 dup (?)
+table_dest_seg	dw	8 dup (?)
 CSIZE		dw	0
 CCODE		dw	0
 CPAGE		dw	0
@@ -647,6 +660,14 @@ TRANS_CTY_DATA	PROC	NEAR
 TRANSTART:
 		push	di			;save start of CTY/CP INFO
 						;get the size of the file
+		cmp	GET_EXT,1
+		je	start_lookup
+		mov	si,2*SetDBCS
+clear_dest:
+		mov	table_dest_seg[si],0
+		sub	si,2
+		jnz	clear_dest
+start_lookup:
 		xor	cx,cx			;clear cx to start at
 		xor	dx,dx			;at the beginning of the
 						;file
@@ -655,6 +676,10 @@ TRANSTART:
 		jmp	END_TRANS		;=G
 
 CHK_INFOTYPE:
+		cmp	ax,LOCATE_INFOTYPE+5
+		jae	header_complete
+		jmp	BAD_FILE
+header_complete:
 		add	si,LOCATE_INFOTYPE	;si > Country info type
 		cmp	byte ptr ds:[si],1	;only 1 type exist currently
 		je	GET_INFOIDS
@@ -663,10 +688,6 @@ GET_INFOIDS:
 		inc	si			;si > set to file offset
 		mov	dx,word ptr ds:[si]	;Get the Info file offset
 		mov	cx,word ptr ds:[si+2]	;Doubleword
-
-		mov	SAVEDX,dx		;=FC save offset
-		mov	SAVECX,cx		;=FC for more than 1 buffer
-		mov	NOFFSET,2		;=FC start from beginning
 
 		call	READ_CTLBUFF		;Read Info
 		jnc	COUNT_ENTRIES
@@ -679,26 +700,16 @@ COUNT_ENTRIES:
 		inc	si			;next word
 		inc	si			;si >  Entry info packet
 
-FIND_CTY:					;Search for CTY/CP combo
-
-		mov	ax,word ptr ds:[si]	;=FC get size of entry
-		add	ax,2			;=FC include length filed
-		add	NOFFSET,ax		;=FC look ahead
-		cmp	NOFFSET,CTL_BUFF-4	;=FC < (256 - 4)
-		jb	IN_BUFF 		;=FC
-		sub	NOFFSET,ax		;=FC restore to old offset
-		push	cx			;=FC save number of cntries
-		mov	cx,SAVECX		;=FC get file offset
-		mov	dx,SAVEDX		;=FC
-		add	dx,NOFFSET		;=FC update to the entry
-		adc	cx,0			;=FC beginning
-		mov	SAVECX,cx		;=FC save them for next use
-		mov	SAVEDX,dx		;=FC
-		call	READ_CTLBUFF		;=FC read next buffer in
-		jc	READERROR		;=FC read error occurs
-		pop	cx			;=FC restore number of cntries
-		mov	NOFFSET,0		;=FC a new beginning
-IN_BUFF:
+FIND_CTY:
+		or	cx,cx
+		jnz	have_country
+		jmp	BAD_FILE
+have_country:
+		mov	bp,12		; country entry payload through its far offset
+		call	CHECK_RECORD
+		jnc	country_ready
+		jmp	END_TRANS
+country_ready:
 
 		mov	dx,CPAGE
 		mov	ax,CCODE
@@ -718,8 +729,6 @@ NEXT_CTY:
 		mov	ALL_DONE,INVALID_DATA	;if it exits the loop	=J =L
 		jmp	FINDCTY_FAIL		;then no cp/cty match
 
-READERROR:	pop	cx			;=FC
-		jmp	END_TRANS		;=FC
 
 FOUND_CTY2:	mov	dx,word ptr ds:[si+4]	;=FC from now on,this is
 		mov	CPAGE,dx		;=FC the code page
@@ -737,6 +746,15 @@ NUM_ENTRY:
 
 SETDOSCTY_DATA:
 .REPEAT
+		or	cx,cx
+		jnz	have_table
+		jmp	BAD_FILE
+have_table:
+		mov	bp,6		; table ID and far offset
+		call	CHECK_RECORD
+		jnc	table_ready
+		jmp	END_TRANS
+table_ready:
 		 push	 di			 ;ES:DI -> DOS_COUNTRY_CDPG_INFO
 		 push	 si			 ;si -> current entry in Control buffer
 		 push	 cx			 ;save # of entry left
@@ -767,7 +785,9 @@ CHK_ID: 	cmp	al,INFO_ID		;check to see if the selected
 						;id is the same as the id in the
 						;ctrl buffer area
 
-		jne	SETDOSCTY_NEXT		;if not equal go search for the
+		je	id_matches
+		jmp	SETDOSCTY_NEXT
+id_matches:		;if not equal go search for the
 						;next information id
 
 		pop	cx			;Bingo!! Found it set counter
@@ -783,8 +803,10 @@ TRANSALL:
 
 
 
+		mov	es,DS_DOSLOCATE
 		call	GetDOSCTY_Dest		   ;get the address of destination in ES:DI
-		jc	SetDOSCTY_NEXT		   ;No matching data entry id in DOS
+		jnc	GET_ADDR
+		jmp	SETDOSCTY_NEXT		   ;No matching data entry id in DOS
 
 GET_ADDR:
 
@@ -794,24 +816,45 @@ GET_ADDR:
 
 
 SEEK_READ:
-
-		push	ax			   ;=A	save data id.
-		xor	bp,bp						;DOS 4200h function
-		CallInstall Lseek,multdos,40,<bx,cx,ds,es,di,si>,<si,di,es,ds,cx,bx>		 ;move ptr
-		pop	ax			   ;=A
-		jc	DATASEEKNREAD
-										     ;when ptr moved
-		mov	dx,offset NLS_BUFFER +CTL_BUFF							;set the buffer to the beginning of the
-										     ;data buffer area
-
-		mov	cx,DATA_BUFF_LENG					     ;set to number of bytes in the
-										     ;data buffer area
-		push	ax			   ;=A
-								       ;DOS 3fh
-		CallInstall Dosread,Multdos,41,<bx,cx,ds,es,di,si>,<si,di,es,ds,cx,bx>		 ;Read cx many bytes into the buffer
-		pop	ax			   ;=A
-		jc    DATASEEKNREAD
-
+		push	ax			; table ID
+		xor	bp,bp
+		CallInstall Lseek,multdos,40,<bx,cx,ds,es,di,si>,<si,di,es,ds,cx,bx>
+		jc	table_io_error
+		mov	dx,offset NLS_BUFFER + CTL_BUFF
+		mov	cx,DATA_BUFF_LENG
+		CallInstall Dosread,multdos,41,<bx,cx,ds,es,di,si>,<si,di,es,ds,cx,bx>
+		jnc	check_table
+table_io_error:
+		mov	ALL_DONE,al
+		pop	ax
+		jmp	short table_failed
+check_table:
+		mov	dx,ax			; actual bytes read, including tag and length
+		pop	ax
+		sub	dx,ID_TAG+2
+		jb	invalid_table
+		mov	si,offset NLS_BUFFER+DATA_N_ID
+		mov	cx,[si]
+		cmp	cx,dx
+		ja	invalid_table
+		cmp	ax,SetDBCS
+		ja	invalid_table
+		mov	bp,ax
+		shl	bp,1
+		cmp	cx,ds:TABLE_LIMIT[bp]
+		ja	invalid_table
+		cmp	al,SetCountryInfo
+		jne	IS_EXTENDED
+		cmp	cx,SETCTY_LENG
+		je	IS_EXTENDED
+invalid_table:
+		mov	ALL_DONE,INVALID_DATA
+table_failed:
+		pop	cx
+		pop	si
+		pop	di
+		stc
+		jmp	END_TRANS
 IS_EXTENDED:
 		cmp	GET_EXT,1
 		jne	CHK_OVERWRITE
@@ -836,8 +879,16 @@ CHK_OVERWRITE:					   ;=A
 		mov	word ptr ds:[NLS_BUFFER+CTL_BUFF + 12],ax  ;=FC
 
 DOS_MOVE:
-		call	CHK_ADJUST						     ;now check to see if the entire
-										     ;table fits
+		; BP indexes the descriptor for this validated table ID.
+		mov	ds:table_dest_off[bp],di
+		mov	ds:table_dest_seg[bp],es
+		mov	di,ds:TABLE_STAGE[bp]
+		mov	si,offset NLS_BUFFER+DATA_N_ID
+		mov	cx,[si]
+		add	cx,2
+		push	ds
+		pop	es
+		rep	movsb
 
 SETDOSCTY_NEXT:
 
@@ -852,31 +903,46 @@ SETDOSCTY_NEXT:
 
 		;Check for an invalid id
 		cmp	GET_EXT,1		;Check to see if a get_ext func 2 was issued
-		jne	CTLSEEKnREAD		;if not move on
+		jne	install_tables		;all SET records have been read
 		cmp	ID_CHECK,1		;if so check to see if an id was found
 		je	BAD_SETID		;if none was found report an error
 						;otherwise continue
 
 
+		jmp	short CTLSEEKnREAD
+install_tables:
+		mov	bp,2*SetDBCS
+install_next:
+		mov	ax,ds:table_dest_seg[bp]
+		or	ax,ax
+		jz	skip_table
+		mov	es,ax
+		mov	di,ds:table_dest_off[bp]
+		mov	si,ds:TABLE_STAGE[bp]
+		mov	cx,[si]
+		cmp	bp,2*SetDBCS
+		jne	install_length
+		or	cx,cx
+		jnz	install_length
+		mov	es:[di+2],cx		; INT 21h/6300h consumes a zero-terminated list
+install_length:
+		add	cx,2
+		rep	movsb
+skip_table:
+		sub	bp,2
+		jnz	install_next
 CTLSEEKnREAD:
 		clc				;=G
 		jmp	short END_TRANS 	;exit
 
 
 
-DATASEEKnREAD:
-		mov    ALL_DONE,al		;=J
-		pop	cx
-		pop	si
-		pop	di
-		jmp    short END_TRANS
-
 BAD_SETID:
 		mov	ALL_DONE,INVALID_FUNCTION  ;=J
 		jmp    short FINDCTY_FAIL	   ;=J
 
 BAD_FILE:
-		mov	ALL_DONE,INVALID_FUNCTION  ;=J
+		mov	ALL_DONE,INVALID_DATA  ;=J
 
 FINDCTY_FAIL:
 		stc
@@ -1024,96 +1090,65 @@ subttl read into control buffer
 page
 ;**************************READ_CTLBUFF*****************************************
 ;
-READ_CTLBUFF		proc	near
-;Move file pointer to CX:DX
-;Read 64 bytes into the control buffer.  Assume that the necessary data
-;is within that limit.
-;SI will be set to beginning of the offset my NLS_BUFFER hence DS:SI points to the control buffer.
-;Entry:  CX,DX offset from the start of the file where the read/write pointer
-;	 be moved.
-;	 BX - file handle
-;	 DS - buffer seg.
-;Return: The control data information is read into DS:0 - DS:0200.
-;	 CX,DX value destroyed.
-;	 Carry set if error in Reading file.
-;
-								    ;Function 4200h
+READ_CTLBUFF	proc near
+		mov	SAVEDX,dx
+		mov	SAVECX,cx
 		xor	bp,bp
-		CallInstall Lseek,multdos,40,<bx,cx,ds,es,di,si>,<si,di,es,ds,cx,bx>	;move pointer
-		jc	NO_SEEK1
-
-		mov	dx,offset NLS_BUFFER	  ;ds:dx -> control buffer
-		mov	si,dx			  ;index for the entire buffer
-						  ;read into the buffer function 3fh
-		mov	cx, CTL_BUFF		  ;XXX bytes. Size of the information
-		CallInstall Dosread,multdos,41,<bx,cx,dx,ds,es,di,si>,<si,di,es,ds,dx,cx,bx>	;should be less than XXX bytes.
-		jc	NO_READ1
-		jmp	short RICB_exit
-
-
-NO_SEEK1:
-		 mov	ALL_DONE,al		  ;=J
-		 jmp	short RICB_exit
-
-NO_READ1:
-		 mov	ALL_DONE,al		  ;=J
-
-RICB_exit:				  ;In this case 64 bytes
-		  ret
-
-READ_CTLBUFF	  endp
-;****************************END READ_CTLBUFF***********************************
-subttl check / adjust / move data into DOS buffer
-page
-;****************************CHK_ADJUST*****************************************
-CHK_ADJUST	PROC  NEAR
-
-		push	ax			;save info id
-		mov	si,offset NLS_BUFFER+DATA_N_ID		  ;start of buffer + tag id
-		mov	cx, word ptr ds:[si]	;get the length of the structure
-
-		inc	cx
-		inc	cx
-
-		cmp	cx,MAXBUFF_FIT
-		jbe	MOVE_DATA
-		push	cx
-		mov	cx,MAXBUFF_FIT
-		rep	movsb
-		pop	cx
-		sub	cx,MAXBUFF_FIT
-
-NEED_ADJUST:
-		mov	dx,offset NLS_BUFFER+CTL_BUFF		  ;reset to the beginning of the data buffer
-		mov	si,dx			;reset to the beginning of the data buffer
-		cmp	cx,DATA_BUFF_LENG	;check to see if it fits for the nth read
-		jbe	LAST_READ		;last portion fits
-		push	cx			;save how much is left to read
-		mov	cx,DATA_BUFF_LENG	;set to how much you read at one time
-
-		;read again					      ;function 3fh
-						      ;read into the data buffer
-		CallInstall Dosread,multdos,41,<bx,cx,dx,ds,es,di,si>,<si,di,es,ds,dx,cx,bx>  ;save the file handle
-		jc	ADJUST_END
-
-		rep	movsb			      ;move data into DOS area
-		pop	cx			      ;restore size remaining to
-		sub	cx,DATA_BUFF_LENG	      ;be read get new size
-		jmp	NEED_ADJUST			  ;must read agian
-
-LAST_READ:
-						      ;one more read 3f
-		 CallInstall Dosread,multdos,41,<bx,cx,dx,ds,es,di,si>,<si,di,es,ds,dx,cx,bx>
-		 jc	ADJUST_END
-
-MOVE_DATA:
-		rep	movsb			      ;move data into DOS area
-
-ADJUST_END:
-		pop	ax
+		CallInstall Lseek,multdos,40,<bx,cx,ds,es,di,si>,<si,di,es,ds,cx,bx>
+		jc	control_error
+		mov	dx,offset NLS_BUFFER
+		mov	si,dx
+		mov	cx,CTL_BUFF
+		CallInstall Dosread,multdos,41,<bx,cx,dx,ds,es,di,si>,<si,di,es,ds,dx,cx,bx>
+		jc	control_error
+		cmp	ax,2			; every control block starts with a word
+		jb	short_control
+		mov	CTL_END,si
+		add	CTL_END,ax
+		clc
 		ret
-CHK_ADJUST	ENDP
-;*******************************END CHK_ADJUST *********************************
+short_control:
+		mov	al,INVALID_DATA
+control_error:
+		mov	ALL_DONE,al
+		stc
+		ret
+READ_CTLBUFF	endp
+
+; DS:SI points to a length-prefixed record. BP is its minimum payload size.
+; Refill at the record's absolute offset only if it crosses the read boundary.
+CHECK_RECORD	proc near
+		call	record_fits
+		jnc	record_done
+		mov	dx,si
+		sub	dx,offset NLS_BUFFER
+		add	dx,SAVEDX
+		mov	ax,SAVECX
+		adc	ax,0
+		push	cx
+		push	bp
+		mov	cx,ax
+		call	READ_CTLBUFF
+		pop	bp
+		pop	cx
+		jc	record_done
+		call	record_fits
+		jnc	record_done
+		mov	ALL_DONE,INVALID_DATA
+record_done:	ret
+record_fits:
+		mov	ax,CTL_END
+		sub	ax,si
+		sub	ax,2
+		jb	record_short
+		cmp	ax,[si]
+		jb	record_short
+		cmp	[si],bp
+		ret
+record_short:	stc
+		ret
+CHECK_RECORD	endp
+
 subttl walk through device drivers and invoke
 page
 ;************************ WALK DEVICE DRIVERS **********************************
@@ -1418,28 +1453,28 @@ MAIN		PROC	FAR
 								;determine path of exit
 								;error or residency
 ;****************************** EXIT PROG *********************************************
-		  push	  ax			  ;AN004;save existing values
-		  push	  es			  ;
-		  xor	  ax,ax
-		  mov	  ax,es:[2ch]
-		  cmp	  ax,0
-		  je	  NO_FREEDOM
-		  mov	  es,ax
-		  mov	  ax,4900H		    ;AN004;make the free allocate mem func
-		  int	  21h			  ;
-
-NO_FREEDOM:
-		  pop	  es			  ;AN004;restore existing values
-		  pop	  ax			  ;
-
-       .IF <EXIT_STAY eq 1>			       ;Terminate and stay resident
-	     mov     bx,4		     ;1st close file handles
-	 .REPEAT
-	     mov  ah,3eh
-	     int  21h
-	     dec  bx
-	.UNTIL <BX eq 0>
-
+       .IF <EXIT_STAY eq 1>
+	     mov     ah,62h
+	     int     21h
+	     mov     es,bx
+	     mov     ax,es:[2ch]
+	     or      ax,ax
+	     jz      close_handles
+	     push    es
+	     mov     es,ax
+	     mov     ah,49h
+	     int     21h
+	     pop     es
+	     jc      close_handles
+	     mov     word ptr es:[2ch],0
+close_handles:
+	     mov     bx,5
+close_next:
+	     dec     bx
+	     mov     ah,3eh
+	     int     21h
+	     or      bx,bx
+	     jnz     close_next
 	     mov     ah,031h		     ;
 	     mov     dx,RES_PARASIZE	     ;paragraphs allocated
       .ELSE
@@ -1603,11 +1638,16 @@ RE_START:
 	MOV   AX,OLD_PTR	      ;AN003;Last locale of the end of a PARAM
 	SUB   CUR_PTR,AX		   ;AN003;Get the length via the PSP
 	MOV   SI,CUR_PTR
-	MOV   CX,SI		      ;AN003;Save it in CX to move in the chars
+	MOV   CX,SI
+	CMP   CX,63
+	JBE   error_name_fits
+	MOV   CX,63
+error_name_fits:
 	POP   AX		      ;AN003;Restore the PTR to the command line position
 
 	MOV   SI,OLD_PTR	      ;AN003;Last locale of the end of a PARAM
-	REP   MOVSB		      ;AN003;Move in the chars until no more
+	REP   MOVSB
+	MOV   BYTE PTR ES:[DI],0
 
 	LEA   DI,PATH_SPEC	      ;AN003;Set PTR to look at the STRING
 
@@ -1623,6 +1663,7 @@ RE_START:
 		   mov	   ds,PATHSEG		       ;AN003;
 		   mov	   si,OFFSET PARMLIST3	      ;AN003;
 		   call    SYSDISPMSG		      ;AN003;
+		   mov	   ERROR_CODE,1
 		   mov	   PARSE_ERR,1		      ;AN003;;PARSE ERROR OCCURED
 ;***CNS
 ;		.ELSE
@@ -1670,6 +1711,12 @@ RE_START:
 	  .WHILE <Filespec_PTR ne NULL> 		 ;load chars until no more
 						     ;AN000;
 						     ;AN000;
+		cmp	di,offset PATH_SPEC+63
+		jb	path_char_fits
+		pop	ds
+		mov	byte ptr es:[di],0
+		jmp	path_not_found
+path_char_fits:
 		mov	al,FILESPEC_PTR 		;AN000;
 		mov	byte ptr es:[di],al	     ;move value into pathspec and
 		inc	in_dex			     ;increment to next char position
@@ -1698,6 +1745,7 @@ RE_START:
 		clc				       ;ok-clear carry/exit
 		mov GOOD_PATH,1
 	    .ELSE
+		   path_not_found:
 		   mov	   ax,FNF		       ;AN000;
 		   mov	   cx,1 		     ; ;AN000;
 		   mov	   bx,STDERR		       ;AN000;

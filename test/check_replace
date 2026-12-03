@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Check REPLACE publication, rollback and error streams on disposable floppies."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+run = subprocess.check_output
+
+with tempfile.TemporaryDirectory() as work:
+    folder = Path(work)
+    boot, disk = folder / "boot.img", folder / "target.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    assert run(["mtype", "-i", boot, "::REPLACE.EXE"]) == (root/"commands/replace/replace.exe").read_bytes()
+    run(["mformat", "-C", "-f", "1440", "-i", disk, "::"])
+    run(["mmd", "-i", disk, "::DEST", "::DEST/SUB"])
+    original, payload = b"original destination\r\n", bytes(range(256))*32
+
+    def put(image, path, data):
+        file = folder / Path(path).name
+        file.write_bytes(data)
+        run(["mcopy", "-o", "-i", image, file, "::"+path])
+
+    for name in ("FULL.DAT", "SWAP.DAT", "OK.DAT", "STAMP.DAT", "CLOSE.DAT"):
+        if name not in ("STAMP.DAT", "CLOSE.DAT"):
+            put(boot, name, payload)
+        put(disk, "DEST/"+name, original)
+    put(disk, "DEST/SUB/OK.DAT", original)
+    put(disk, "DEST/RP0000.TMP", b"unrelated")
+    run(["mattrib", "-i", disk, "+r", "::DEST/SWAP.DAT", "::DEST/OK.DAT"])
+    for name in ("xcpfault", "repcrit"):
+        helper = folder / (name + ".com")
+        run(["nasm", "-f", "bin", root / ("test/" + name + ".asm"), "-o", helper])
+        run(["mcopy", "-i", boot, helper, "::"])
+    free = int(re.search(rb"([\d ]+) bytes free", run(["mdir", "-i", disk, "::"]))[1].replace(b" ", b""))
+    put(disk, "FILL.BIN", bytes(free-2048))
+    # Exercise the generator separately on the same full disk.
+    run(["mcopy", "-i", boot, root/"kernel/country/mkcntry.exe", "::"])
+    batch = folder / "replace.bat"
+    batch.write_text(r"""replace ABSENT.XYZ B:\DEST >MISS.OUT
+if errorlevel 3 echo FAILED missing status
+if not errorlevel 2 echo FAILED missing status
+replace FULL.DAT B:\DEST
+if not errorlevel 8 echo FAILED full status
+B:
+A:\MKCNTRY >A:\GEN.OUT
+if not errorlevel 1 echo FAILED full generator
+A:
+del B:\FILL.BIN
+replace OK.DAT B:\DEST
+if not errorlevel 1 echo FAILED read-only file
+append B:\DEST /X
+type RP0000.TMP >PRE.OUT
+xcpfault R
+replace SWAP.DAT B:\DEST /R
+if not errorlevel 1 echo FAILED rename error
+type RP0000.TMP >POST.OUT
+append ;
+copy FULL.DAT STAMP.DAT >NUL
+xcpfault T
+replace STAMP.DAT B:\DEST
+if not errorlevel 1 echo FAILED timestamp
+del STAMP.DAT
+copy FULL.DAT CLOSE.DAT >NUL
+xcpfault C
+replace CLOSE.DAT B:\DEST
+if not errorlevel 1 echo FAILED close
+del CLOSE.DAT
+replace OK.DAT B:\DEST /R /S >OK.OUT
+if errorlevel 1 echo FAILED replacement
+md B:\NEW
+replace OK.DAT B:\NEW /A
+if errorlevel 1 echo FAILED add
+""")
+    guest = folder/"guest"
+    result = subprocess.run([root/"test/run_tests", batch], env=dict(os.environ, IMG=str(boot),
+              PCE_TEST_WORK=str(guest), PCE_TEST_FLOPPY_B=str(disk)), stdout=subprocess.PIPE)
+    out = result.stdout
+    assert result.returncode == 0, out.decode("cp437")
+    assert out.count(b"Injected XCOPY failure") == 3 and b"No files found" in out and b"Insufficient disk space" in out
+    for name in ("MISS.OUT", "GEN.OUT"):
+        assert not run(["mtype", "-i", guest/"boot.img", "::"+name])
+    for name in ("PRE.OUT", "POST.OUT"):
+        assert run(["mtype", "-i", guest/"boot.img", "::"+name]) == b"unrelated", name
+    assert b"2 file(s) replaced" in run(["mtype", "-i", guest/"boot.img", "::OK.OUT"])
+    disk = guest/"b.img"
+    for path in ("DEST/FULL.DAT", "DEST/SWAP.DAT", "DEST/STAMP.DAT", "DEST/CLOSE.DAT"):
+        assert run(["mtype", "-i", disk, "::"+path]) == original
+    for path in ("DEST/OK.DAT", "DEST/SUB/OK.DAT", "NEW/OK.DAT"):
+        assert run(["mtype", "-i", disk, "::"+path]) == payload
+    for path in ("DEST/SWAP.DAT", "DEST/OK.DAT"):
+        assert b"R" in run(["mattrib", "-i", disk, "::"+path]).split(b"::")[0]
+    assert run(["mtype", "-i", disk, "::DEST/RP0000.TMP"]) == b"unrelated"
+    assert len(run(["mdir", "-a", "-b", "-i", disk, "::DEST/"]).splitlines()) == 7
+    assert set(run(["mdir", "-a", "-b", "-i", disk, "::"]).splitlines()) == {b"::/DEST/",b"::/NEW/"}
+    # At the second rename, DOS must unwind INT 24h before file rollback.
+    run(["mmd", "-i", boot, "::DEST"])
+    put(boot, "DEST/FULL.DAT", original)
+    batch.write_text("""REM @blank-b
+repcrit A
+if errorlevel 1 echo FAILED critical abort
+repcrit F
+if errorlevel 1 echo FAILED critical fail
+""")
+    critical = folder / "critical"
+    subprocess.run([root / "test/run_tests", batch], check=True,
+                   env=dict(os.environ, IMG=str(boot), PCE_TEST_WORK=str(critical), PCE_TEST_FLOPPY_B=""))
+    assert run(["mtype", "-i", critical/"boot.img", "::DEST/FULL.DAT"]) == original
+    assert run(["mdir", "-a", "-b", "-i", critical/"boot.img", "::DEST/"]).splitlines() == [b"::/DEST/FULL.DAT"]
+    print("PASS REPLACE disk full, rename rollback, /A, /R, /S, stderr and output cleanup")

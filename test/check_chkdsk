@@ -41,7 +41,31 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     assert b"1,024 bytes disk space freed" in output, output
     subprocess.run(["pce-img", "convert", "-q", "-O", "img", disk, raw], check=True)
     assert raw.read_bytes() == expected, "repair must change only the two orphan FAT entries"
-print("PASS CHKDSK repaired both 256-sector FATs and preserved every other byte")
+    print("PASS CHKDSK repaired both 256-sector FATs and preserved every other byte")
+
+    # On a healthy volume, recovering one file must leave both large FATs intact.
+    marker = folder / "good.txt"
+    marker.write_bytes(b"intact file\r\n")
+    subprocess.run(["mcopy", "-i", f"{raw}@@{start*512}", marker, "::GOOD.TXT"], check=True)
+    expected = raw.read_bytes()
+    recover_disk = folder / "recover.pimg"
+    subprocess.run(["pce-img", "convert", "-q", "-g", "240", "4", "17", "-O", "pimg",
+                    raw, recover_disk], check=True)
+    boot = Path(os.environ.get("IMG", root / "media/msdos40-1440.img"))
+    assert subprocess.check_output(["mtype", "-i", boot, "::RECOVER.COM"]) == (root/"commands/recover/recover.com").read_bytes()
+    bad_args = ["", " /Z", r" C:MISSING.XYZ <A:\CR.TXT"]
+    commands = []
+    for args in bad_args:
+        commands += ["recover"+args, "if errorlevel 2 echo FAILED high status",
+                     "if not errorlevel 1 echo FAILED low status"]
+    commands += [r"recover C:GOOD.TXT <A:\CR.TXT", "if errorlevel 1 echo FAILED recovery"]
+    batch.write_text("\n".join(commands) + "\n")
+    output = subprocess.check_output([root / "test/run_tests", batch, recover_disk],
+                                     env=dict(os.environ, PCE_TEST_WORK=str(folder/"recover")))
+    assert b"13 of 13 bytes recovered" in output and b"File not found" in output
+    subprocess.run(["pce-img", "convert", "-q", "-O", "img", recover_disk, raw], check=True)
+    assert raw.read_bytes() == expected, "RECOVER changed a healthy FAT16 volume"
+    print("PASS RECOVER status and byte-for-byte preservation of both 256-sector FATs")
 
 # Exercise directory writes independently of FAT writes. Stop after a failed
 # sector write so a subsequent write cannot commit a previously rejected entry.

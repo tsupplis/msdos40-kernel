@@ -963,6 +963,7 @@ $$IF48:
 	    jmp     rabort
 ;	$ENDIF				;fat could be read from disk	   ;AN000;bgb
 $$IF50:
+	mov	ExitStatus,0		; initialization and FAT read succeeded
 See_If_File:				;					;AN000;
 	lea	bx,fname_buffer 	;					;AC014;bgb
 	cmp	byte ptr [bx+1],':'	;if fname = 'a:' and.....		;ac020;bgb
@@ -980,7 +981,10 @@ $$IF52:
 $$EN52:
 
 
-int_23: sti				;allow interrupts			;an026;bgb
+	jmp	short recover_cleanup
+int_23:	mov	cs:ExitStatus,1
+recover_cleanup:
+	sti				;allow interrupts			;an026;bgb
 	lds	dx,cs:dword ptr [int_24_old_off]     ;point to old vector	   ;an026;bgb
 	mov	al,24h			;which interrupt to set?		;an026;bgb;AC000;
 	DOS_Call Set_Interrupt_Vector	;set vector to old			;an026;bgb;AC000;
@@ -994,7 +998,6 @@ int_23: sti				;allow interrupts			;an026;bgb
 aSSUME	DS:DG									;an026;bgb
 	call	rest_dir
 										;an026;bgb
-	mov	cs:ExitStatus,0 	   ; good return			   ;AC000;
 	jmp	[exitpgm]						       ;an026;bgb
 rabort:
 	ret				;Return to RECINIT for exit		;AC000;
@@ -1019,6 +1022,7 @@ recfil: lea	dx,fcb_copy		;   if (FCBOpen (FCB) == -1) {		;AC000;bgb
 	    mov     cx,FCB_Filename_Length ;Length of filename		   ;AN000;
 	    call    Change_Blanks	;Convert DBCS blanks to SBCS	;AN000;
 	    call    Build_String	;Build ASCIIZ string ending	;AN000;
+	    mov	cs:ExitStatus,1
 	    lea     dx,opnerr		; AC000;SM	printf (Can't open);    ;AC000;bgb
 	    call    display_interface	; AC000;bgb
 ;ecfil0: $ELSE				;   LastFat = 1; ;AN000;bgb
@@ -1031,6 +1035,7 @@ rexit1:     mov     ah,DISK_RESET
 	    call    wrtfat		; save the fat
 ;	    $IF     C			;Couldn't write it                       ;AN000;
 	    JNC $$IF57
+		mov	cs:ExitStatus,1
 		lea	dx,FATErrWrite	;Just tell user he is in deep!		;AC000;bgb
 		call	display_interface ;					;AN000;bgb
 ;	    $ELSE
@@ -1455,6 +1460,7 @@ step4a:     inc     filcnt		;   filcnt++;
 ;	    $IF     A			; yes - this is an error	       ;AN000;bgb
 	    JNA $$IF96
 direrr: 	dec	filcnt
+		mov	cs:ExitStatus,1
 		lea	dx,dirmsg	;						   ;AC000;bgb
 		call	display_interface ;					;an006;bgb
 		mov	exit_sw,true
@@ -1586,7 +1592,10 @@ step7:	mov	al,drive		;AN000;bgb
 	mov	es,table		;seg of dir area			;an005;bgb
 	call	Write_Disk
 ;	$IF	NC			;good write?				;an015;bgb
-	JC $$IF109
+	JNC root_written
+	mov	cs:ExitStatus,1
+	jmp	short $$IF109
+root_written:
 	    lea     dx,recmsg		    ;						      ;AC000;bgb
 	    mov     si,filcnt
 	    mov     rec_num,si
@@ -1598,6 +1607,7 @@ rexit2: mov	ah,DISK_RESET
 	call	wrtfat			; save the fat
 ;	$IF	C			;Couldn't write it              ;AN000;bgb         ;AN000;bgb
 	JNC $$IF111
+	    mov	cs:ExitStatus,1
 	    lea     dx,FATErrWrite	;Just tell user he is in deep!		;    ;AC000;bgb
 	    call    display_interface	;					;AN000;bgb
 ;	$ENDIF				;				;AN000;bgb	  ;AN000;bgb

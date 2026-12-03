@@ -60,37 +60,138 @@ mkcdif	proc	far
 	mov	ax,dseg 		; establish addressability
 	mov	ds,ax			;  for ds
 	mov	es,ax			;  and es
-	lea	dx,cdifname		; address of file name to create
-	xor	cx,cx			; attrib = normal file
-	mov	ah,3ch			; create function
-	int	21h			; create file
-	jnc	create_ok		; jump if create successful
-	lea	dx,crmsg
-	mov	cx,crmlen
-	jmp	wrt_msg
-create_ok:
-	mov	bx,ax			; save handle
-	mov	ah,40h			; write function
-	mov	cx,cdiend-cdinfo	; length of cdi
-	lea	dx,cdinfo		; address of cdi
-	int	21h			; write cdi file
-	cmp	ax,cx			; compare bytes written
-	jz	write_ok		; jump if write was successful
-	lea	dx,iomsg
-	mov	cx,iomlen
-	jmp	wrt_msg
-write_ok:
-	mov	ah,3eh			; close function
-	int	21h			; close cdi file
+	lea	dx,tempname
+	call	unused_name
+	jc	no_temp
+	xor	cx,cx
+	mov	ah,5bh			; create new, never truncate an unrelated file
+	int	21h
+	jnc	created
+no_temp:
+	jmp	create_error
+created:
+	mov	bx,ax
+	mov	ah,40h
+	mov	cx,cdiend-cdinfo
+	lea	dx,cdinfo
+	int	21h
+	jc	write_error
+	cmp	ax,cx
+	jne	write_error
+	mov	ah,3eh
+	int	21h
+	jnc	closed
+discard_output:
+	jmp	discard
+closed:
+	; DOS rename cannot replace an existing file. Keep the old copy until
+	; the closed output has its final name.
+	lea	dx,cdifname
+	mov	ax,4300h
+	int	21h
+	jnc	save_old
+	cmp	ax,2			; file not found
+	jne	discard_output
+	jmp	short publish
+save_old:
+	test	cx,11h			; preserve read-only files and directories
+	jnz	discard_output
+	lea	dx,backupname
+	call	unused_name
+	jc	discard
+	mov	di,dx
+	lea	dx,cdifname
+	mov	ah,56h
+	int	21h
+	jc	discard
+	inc	old_saved
+publish:
+	lea	dx,tempname
+	lea	di,cdifname
+	mov	ah,56h
+	int	21h
+	jc	restore_old
+	cmp	old_saved,0
+	je	success
+	lea	dx,backupname
+	mov	ah,41h
+	int	21h
+	jc	backup_error
+success:
 	lea	dx,succmsg
 	mov	cx,smlen
-wrt_msg:
 	mov	bx,1
+	call	print_msg
+	mov	ax,4c00h
+	int	21h
+write_error:
+	mov	ah,3eh
+	int	21h
+	jmp	short discard
+restore_old:
+	cmp	old_saved,0
+	je	discard
+	lea	dx,backupname
+	lea	di,cdifname
+	mov	ah,56h
+	int	21h
+	jnc	discard
+	lea	dx,tempname
+	mov	ah,41h
+	int	21h
+backup_error:
+	lea	dx,bakmsg
+	mov	cx,baklen
+	mov	bx,2
+	call	print_msg
+	lea	dx,newline
+	mov	cx,2
+	jmp	short failed
+discard:
+	lea	dx,tempname
+	mov	ah,41h
+	int	21h
+	lea	dx,iomsg
+	mov	cx,iomlen
+	jmp	short failed
+create_error:
+	lea	dx,crmsg
+	mov	cx,crmlen
+failed:
+	mov	bx,2
+	call	print_msg
+	mov	ax,4c01h
+	int	21h
+; Select a free sibling without consuming an existing temporary or backup.
+; DOS create-new and rename both recheck that the selected name is free.
+unused_name:
+	mov	ax,4300h
+	int	21h
+	jc	name_status
+	mov	si,dx
+	add	si,7
+	mov	cx,3
+next_digit:
+	inc	byte ptr [si]
+	cmp	byte ptr [si],'9'
+	jbe	unused_name
+	mov	byte ptr [si],'0'
+	dec	si
+	loop	next_digit
+	stc
+	retn
+name_status:
+	cmp	ax,2
+	je	name_free
+	stc
+	retn
+name_free:
+	clc
+	retn
+print_msg:
 	mov	ah,40h
 	int	21h
-	xor	al,al
-	mov	ah,4ch			; exit function
-	int	21h			; return to exec'ing program
+	retn
 mkcdif	endp
 cseg	ends
 ;
@@ -638,13 +739,17 @@ fi437_info	   label   word
 		ctable	<>
 		cinfo	<CID_FI,437,DATE_DMY,'m','k',,,,' ',,',',,'.',,'.',,3,2,HR24,,';'>
 ;
-jp437_info	   label   word
-ko437_info	   label   word
-pr437_info	   label   word
-ta437_info	   label   word
-us437_info	   label   word
+; Code page 437 shares formatting conventions while retaining country identity.
+info437 macro tablename,countryid
+tablename	label	word
 		ctable	<>
-		cinfo	<CID_US,437,DATE_MDY,'$',,,,,',',,'.',,'-',,':',,,2,HR12,,','>
+		cinfo	<countryid,437,DATE_MDY,'$',,,,,',',,'.',,'-',,':',,,2,HR12,,','>
+		endm
+		info437 jp437_info,CID_JP
+		info437 ko437_info,CID_KO
+		info437 pr437_info,CID_PR
+		info437 ta437_info,CID_TA
+		info437 us437_info,CID_US
 ;
 is862_info	   label   word
 		ctable	<>
@@ -2357,9 +2462,15 @@ cdiend		label	word
 ;
 cdifname equ	$
 	db	'COUNTRY.SYS',0
+tempname db 'CNTRY000.TMP',0
+old_saved db 0
+bakmsg db 'MKCNTRY: Original file saved as '
+backupname db 'CNTRY000.BAK',0
+baklen equ $-bakmsg-1
+newline db 13,10
 ;
 crmsg	equ	$
-	db	'Create failed',13,10
+	db	'MKCNTRY: Cannot create temporary output',13,10
 crmlen	equ	$-crmsg
 ;
 succmsg equ	$
@@ -2367,7 +2478,7 @@ succmsg equ	$
 smlen	equ	$-succmsg
 ;
 iomsg	equ	$
-	db	'I/O error writing COUNTRY.SYS',13,10
+	db	'MKCNTRY: Cannot publish COUNTRY.SYS',13,10
 iomlen	equ	$-iomsg
 dseg	ends
 ;

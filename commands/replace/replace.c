@@ -101,6 +101,9 @@
 /**************************************************************************/
 
 #include <showhelp.h>
+#include <stdio.h>
+#include <string.h>
+extern int _doserrno;
 #include "comsub.h"                                                            /* ;AN000;P DBCS functions */
 #include "dos.h"                                                               /* ;AN000;M Used for the REGS union */
 #include "replacep.h"                                                          /* ;AN000;P Parser structures */
@@ -238,15 +241,20 @@ struct noval novals = {0} ;                                                    /
 union REGS inregs, outregs ;                                                   /* ;AN000;P Define register variables */
 struct SREGS segregs ;                                                         /* ;AN000;  Segment regs for Int21 */
 
+/* Set by INT 24h when DOS can unwind the failed operation. */
+volatile unsigned char critical_failure;
+void restore(void);
+
 char append_installed    = FALSE ;                                             /* ;AN000;A ? */
 char attr_list[BUF]      = {0} ;                                               /* ;AN000;EA Buf for list of attributes */
 char cmdln_invalid[64]   = {0} ;                                               /* ;AN006; */
 char cmdln_switch[64]    = {0} ;                                               /* ;AN006; message, if needed     */
 char disk_full           = FALSE ;                                             /* RW Flag - Disk full on target */
-char ea_flag             = FALSE ;                                             /* ;AN000;EA */
 char errfname[MAX]       = {0} ;
-char errline[MAX]        = {0} ;
-char filename[MAX]       = {0} ;                                               /* RW Save area for filename being copied */
+/* The break handler calls restore() while a replacement is in flight. */
+static char pending[MAX], original[MAX], saved[MAX];
+static unsigned pending_handle = 0xffff, temp_number, original_attr;
+static int pending_owned, original_saved, readonly_cleared;
 char fix_es_reg[2]       = {0} ;                                               /* ;AN000;P Corrects es reg after type-"far" */
 char not_valid_input     = TRUE ;                                              /* ;AN000;M Flag for Y/N message */
 char only_one_valid_file = FALSE ;                                             /* ;AN000; Flag indicating valid filecount */
@@ -343,7 +351,6 @@ char *argv[] ;
   void putbyte() ;                                                             /* ;AC000; forward declaration */
   void putdword() ;                                                            /* ;AC000; forward declaration */
   void putword() ;                                                             /* ;AC000; forward declaration */
-  void restore() ;                                                             /* ;AN000; forward declaration */
   void set_appendx() ;                                                         /* ;AN000; forward declaration */
   void setup_crit_err() ;                                                      /* ;AN000; forward declaration */
   void setup_ctl_brk() ;                                                       /* ;AN000; forward declaration */
@@ -358,7 +365,6 @@ char *argv[] ;
   unsigned check_appendx() ;                                                   /* ;AN000; forward declaration */
   unsigned check_appendx_install() ;                                           /* ;AN000; forward declaration */
   unsigned dallocate() ;                                                       /* ;AN000; forward declaration */
-  unsigned dchmod() ;                                                          /* ;AN000; forward declaration */
   unsigned dclose() ;                                                          /* ;AN000; forward declaration */
   unsigned dcompare() ;                                                        /* ;AN000; forward declaration */
   unsigned dcreate() ;                                                         /* ;AN000; forward declaration */
@@ -447,7 +453,7 @@ char *argv[] ;
             cmdln_switch[index] = *(char *)inregs.x.si ;                       /* ;AN006; */
             index++ ;                                                          /* ;AN006; */
           }                                                                    /* ;AN006; */
-          strcpy(switch_buffer,rslt2.P_SYNONYM_Ptr) ;                          /* ;AN000;P Else copy switch into buf */
+          strcpy(switch_buffer,(char *)rslt2.P_SYNONYM_Ptr) ;                          /* ;AN000;P Else copy switch into buf */
           switch (switch_buffer[1])                                            /* ;AN000;P Verify which switch */
           {                                                                    /* ;AN000;P */
             case 'A'   :  if (!add)                                            /* ;AN000;P /A switch */
@@ -778,6 +784,7 @@ char *argv[] ;
 
   dfree(segment) ;
 
+  if (critical_failure) dexit(ERRLEVEL1);
   switch(status)
   {
     case 0  : break ;
@@ -804,7 +811,6 @@ char *argv[] ;
     else
       display_msg(MSG_SOMEREPL,(char *)&counted) ;                             /* ;AC000; %1 files replaced */
 
-  restore() ;                                                                  /* ;AN000; Cleanup before exit */
   dexit(status) ;
 }
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
@@ -820,6 +826,10 @@ unsigned filecount ;
   int      index ;
   unsigned status ;
   struct   filedata file ;
+  /* A published replacement can reappear later in the DOS directory search. */
+  unsigned char visited[(MAXMINUS1 + 8) / 8];
+
+  memset(visited,0,sizeof(visited));
 
   dta_save(dta_area,128) ;
   strcpy(subdirectory,target) ;
@@ -840,7 +850,9 @@ unsigned filecount ;
     else
     {
       index = findfile(files,&file,filecount) ;                                /* if there is a file and it  */
-      if ( (index >= 0) && ((file.attribute & SUBDIR) == 0) )                  /* is not a subdirectory name */
+      if ( (index >= 0) && ((file.attribute & SUBDIR) == 0) &&
+           !(visited[index / 8] & (1 << (index % 8))) ) {
+        visited[index / 8] |= 1 << (index % 8);
         if (update)                                                            /* ;AN000;U If updt sw set,ck dt & tm */
           if ((files[index].date < file.date)  ||                              /* ;AN000;U If src.date < tgt.date or */
              ((files[index].date == file.date) &&                              /* ;AN000;U Src.dt == tgt.dt and */
@@ -849,6 +861,7 @@ unsigned filecount ;
             status = docopy(source,target,&file,files[index].time,files[index].date) ; /* ;AN000;U */
         else                                                                   /* ;AN000;U Update switch was not set */
           status = docopy(source,target,&file,files[index].time,files[index].date) ;
+      }
     }
     if (status == NOERROR)
       status = dsearchn(&file) ;
@@ -912,6 +925,79 @@ unsigned filecount ;
 }
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
 
+unsigned dclose(), ddelete(), dcreate();
+
+/* Generate names within the target directory. DOS create-new and rename
+ * refuse collisions, including names left by an interrupted invocation. */
+static void sibling(char *directory, char *path)
+{
+  sprintf(path,"%sRP%04X.TMP",directory,temp_number++);
+}
+
+static void discard_output(void)
+{
+  if (pending_handle != 0xffff) {
+    dclose(pending_handle);
+    pending_handle = 0xffff;
+  }
+  if (pending_owned) {
+    _dos_setfileattr(pending,0);
+    ddelete(pending);
+    pending_owned = FALSE;
+  }
+  if (original_saved) {
+    if (rename(saved,original)) {
+      fprintf(stderr,"REPLACE: Original file saved as %s\n",saved);
+      if (readonly_cleared) _dos_setfileattr(saved,original_attr);
+      readonly_cleared = FALSE;
+    }
+    original_saved = FALSE;
+  }
+  if (readonly_cleared) {
+    _dos_setfileattr(original,original_attr);
+    readonly_cleared = FALSE;
+  }
+}
+
+static unsigned publish_output(char *directory)
+{
+  unsigned status, attr, first = temp_number;
+  if (!add) {
+    do {
+      sibling(directory,saved);
+      status = _dos_getfileattr(saved,&attr);
+      if (status == 2) break;
+      if (status) return status;
+    } while (temp_number != first);
+    if (!status) return 80;
+    if (original_attr & 1) {
+      status = _dos_setfileattr(original,original_attr & ~1);
+      if (status) return status;
+      readonly_cleared = TRUE;
+    }
+    if (rename(original,saved)) return _doserrno;
+    original_saved = TRUE;
+  }
+  if (rename(pending,original)) return _doserrno;
+  pending_owned = FALSE;
+  if (!add) {
+    status = _dos_setfileattr(original,original_attr | ARCHIVE);
+    if (status) {
+      if (rename(original,pending) == 0) pending_owned = TRUE;
+      return status;
+    }
+    readonly_cleared = FALSE;
+    original_saved = FALSE;
+    status = ddelete(saved);
+    if (status) {
+      _dos_setfileattr(saved,original_attr);
+      fprintf(stderr,"REPLACE: Original file saved as %s\n",saved);
+      return status;
+    }
+  }
+  return NOERROR;
+}
+
 unsigned docopy(sdir,tdir,file,time,date)                                      /* ;AC000; */
 char     *sdir ;
 char     *tdir ;
@@ -919,7 +1005,7 @@ struct   filedata *file ;
 unsigned time ;
 unsigned date ;
 {
-  char     *s,*t ;
+  unsigned first, ea_list = 0xffff, close_status;
   char     source[MAX] ;
   char     target[MAX] ;
   unsigned source_handle ;
@@ -974,57 +1060,48 @@ unsigned date ;
 
   source_handle = outregs.x.ax ;                                               /* ;AN000; */
 
-  get_ext_attr(source_handle,0) ;                                              /* ;AC000;EA Get the source's extd attributes */
-  if (outregs.x.cx)                                                            /* ;AN000;EA If size is retd, attrs exist */
-  {                                                                            /* ;AN000;EA */
-    ea_flag                     = TRUE ;                                       /* ;AN000;EA */
-    eaparm_list.ea_list_offset  = 0 ;                                          /* ;AN000;EA Use the read/write buffer */
-    eaparm_list.ea_list_segment = segment ;                                    /* ;AN000;EA Use the read/write buffer */
-    get_ext_attr(source_handle,outregs.x.cx) ;                                 /* ;AN000;EA Now get the extd attributes */
-  }                                                                            /* ;AN000;EA */
-
-  /* create the output file */
-  /* if we are to overwrite READONLY files, set the mode so we can */
-
-  if (!add)
-  {
-    inregs.x.cx = 0 ;                                                          /* ;AC000; */
-    status = dchmod(target,0) ;
-    if (status != 0)
-    {
-      strcpy(errfname,target) ;
-      dclose(source_handle) ;
-      return(status) ;
-    }
-    file->attribute = outregs.x.cx ;                                           /* ;AC000; */
-    if (readonly)
-      outregs.x.cx = outregs.x.cx & 0xfffe ;                                   /* ;AC000; */
-    if (file->attribute != outregs.x.cx)                                       /* ;AC000; */
-    {
-      status = dchmod(target,1) ;
-      if (status != 0)
-      {
-        strcpy(errfname,target) ;
-        dclose(source_handle) ;
-        return(status) ;
-      }
+  strcpy(original,target);
+  strcpy(errfname,target);
+  if (!add) {
+    status = _dos_getfileattr(target,&original_attr);
+    if (!status && (original_attr & 1) && !readonly) status = 5;
+    if (status) {
+      dclose(source_handle);
+      return status;
     }
   }
 
-  if (ea_flag)                                                                 /* ;AN000;EA If extd attrs exist */
-    status = dcreate(target,&eaparm_list) ;                                    /* ;AN000;EA   open trgt w/extd attrs */
-  else                                                                         /* ;AN000;EA */
-    status = dcreate(target,-1) ;                                              /* ;AC000;EA Create the target file */
-
-  strcpy(filename,target) ;                                                    /* Note that existing file*/
-  if (status != 0)                                                             /*  will be deleted       */
-  {
-    strcpy(errfname,target) ;
-    dclose(source_handle) ;
-    return(status) ;
+  status = get_ext_attr(source_handle,0);
+  if (critical_failure) {
+    dclose(source_handle);
+    return ERRLEVEL1;
   }
-
-  target_handle = outregs.x.ax ;                                               /* ;AC000; */
+  if (!status && outregs.x.cx) {
+    eaparm_list.ea_list_offset = 0;
+    eaparm_list.ea_list_segment = segment;
+    if (outregs.x.cx > length || get_ext_attr(source_handle,outregs.x.cx)) {
+      dclose(source_handle);
+      return ERRLEVEL1;
+    }
+    ea_list = (unsigned)&eaparm_list;
+  }
+  if (strlen(tdir) + 10 >= sizeof(pending)) {
+    dclose(source_handle);
+    return ERRLEVEL3;
+  }
+  first = temp_number;
+  do {
+    sibling(tdir,pending);
+    if (!stricmp(pending,target)) { status = 80; continue; }
+    status = dcreate(pending,ea_list);
+    if (status != 80 && status != 183) break;
+  } while (temp_number != first);
+  if (status) {
+    dclose(source_handle);
+    return status;
+  }
+  pending_owned = TRUE;
+  pending_handle = target_handle = outregs.x.ax;
 
   /* now, copy all of the data from the in file to the out file */
 
@@ -1038,10 +1115,7 @@ unsigned date ;
       status = dwrite(target_handle,segment,0,try) ;
       if (disk_full)                                                           /* RW If the target disk fills up */
       {
-        strcpy(errline,filename) ;                                             /* ;AC000; save target filename */
-        dclose(target_handle) ;                                                /* RW Close target file */
-        ddelete(filename) ;                                                    /* RW Then delete target file */
-        display_msg(MSG_ERRDSKF,errline) ;                                     /* ;AC000; Error disk full */
+        display_msg(MSG_ERRDSKF,target);
         status = TARGETFULL ;                                                  /* RW Tell me too */
       }
     }
@@ -1060,23 +1134,12 @@ unsigned date ;
       status = (outregs.x.cflag & CARRY) ;                                     /* ;AC000;   set status to NOERROR */
   }
 
-  if (status == NOERROR)
-  {
-    status = dclose(target_handle) ;                                           /* Close target file */
-    if (status != NOERROR)
-      strcpy(errfname,target) ;
-    else
-    {
-      if ((file->attribute & ARCHIVE) != ARCHIVE)
-        file->attribute += ARCHIVE ;                                           /* ;AN001; Set archive bit ON */
-      inregs.x.cx = file->attribute ;                                          /* ;AC000; */
-      if (!add)
-        status = dchmod(target,1) ;                                            /* Reset attributes on target */
-      if (status != NOERROR)
-        strcpy(errfname,target) ;
-      counted++ ;                                                              /* Increment num files processed */
-    }
-  }
+  close_status = dclose(target_handle);
+  if (!close_status) pending_handle = 0xffff;
+  if (!status) status = close_status;
+  if (!status) status = publish_output(tdir);
+  if (status) discard_output();
+  else counted++;
 
   if (disk_full)                                                               /* RW If the target disk got full */
   {
@@ -1149,7 +1212,7 @@ unsigned parm_value ;
   inregs.x.ax = 0x6c00 ;                                                       /* ;AC000;EA Extended Create */
   inregs.x.bx = 8321 ;                                                         /* ;AN000;EA Mode */
   inregs.x.cx = 0 ;                                                            /* ;AN000;EA Create attribute */
-  inregs.x.dx = 0x12 ;                                                         /* ;AC002;EA Function flag */
+  inregs.x.dx = 0x10 ;                                                         /* ;AC002;EA Function flag */
   inregs.x.di = parm_value ;                                                   /* ;AN000;EA Parm list value */
   inregs.x.si = (unsigned)(n) ;                                                /* ;AN000;EA Target file to create */
   intdos(&inregs,&outregs) ;                                                   /* ;AC000;EA Int 21 */
@@ -1262,23 +1325,6 @@ unsigned h ;
 }
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
 
-unsigned dchmod(n,a)                                                           /* ;AC000; */
-char     *n ;
-unsigned a ;
-{
-  unsigned status ;
-
-  inregs.x.ax = 0x4300 | (a & 0x00ff) ;                                        /* ;AC000; Change file mode */
-  inregs.x.dx = (unsigned)(n) ;                                                /* ;AC000; Ptr to asciiz path name */
-  intdos(&inregs,&outregs) ;                                                   /* ;AC000; */
-  if (outregs.x.cflag & CARRY)                                                 /* ;AC000; If the carry flag is set */
-    status = outregs.x.ax ;                                                    /* ;AC000;   get returned error */
-  else                                                                         /* ;AC000; else                 */
-    status = (outregs.x.cflag & CARRY) ;                                       /* ;AC000;   set status to NOERROR */
-  return(status) ;
-}
-/*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
-
 unsigned dsearchf(s,t,a)                                                       /* ;AC000; */
 char     *s ;
 struct   filedata *t ;
@@ -1338,8 +1384,10 @@ struct filedata *t ;
 unsigned dexit(s)                                                              /* ;AC000; */
 unsigned s ;
 {
+  restore();
   if (target_full)                                                             /* ;AN000; If unable to copy any files */
     s = ERRLEVEL8 ;                                                            /* ;AN000; Insufficient memory */
+  if (critical_failure) s = ERRLEVEL1;
   exit(s) ;                                                                    /* ;AN000; terminate program */
   return ;
 }
@@ -1669,7 +1717,7 @@ char *outline ;                                                                /
                          message   = 17 ;                                      /* ;AN000;M Message number to display */
                          msg_class = UTILITY_CLASS ;                           /* ;AN000;M Which class of messages? */
                          sub_cnt   = SUBCNT1 ;                                 /* ;AN000;M Number of substitutions? */
-                         handle    = STDOUT ;                                  /* ;AN000;M Display where? */
+                         handle    = STDERR ;                                  /* ;AN000;M Display where? */
                          break ;                                               /* ;AN000;M */
     case MSG_QREPLACE :  function  = DOS_CON_INPUT ;                           /* ;AN000;M Y/N response or press key? */
                          message   = 22 ;                                      /* ;AN000;M Message number to display */
@@ -1772,7 +1820,7 @@ char *outline ;                                                                /
                          inregs.h.dh       = msg_class ;                       /* ;AN000;M Call common msg service */
                          sysdispmsg(&inregs,&outregs) ;                        /* ;AN000;M */
                          break ;                                               /* ;AN000;M */
-    default           :  restore() ;                                           /* ;AN000;M */
+    default           :                                                        /* ;AN000;M */
                          dexit(ERRLEVEL1) ;                                    /* ;AN000;M */
                          break ;                                               /* ;AN000;M */
   }                                                                            /* ;AN000;M */
@@ -1785,7 +1833,6 @@ char *outline ;                                                                /
     inregs.h.dl = NO_INPUT ;                                                   /* ;AN000;M */
     inregs.h.dh = EXT_ERR_CLASS ;                                              /* ;AN000;M */
     sysdispmsg(&inregs,&outregs) ;                                             /* ;AN000;M Call to display ext_err msg */
-    restore() ;                                                                /* ;AN000;M */
     dexit(ERRLEVEL1) ;                                                         /* ;AN000;M */
   }                                                                            /* ;AN000;M */
   return ;                                                                     /* ;AN000;M */
@@ -1968,7 +2015,6 @@ char *outline ;                                                                /
 int  error_code ;                                                              /* ;AN006; */
 {                                                                              /* ;AN000;M */
   display_msg(msg_num,outline) ;                                               /* ;AN000;M First, display the msg */
-  restore() ;                                                                  /* ;AN006; */
   dexit(error_code) ;                                                          /* ;AN000;M Then, terminate utility */
 }                                                                              /* ;AN000;M */
 /*컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴컴*/
@@ -2040,10 +2086,16 @@ void setup_crit_err()                                                          /
 /*                                                                        */
 /**************************************************************************/
 
-void restore()                                                                 /* ;AN000; */
-{                                                                              /* ;AN000; */
-  /* restore append/x status */
+void restore_append(void)
+{
+  /* Also called during INT 24h. Only the APPEND multiplex call is safe here. */
   if (append_installed)                                                        /* ;AN000;A */
     set_appendx(x_status) ;                                                    /* ;AN000;A Reset append/x status */
   return ;                                                                     /* ;AN000; */
 }                                                                              /* ;AN000; */
+
+void restore(void)
+{
+  discard_output();
+  restore_append();
+}
