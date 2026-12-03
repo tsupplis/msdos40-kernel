@@ -344,6 +344,30 @@ refill:
 dma_aliases:
     pushad
     push es
+    ; Channel 0 is passed through. A mode change must preserve its address.
+    mov al,4
+    out 0ah,al                  ; keep the channel masked throughout
+    mov al,40h
+    out 0bh,al                  ; single, increment, verify
+    mov al,2
+    out 87h,al                  ; page
+    out 0ch,al                  ; low byte first
+    mov al,56h
+    out 0,al
+    mov al,34h
+    out 0,al
+    mov al,60h
+    out 0bh,al                  ; change only the direction
+    out 0ch,al
+    in al,0
+    cmp al,56h
+    jne bad
+    in al,0
+    cmp al,34h
+    jne bad
+    in al,87h
+    cmp al,2
+    jne bad
     mov ax,4100h
     int 67h
     test ah,ah
@@ -365,22 +389,17 @@ dma_aliases:
     int 67h
     test ah,ah
     jnz bad
-    xor bx,bx
-    call .map_pair
-    mov ax,si
-    call .physical
-    mov edi,edx
-    mov ax,si
-    inc ax
-    call .physical
-    cmp edi,edx                 ; enforce descending, noncontiguous frames
-    ja .read
-    mov bx,1
-    call .map_pair
-.read:
-    mov ax,si
-    shl ax,10
-    add ax,[frame]
+    ; Both controllers use a descending span across the two EMS frames.
+    ; Test their programmed mappings with spare, masked channels; the
+    ; existing BIOS sector read below still exercises a real disk transfer.
+    call .descending_pair
+    mov bp,0                    ; channel 3, byte addressing
+    call .reverse
+    call .descending_pair
+    mov bp,1                    ; channel 5, word addressing
+    call .reverse
+    call .descending_pair
+    call .segment
     mov es,ax
     mov bx,3f00h                ; one scratch floppy sector across both frames
     mov ax,0201h
@@ -419,6 +438,81 @@ dma_aliases:
     jnz bad
     pop es
     popad
+    ret
+.descending_pair:
+    xor bx,bx
+    call .map_pair
+    mov ax,si
+    call .physical
+    mov edi,edx
+    mov ax,si
+    inc ax
+    call .physical
+    cmp edi,edx
+    ja .ordered
+    mov bx,1
+    call .map_pair
+.ordered:
+    ret
+.segment:
+    mov ax,si
+    shl ax,10
+    add ax,[frame]
+    ret
+.reverse:
+    call .segment
+    movzx edi,ax
+    shl edi,4
+    add edi,40feh               ; last word (or byte) in the upper frame
+    mov cx,01ffh                ; 512 byte units
+    test bp,bp
+    jnz .word
+    mov al,7
+    out 0ah,al                  ; mask channel 3
+    mov al,63h                  ; single, decrement, verify
+    out 0bh,al
+    out 0ch,al
+    mov dx,7                    ; count
+    mov bx,6                    ; base
+    jmp short .program
+.word:
+    mov al,5
+    out 0d4h,al                 ; mask local channel 1 on controller 2
+    mov al,61h
+    out 0d6h,al
+    out 0d8h,al
+    mov cx,00ffh                ; 256 words
+    mov dx,0c6h
+    mov bx,0c4h
+.program:
+    mov ax,cx
+    out dx,al
+    mov al,ah
+    out dx,al
+    mov eax,edi
+    shr eax,16
+    test bp,bp
+    jnz .word_page
+    out 82h,al
+    jmp short .base
+.word_page:
+    out 8bh,al
+    shr edi,1
+.base:
+    mov ax,di
+    mov dx,bx
+    out dx,al
+    mov al,ah
+    out dx,al
+    mov ax,si
+    call .physical
+    mov edi,edx
+    add edi,4000h
+    mov ax,si
+    inc ax
+    call .physical
+    cmp edi,edx
+    jne bad
     ret
 .map_pair:
     mov cx,4

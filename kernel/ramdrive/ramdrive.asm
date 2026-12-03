@@ -19,8 +19,7 @@ PAGE	58,132
 ;			128, 256, 512, 1024.
 ;		      NOTE: In the case of IBM PC DOS the MAX value is 512.
 ;			If 1024 is specified the device will not be installed.
-;			This "error" is detected by DOS and is not due to
-;			the code in RAMDrive.
+;			RAMDrive checks the DOS limit before allocating memory.
 ;			The 1024 byte size is included for those MS-DOS systems
 ;			where it might be allowed.
 ;
@@ -501,7 +500,7 @@ ASSUME	DS:RAMCODE
 ;		USES  FLAGS
 ;
 ;	ERR$CNT - Used when READ or WRITE wants to return with error code.
-;		   The packet RW_COUNT field is zeroed
+;		   The packet RW_COUNT field reports completed sectors.
 ;
 ;		ENTRY AL is error code for low byte of packet status word
 ;		      Stack has frame set up by RAM$IN
@@ -547,7 +546,7 @@ CMDERR:
 
 ERR$CNT:
 	LDS	BX,[PTRSAV]
-	MOV	[BX.RW_COUNT],0 	; NO sectors transferred
+	MOV	[BX.RW_COUNT],DX	; Sectors in completed transfers
 ERR$EXIT:				; Error in AL
 	MOV	AH,(STERR + STDON) SHR 8  ;MARK ERROR RETURN
 	JMP	SHORT ERR1
@@ -663,11 +662,14 @@ RAM$READ:
 ASSUME	DS:RAMCODE,ES:NOTHING,SS:NOTHING
 	XOR	BH,BH
 DO_OP:
+	PUSH	CX
 	CALL	MEMIO
+	POP	DX
 	JC	T_ERR
 	JMP	DEVEXIT
 
-T_ERR:					; AL has error number
+T_ERR:					; CX sectors remain
+	SUB	DX,CX
 	JMP	ERR$CNT
 
 ;**	RAM$WRITE - Device Driver WRITE routine
@@ -695,42 +697,12 @@ ASSUME	DS:RAMCODE,ES:NOTHING,SS:NOTHING
 
 ;**	MEMIO - Perform READ or WRITE to RAMDrive
 ;
-;	This routine performs common pre-amble code for the BLKMOV
-;	routine which is the one which does the real work. It checks
-;	the I/O parameters for validity and sets up the inputs to
-;	BLKMOV. What it does is convert the sector count in CX to
-;	the number of words in that many sectors or 8000H which ever
-;	is less. It also converts the start sector number in DX into
-;	a 32 bit byte offset equal to that many sectors.
+;	ES:DI is the caller buffer, DX the first sector, CX the sector count
+;	and BH the direction (0 read, 1 write). Validate the whole disk range
+;	before issuing I/O. Backends receive at most 32 KiB and a buffer
+;	that fits in one segment. On error CF is set, AL is the DOS device
+;	error and CX includes the failed chunk and any unattempted sectors.
 ;
-;	NOTE that we convert the number of sectors to transfer
-;	to a number of words to transfer.
-;		Sector size is always a power of two, therefore a multiple
-;			of two so there are no "half word" problems.
-;		DOS NEVER asks for a transfer larger than 64K bytes except
-;			in one case where we can ignore the extra anyway.
-;
-;	ENTRY:
-;	    ES:DI is packet transfer address.
-;	    CX is number of sectors to transfer.
-;	    DX is starting sector number
-;	    BH is 1 for WRITE, 0 for READ
-;	EXIT:
-;	    If error detected
-;		Carry Set
-;			Error on operation, AL is error number
-;	    else
-;		through BLKMOV
-;		    ES:DI is packet transfer address.
-;		    CX is number of words to transfer.
-;		    DX:AX is 32 bit start byte offset (0 = sector 0 of RAMDrive drive)
-;		    BH is 1 for WRITE, 0 for READ
-;	USES:
-;	    AX, DX, CX, FLAGS
-;
-;	COMMON TO TYPE 1, 2, 3, 4 drivers
-;
-
 SEC_NOT_FOUND:
 	MOV	AL,8			; Sector not found error
 	STC
@@ -745,23 +717,73 @@ ASSUME	DS:RAMCODE,ES:NOTHING,SS:NOTHING
 	jc	sec_not_found
 	CMP	AX,[SECLIM]
 	JA	SEC_NOT_FOUND		; End is beyond end
-    ;
-    ; Convert sector count to word count
-    ;
-	MOV	AX,CX
+	OR	CX,CX
+	JZ	io_done_empty
+	MOV	BP,CX			; Sectors remaining
+io_chunk:
+	; Slide the segment window forward when the offset is in its upper
+	; half. Cap the segment at FFFFh to preserve high-memory addresses.
+	TEST	DI,8000H
+	JZ	io_count
+	MOV	AX,ES
+	NOT	AX
+	CMP	AX,0800H
+	JBE	io_slide
+	MOV	AX,0800H
+io_slide:
+	MOV	SI,ES
+	ADD	SI,AX
+	MOV	ES,SI
+	MOV	CL,4
+	SHL	AX,CL
+	SUB	DI,AX
+io_count:
+	MOV	SI,[chunk_sectors]
+	CMP	SI,BP
+	JBE	io_size
+	MOV	SI,BP
+io_size:
+	MOV	AX,SI
 	MOV	CL,[SEC_SHFT]
-	SHL	AX,CL			; AX is # words to move
-	JNC	CNT_SET 		; Overflow???
-	MOV	AX,8000H		; Limit to 64K bytes
-CNT_SET:
-	MOV	CX,AX
-    ;
-    ; Now compute start offset of I/O
-    ;
-	MOV	AX,DX
-	MUL	[SSIZE] 		; DX:AX is byte offset of start
-	jmp	cs:[transfer_proc]	; Selected during INIT
+	SHL	AX,CL
+	MOV	CX,AX			; Backend word count
+	SHL	AX,1
+	NEG	AX			; Last valid starting offset
+	CMP	DI,AX
+	JA	io_bad_buffer
 
+	PUSH	BP
+	PUSH	SI
+	PUSH	DX
+	PUSH	BX
+	PUSH	ES
+	PUSH	DI
+	MOV	AX,DX
+	MUL	[SSIZE]			; DX:AX is the disk byte offset
+	CALL	CS:[transfer_proc]
+	PUSH	CS
+	POP	DS
+	POP	DI
+	POP	ES
+	POP	BX
+	POP	DX
+	POP	SI
+	POP	BP
+	JC	io_failed
+	SUB	BP,SI
+	JZ	io_done_empty		; CF clear
+	ADD	DX,SI
+	ADD	DI,8000H		; Every non-final chunk is 32 KiB
+	JNC	io_chunk
+io_bad_buffer:
+	MOV	AL,0Ch
+	STC
+io_failed:
+	MOV	CX,BP
+io_done_empty:
+	RET
+
+chunk_sectors DW 64			; 32 KiB / bytes per sector
 transfer_proc dw offset BLKMOV
 
 BREAK	<Work Area for Ramdrive>
@@ -2976,6 +2998,7 @@ FIRST_ARG:
 	JA	BAD_PARMJ
 	DEC	SI
 	CALL	GETNUM
+	JC	BAD_PARMJ
 	CMP	[NUM_ARG],3
 	JA	BAD_PARMJ		 ; Only 3 numeric arguments
 	JZ	SET_DIR
@@ -3093,6 +3116,23 @@ ARGS_DONE:
 	PUSH	CS
 	POP	DS
 ASSUME	DS:RAMCODE
+	; Function 52h returns the DOS initialization variables. DOS 2.x
+	; places NUMIO before MAXSEC. From DOS 3.0 MAXSEC follows CON.
+	MOV	AH,Get_In_Vars
+	INT	21H
+	CMP	BYTE PTR [RAMTBL],11	; DOS 2.x dispatch limit
+	JNE	check_max_sector
+	INC	BX
+check_max_sector:
+	MOV	AX,[SSIZE]
+	CMP	AX,ES:[BX+10H]
+	JBE	sector_supported
+	JMP	BAD_PARM
+sector_supported:
+	MOV	AX,8000H
+	XOR	DX,DX
+	DIV	[SSIZE]
+	MOV	[chunk_sectors],AX
 	MOV	AL,[DRIVER_SEL] 	; Find out which init to call
 	OR	AL,AL
 	JNZ	NEXTV
@@ -3218,13 +3258,20 @@ NOINC4: 			; AX is # sectors for FAT
 	XCHG	AX,[FATSEC]	; Set newly computed value
 	XCHG	BL,[CSIZE]	; Set newly computed value
 	dec	si		; have we looped enough?
-	jz	homfin		; yes, time to get out
+	jz	fat_capacity	; Resolve an oscillating geometry
 	CMP	BL,[CSIZE]	; Did we compute a different size?
 	JNZ	CLUSHOME	; Keep performing FATSEC and CSIZE computation
 				;   until the values don't change.
 	CMP	AX,[FATSEC]	; Did we compute a different size?
 	JNZ	CLUSHOME	; Keep performing FATSEC and CSIZE computation
 				;   until the values don't change.
+	JMP	SHORT HOMFIN
+fat_capacity:
+	; CSIZE was chosen using the previous FAT size (AX). Keeping the
+	; larger FAT can only reduce the data area for that cluster size.
+	CMP	AX,[FATSEC]
+	JBE	HOMFIN
+	MOV	[FATSEC],AX
 HOMFIN:
     ;
     ; 6.  Print out report of RAMDrive parameters
@@ -3347,8 +3394,6 @@ DIRZERO:
 	LOOP	DIRZERO
 ;
 DRIVE_SET:
-	cmp	[transfer_proc],offset xms_move
-	jne	volume_ready
 	cmp	[init_io_failed],0
 	je	volume_ready
 	call	disk_abort
@@ -3413,6 +3458,8 @@ ASSUME	DS:NOTHING
 
 INIMEMIO:
 ASSUME	DS:NOTHING,ES:NOTHING,SS:NOTHING
+	cmp	cs:[init_io_failed],0	; Stop issuing writes after the first error
+	jne	init_io_skip
 	PUSH	ES
 	PUSH	DI
 	PUSH	DS
@@ -3429,6 +3476,7 @@ init_io_done:
 	POP	DS
 	POP	DI
 	POP	ES
+init_io_skip:
 	RET
 
 ;**	GETNUM - Read an unsigned integer
@@ -3440,13 +3488,7 @@ init_io_done:
 ;	defines the end of the number and SI is advanced over the
 ;	digits which composed the number. Leading "0"s are OK.
 ;
-;	THIS ROUTINE DOES NOT CHECK FOR NUMBERS LARGER THAN WILL FIT
-;	IN 16 BITS. If it is passed a pointer to a number larger than
-;	16 bits it will return the low 16 bits of the number.
-;
-;	This routine uses the MUL instruction to multiply the running
-;	number by 10 (initial value is 0) and add the numeric value
-;	of the current digit. Any overflow on the MUL or ADD is ignored.
+;	Carry is set if the unsigned decimal value exceeds 65535.
 ;
 ;	ENTRY:
 ;	     DS:SI -> ASCII text of number
@@ -3473,11 +3515,15 @@ GETNUM1:
 	XCHG	AX,BX
 	MOV	DX,10
 	MUL	DX
+	JC	num_overflow
 	ADD	BX,AX
+	JC	num_overflow
 	JMP	GETNUM1
 
 NUMRET:
 	DEC	SI
+	CLC
+num_overflow:
 	RET
 
 BREAK	<INITIAL EMM control sector>
@@ -5317,7 +5363,7 @@ ab$33:
     ;
     ; else report error
     ;
-	add	sp,6
+	add	sp,8		; Page, operation, second count and base
 	stc
 	jmp	      restore_mp ; and go to restore page map
 ab$34:
@@ -5397,6 +5443,7 @@ ab$407: 			; apologies for such abominations
 ; error we should quit here
 ;
 	add	sp, 4		; throw base & count
+	stc
 	ret
 ;
 ; we need to save the mapping context again
@@ -5405,6 +5452,7 @@ ab$401:
 	save_mapping_context
 	jnc	ab$406		; if we couldn't save it then error
 	add	sp, 4
+	stc
 	ret
 ;
 ; reset physical page to be mapped to 0 and ds or es to page map base

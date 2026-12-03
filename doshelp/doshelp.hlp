@@ -682,9 +682,11 @@ RAMDRIVE.SYS Create a RAM disk.
 
  DEVICE=RAMDRIVE.SYS [KB] [sector-size] [entries] [/E | /A | /U]
 
-   KB              Disk size in KiB.
-   sector-size     Bytes per sector.
-   entries         Root entries.
+   KB              16 to 4096 KiB. Default 64 KiB in conventional memory.
+   sector-size     128, 256, 512 or 1024 bytes. Default 512.
+                   Must fit the DOS sector-size limit (512 on the boot floppy).
+   entries         2 to 1024 root entries. Default 64. Rounded up to whole
+                   sectors. If the directory will not fit, RAMDRIVE tries 16.
    /E              XMS. Load HIMEM.SYS first.
    /A              EMS.
    /U              AT&T 6300 PLUS upper extended memory.

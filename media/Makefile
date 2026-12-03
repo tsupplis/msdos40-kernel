@@ -24,7 +24,7 @@ CMDS = append assign attrib backup chkdsk comp debug diskcomp diskcopy edlin \
        share sort subst sys tree xcopy
 CMD_FILES = $(ROOT)/edit/edit.exe $(foreach c,$(CMDS),$(firstword $(wildcard $(ROOT)/commands/$(c)/$(c).com $(ROOT)/commands/$(c)/$(c).exe) $(ROOT)/commands/$(c)/$(c).exe))
 
-# Rest of the cpy.bat list (vdisk.sys is built too but cpy.bat omits it; it is added here)
+# Rest of the cpy.bat list. kernel/vdisk/vdisk.sys is built but not distributed.
 SELECT_FILES = $(addprefix $(ROOT)/commands/select/,select.exe select.com select.dat select.prt select.hlp)
 EXTRA_FILES  = $(ROOT)/commands/graphics/graphics.pro $(SELECT_FILES) \
                $(ROOT)/kernel/ansi/ansi.sys \
@@ -40,7 +40,6 @@ EXTRA_FILES  = $(ROOT)/commands/graphics/graphics.pro $(SELECT_FILES) \
                $(ROOT)/kernel/smartdrv/smartdrv.sys \
                $(ROOT)/kernel/ramdrive/ramdrive.sys \
                $(ROOT)/kernel/driver/driver.sys \
-               $(ROOT)/kernel/vdisk/vdisk.sys \
                $(ROOT)/kernel/memm/memm/emm386.sys \
                $(ROOT)/kernel/himem/himem.sys \
                $(ROOT)/kernel/umbs/umbs.sys

@@ -84,7 +84,7 @@
 	public	_GetCRSEntry
 	public	_GetDMALinAdr
 	public	_Exchange16K
-        public  _FatalError
+        public  DMAMaskPort
 
 	public	InitELIM		; initialization routine for LIMulator
 	public	InitDMA 		; init DMA register save area
@@ -278,7 +278,7 @@ _TEXT	segment
 
 extrn	PortTrap:near		; set port bit in I/O bit Map
 extrn	MapLinear:near
-extrn   ErrHndlr:near
+
 ;
 ; Swap pages so that DMA Xfer area is physically contiguous.
 ; defined in mapdma.c
@@ -293,6 +293,7 @@ _TEXT	ends
 
 _DATA	segment
 
+DMABlocked  db 2 dup (0)             ; one low-nibble channel mask per controller
 DMARegSav   DMARegBuf	<>		; DMA Register buffer
 
 DMAP_Page label word
@@ -330,6 +331,8 @@ DMAP_Count label word
 	dw	DMA_C7
 	dw	DMA1_CLR_FF		; reset flip-flop commands
 	dw	DMA2_CLR_FF
+; Single mask, master clear, clear mask and write-all mask on each 8237.
+        dw      0ah, 0dh, 0eh, 0fh, 0d4h, 0dah, 0dch, 0deh
 DMAP_Mode label word
 	dw	DMA1_MODE
 	dw	DMA2_MODE
@@ -897,7 +900,24 @@ DMAMode1    proc    near
 	and	bl, NOT DMA_M_16BIT		; 8 bit xfers for controller 1
 DMA_Mboth:
 	shl	si, 4				; Channel * 16
-	mov	[DMARegSav.DMAMode][si], bl
+	xchg    bl,[DMARegSav.DMAMode][si]
+        xor     bl,[DMARegSav.DMAMode][si]
+        test    bl,20h                  ; direction changed?
+        jz      short DMA_mode_out
+        test    al,DMA_M_CHANNEL        ; channels 0 and 4 have no address shadow
+        jz      short DMA_mode_out
+        push    ax
+        push    dx
+        call    DMA_DMAFixup
+        mov     bl,DMARegSav.DMAFF1
+        cmp     si,4*16
+        jb      short DMA_mode_addr
+        mov     bl,DMARegSav.DMAFF2
+DMA_mode_addr:
+        call    DMA_WrtAdrReg
+        pop     dx
+        pop     ax
+DMA_mode_out:
         out     dx, al                          ;  N: do it
 	jmp	short DMExit
 
@@ -1090,22 +1110,11 @@ DMALoadCount  endp
 DMA_DMAFixup  proc    near
                                                 ;Q: LinAddr = 0?
 
-        mov     eax, dword ptr DMARegSav.DMALinAdr[si]
-        or      eax,eax                         
-        jz      short DMA_nofixup               ; Y:DMA not programmed yet
-                                                ;Do the fixup.....
-	pushfd					; ENABLE INTERRUPTS!
-        push    bx                              ; C code trashes these regs
+        pushfd
+        push    bx
         push    es
-;
-; long SwapDMAPages(LinAdr, Len, XferSize);
-; long LinAdr, Len;
-; unsigned XferSize; 0/1 Byte/word Xfer
-;
-	movzx	eax, [DMARegSav.DMAMode][si]
-	and	al, DMA_M_16BIT			; Non-zero for 16bit transfer
-	push	ax                              ; push XferSize
-
+        movzx   ax,[DMARegSav.DMAMode][si]
+        push    ax                      ; direction and byte/word channel
         call    DMA_GetLinAdr
 	push	ecx				; push count
         push    eax                             ; push LinAdr
@@ -1124,17 +1133,42 @@ DMA_DMAFixup  proc    near
         pop     bx
         popfd					; Restore original FLAGS state
 
-	test	[DMARegSav.DMAMode][si], DMA_M_16BIT	; word transfer?
-	jz	short SavIt				;   no, no translation
-	DMA_BADDR_TO_WADDR			; Y: Put in special format
-SavIt:
-        mov     dword ptr DMARegSav.DMAPhyAdr[si], eax
-	clc					; Done fixup
-	ret
-DMA_nofixup:
-	stc
-	ret
-
+        ; SI = 16 * channel. Index the controller's blocked-channel mask.
+        push    bx
+        push    cx
+        mov     cx,si
+        shr     cx,4
+        mov     bx,cx
+        shr     bx,2
+        and     cl,3
+        mov     ch,1
+        shl     ch,cl
+        cmp     eax,-1
+        je      DMA_block
+        not     ch
+        and     DMABlocked[bx],ch
+        test    [DMARegSav.DMAMode][si], DMA_M_16BIT
+        jz      short DMA_save
+        DMA_BADDR_TO_WADDR
+DMA_save:
+        mov     dword ptr DMARegSav.DMAPhyAdr[si],eax
+        jmp     short DMA_fix_done
+DMA_block:
+        or      DMABlocked[bx],ch
+        mov     al,cl
+        or      al,4                    ; mask this channel only
+        push    dx
+        mov     dx,0ah
+        test    bx,bx
+        jz      short DMA_mask_now
+        mov     dx,0d4h
+DMA_mask_now:
+        out     dx,al
+        pop     dx
+DMA_fix_done:
+        pop     cx
+        pop     bx
+        ret
 DMA_DMAFixup  endp
 
         page
@@ -1546,19 +1580,62 @@ _Exchange16K endp
 ; 
 ; signals an exception error
 ;
-_FatalError proc near
-
-	push	bp
-	mov	bp, sp
-
-        mov     ax, 1
-        mov     bx, 3
-        call    ErrHndlr
-
-	pop	bp
-	ret
-
-_FatalError endp
+ ; Preserve the guest's mask writes on representable channels. An enable
+; cannot start a transfer while its bytewise register setup is incomplete.
+DMAMaskPort proc near
+        or      dx,dx
+        jz      short dmask_read
+        push    ax
+        push    bx
+        push    cx
+        push    dx
+        shr     bx,1                    ; system-board port
+        mov     dx,bx
+        xor     bx,bx                   ; normalize the second controller's ports
+        mov     cl,dl
+        cmp     cl,0d4h
+        jb      short dmask_command
+        inc     bx
+        shr     cl,1
+        sub     cl,60h
+dmask_command:
+        cmp     cl,0dh
+        jne     short dmask_enable
+        mov     DMARegSav.DMAFF1[bx],0  ; master clear also resets byte phase
+        jmp     short dmask_out
+dmask_enable:
+        cmp     cl,0ah
+        jne     short dmask_group
+        mov     cl,al
+        and     cl,3
+        mov     ch,1
+        shl     ch,cl
+        test    DMABlocked[bx],ch
+        jz      short dmask_out
+        or      al,4
+        jmp     short dmask_out
+dmask_group:
+        cmp     cl,0eh
+        jne     short dmask_all
+        test    byte ptr DMABlocked[bx],0fh
+        jz      short dmask_out
+        xor     al,al                   ; change clear-all to write-all
+        inc     dx
+        add     dx,bx                   ; second controller has even ports
+dmask_all:
+        or      al,DMABlocked[bx]
+dmask_out:
+        out     dx,al
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     ax
+        clc
+        ret
+dmask_read:
+        stc                             ; use the controller's native read
+        ret
+DMAMaskPort endp
 
 _TEXT	ends				        ; end of segment
 

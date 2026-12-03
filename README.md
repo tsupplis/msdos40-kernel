@@ -166,6 +166,10 @@ All distribution floppies omit these drivers because the project has no test set
 for successful operation on a PS/2 Model 80 or an IBM XMA adapter. To use SELECT's
 XMA option on compatible hardware, supply the drivers from your own build.
 
+The kernel build also produces `kernel/vdisk/vdisk.sys`. The distribution
+floppies include `RAMDRIVE.SYS` for RAM disks and omit `VDISK.SYS`.
+To use `VDISK.SYS`, supply it from your own build.
+
 | Driver | Functionality |
 |---|---|
 | `ansi` | Cursor positioning and position reports use the active video page. `HELP ANSI.SYS` documents cursor control, position reporting and erase sequences. |
@@ -174,7 +178,7 @@ XMA option on compatible hardware, supply the drivers from your own build.
 | `ramdrive` | `/E` creates the RAM disk in XMS. `/A` selects EMS. |
 | `smardrv` | Uses XMS for the disk cache by default. `/A` selects EMS. |
 | `umbs` | Supplies upper memory from configured ranges of mapped RAM. Load after `HIMEM.SYS` to use XMS and UMBs together. [Public domain, Marco van.Zwetselaar](kernel/umbs/LICENSE.md), Original USE!UMBS sources are in the component source directory in full and have been adapted to MASM |
-| `vdisk` | `/E` creates the virtual disk in XMS. `/X` uses a DOS-reserved EMS page. |
+| `vdisk` | Built, not distributed. `/E` creates the virtual disk in XMS. `/X` needs a DOS-reserved EMS page, which this build does not provide. |
 
 ## Configuration enhancements
 

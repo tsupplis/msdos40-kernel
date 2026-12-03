@@ -55,6 +55,7 @@ page	58,132
 ;******************************************************************************
 ;			P U B L I C   D E C L A R A T I O N S
 ;
+	public  RRPending, RR_GoReal
 	public	RRP_Handler
 	public	RR_Trap_Init
 	public	RRProc
@@ -95,6 +96,7 @@ ABS0	segment at 0000h
 ABS0	ends
 ;
 _DATA	segment
+RRPending       db      0               ; consumed after an emulated I/O element
 RR_Last 	db	0		; last RR port trapped
 	extrn	umb_requested:byte
 RR85save	db	0FFh
@@ -211,7 +213,9 @@ P85_Handler	proc	near
 	cmp	[umb_requested],0	; a real-mode return would unmap DOS memory
 	jne	P85_Exit
 	out	85h,al		;		Y: emulate output and
-	jmp	RR_GoReal	;		  return to real(we're in real)
+	mov     [RRPending],1
+        clc
+        ret
 P85_Exit:
 	mov	[RR_Last],85h	; save this RR port addr
 	stc			; don't bother to emulate it
@@ -227,15 +231,8 @@ P85_Handler	endp
 ;    Then we set up the stack, restore the registers and return to
 ;    the instruction following the out to 85h.
 ;**************
-;NOTE: the following depends on the entry stack for P85_Handler
-;      the same.
-;	ENTRY:
-;		SS:SP pts to: IP, saved DS, saved DX, IP ,
-;			      saved DX,saved BX,saved ESI,saved EBX,saved EBP,
-;			then GP fault stack frame with error code.
-;**************
-;******************************************************************************
-;
+; Enter from the common I/O exit with the ordinary VmFault register frame.
+; The triggering instruction has committed its guest register updates.
 RR_GoReal:
 	push	ax
 	mov	al,DISABLE_NMI
@@ -244,18 +241,7 @@ RR_GoReal:
 
 	call	RetReal 		; return to real mode, DS,ES = DGROUP
 ;
-;   now start resetting registers from the stack
-;
-;
-	add	sp,8			; skip IP,DS,DX, and IP
-	pop	dx
-	pop	bx			; last pushed by OUT emulator
-;
-;   now back to stack presented by VmFault's jmp to instr handler
-;
-;	   on to JumpReal code and continue in Real mode
-;
-	jmp	FAR PTR JumpReal
+jmp	FAR PTR JumpReal
 
 ;******************************************************************************
 ;
@@ -302,6 +288,7 @@ RRProc		endp
 ;
 ;******************************************************************************
 RR_Trap_Init	 proc	 near
+	mov     [RRPending],0
 	mov	[RR_Last],0		    ; reset Return to real trap vars
 	mov	[RR85save],0FFh
 	mov	[RR84save],0FFh

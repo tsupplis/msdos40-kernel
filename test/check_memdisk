@@ -36,10 +36,13 @@ def boot(folder, name, drivers, mode, ide, blocks=None):
     if mode == "p":
         batch += [r"copy /b b:\seed.bin c:\saved.bin", "if errorlevel 1 cacheio f",
                   r"copy /b c:\saved.bin b:\back.bin", "if errorlevel 1 cacheio f"]
-    batch.append("cacheio " + mode)
+    batch.append(mode if mode in ("ramio", "ramframe") else "cacheio " + mode)
+    batch.append("cacheio f")
     autoexec = folder / "autoexec.bat"
     autoexec.write_bytes(("\r\n".join(batch) + "\r\n").encode())
-    for file in (config, autoexec, folder / "cacheio.com", folder / "xmshold.sys"):
+    for file in (config, autoexec, folder / "cacheio.com", folder / "xmshold.sys",
+                 folder / "ramio.com", folder / "ramframe.com", folder / "ramfail.sys",
+                 root / "kernel/vdisk/vdisk.sys"):
         put(bootdisk, file)
     guest = ["qemu-system-i386", "-accel", "tcg", "-cpu", "486", "-m", "8",
              "-boot", "a", "-display", "none", "-monitor", "none", "-serial", "none",
@@ -76,7 +79,7 @@ def boot(folder, name, drivers, mode, ide, blocks=None):
 
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
-    for driver in ("smartdrv", "himem", "ramdrive", "vdisk"):
+    for driver in ("smartdrv", "himem", "ramdrive"):
         if subprocess.check_output(["mtype", "-i", image, "::" + driver + ".sys"]) != (
                 root / "kernel" / driver / (driver + ".sys")).read_bytes():
             raise SystemExit(f"{image}: stale {driver}.sys")
@@ -86,6 +89,10 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["nasm", "-f", "bin", root / "test/cacheio.asm", "-o", folder / "cacheio.com"],
                    check=True)
     subprocess.run(["nasm", "-f", "bin", root / "test/xmshold.asm", "-o", folder / "xmshold.sys"], check=True)
+    for source, output in (("ramio.asm", "ramio.com"), ("ramframe.asm", "ramframe.com"),
+                           ("ramfail.asm", "ramfail.sys")):
+        subprocess.run(["nasm", "-f", "bin", root / "test" / source, "-o", folder / output],
+                       check=True)
     hold = "device=xmshold.sys"
     vd = "device=vdisk.sys 128"
     (folder / "seed.bin").write_bytes(payload)
@@ -100,6 +107,14 @@ with tempfile.TemporaryDirectory() as tmp:
             ("RAMDRIVE XMS", ["dos=high", native, hold, ram + " /E"], "p", False, 1),
             ("RAMDRIVE conventional", [ram], "p", False),
             ("RAMDRIVE EMS", [native, ems, ram + " /A"], "p", False),
+            ("RAMDRIVE conventional FAT boundary and absolute I/O", ["device=ramdrive.sys 173"], "ramio", False),
+            ("RAMDRIVE XMS absolute I/O", [native, "device=ramdrive.sys 173 /E"], "ramio", False),
+            ("RAMDRIVE EMS absolute I/O", [native, ems, "device=ramdrive.sys 173 /A"], "ramio", False),
+            ("RAMDRIVE EMS page-frame read", [native, ems, ram + " /A"], "ramframe", False),
+            ("RAMDRIVE oversized sectors before XMS allocation", [native, hold, ram + " 1024 /E"], "r", False, 0),
+            ("RAMDRIVE overflowing size, sector size and directory count",
+             ["device=ramdrive.sys 65600", ram + " 66048", ram + " 512 65568"], "r", False),
+            ("RAMDRIVE failed EMS format", [native, ems, "device=ramfail.sys", ram + " /A"], "a", False),
             ("VDISK XMS", ["dos=high", native, hold, vd + " /E:1"], "p", False, 1),
             ("VDISK conventional", [vd], "p", False),
             ("VDISK /X without a reserved EMS page", [native, ems, vd + " /X"], "r", False),

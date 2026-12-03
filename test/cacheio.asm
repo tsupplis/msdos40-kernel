@@ -17,6 +17,8 @@ org 100h
         je failed
         cmp al,'r'
         je ram_absent
+        cmp al,'a'
+        je ems_abort
         mov ax,3d00h
         mov dx,device
         int 21h
@@ -120,6 +122,10 @@ pool:   inc si
         mov ax,4c00h
         int 21h
 
+ems_abort:
+        int 60h                        ; RAMFAIL checks EMS and reboot ownership
+        or ax,ax
+        jnz failed
 ram_absent:
         mov dl,3                       ; no IDE disk in RAMDRIVE tests
         mov ah,36h

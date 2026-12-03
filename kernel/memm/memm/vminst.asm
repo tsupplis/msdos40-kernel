@@ -57,10 +57,8 @@ page	58,132
 ;   Virtual Mode.  The offending instruction is either emulated or we exit
 ;   to the debugger.
 ;
-;   NOTE: The current implementation is sufficient for breadboard - see
-;	'to do' notes in various header for holes.  Specifically, the only
-;	override that is handled is REP, and only for INS/OUTS.  Segment
-;	overrides are not yet supported.
+;   Port I/O honors the 386 size and string prefixes. Other privileged
+;   instructions retain their individual decoder contracts.
 ;
 ;******************************************************************************
 .lfcond 				; list false conditionals
@@ -86,6 +84,8 @@ R_CODE	segment
 R_CODE	ends
 
 _TEXT	 segment
+	extrn   RR_GoReal:near
+        extrn   IOTrap_Tab:word, IOT_BadT:near
 	extrn	IO_Trap:near		; I/O Trap Dispatcher
 	extrn	EM286ll:near		; 286 loadall emulator (EM286LL)
 	extrn	EM386ll:near		; 386 loadall emulator (EM386LL)
@@ -143,6 +143,8 @@ page
 ;******************************************************************************
 _DATA	 segment
 
+extrn   RRPending:byte
+SourceField     dw      VMTF_DS         ; last segment override for OUTS
 PrefixFlag	dw	0		; flags for Fault Instr Prefixes
 RefNum		dw	0		; Reflect number for RefToRom
 
@@ -271,16 +273,16 @@ OpTable label	word
 	dw	offset _TEXT:ReturnEMM	 ; 63 - ARPL (return to Protected mode gateway)
 	dw	offset _TEXT:FSOverride  ; 64 - FS override
 	dw	offset _TEXT:GSOverride  ; 65 - GS override
-	dw	offset _TEXT:BadVmTrap	 ; 66 - Operand size override
-	dw	offset _TEXT:BadVmTrap	 ; 67 - Address size override
+	dw	offset _TEXT:OperandSize ; 66 - Operand size override
+	dw	offset _TEXT:AddressSize ; 67 - Address size override
 	dw	offset _TEXT:BadVmTrap	 ; 68
 	dw	offset _TEXT:BadVmTrap	 ; 69
 	dw	offset _TEXT:BadVmTrap	 ; 6a
 	dw	offset _TEXT:BadVmTrap	 ; 6b
-	dw	offset _TEXT:EmINSB	 ; 6c - INSB
-	dw	offset _TEXT:EmINSW	 ; 6d - INSW
-	dw	offset _TEXT:EmOUTSB	 ; 6e - OUTSB
-	dw	offset _TEXT:EmOUTSW	 ; 6f - OUTSW
+	dw	offset _TEXT:EmPortIO	 ; 6c - INSB
+	dw	offset _TEXT:EmPortIO	 ; 6d - INSW
+	dw	offset _TEXT:EmPortIO	 ; 6e - OUTSB
+	dw	offset _TEXT:EmPortIO	 ; 6f - OUTSW
 	dw	offset _TEXT:BadVmTrap	 ; 70
 	dw	offset _TEXT:BadVmTrap	 ; 71
 	dw	offset _TEXT:BadVmTrap	 ; 72
@@ -397,18 +399,18 @@ OpTable label	word
 	dw	offset _TEXT:BadVmTrap	 ; e1
 	dw	offset _TEXT:BadVmTrap	 ; e2
 	dw	offset _TEXT:BadVmTrap	 ; e3
-	dw	offset _TEXT:EmINBimm	 ; e4 - INB imm
-	dw	offset _TEXT:EmINWimm	 ; e5 - INW imm
-	dw	offset _TEXT:EmOUTBimm	 ; e6 - OUTB imm
-	dw	offset _TEXT:EmOUTWimm	 ; e7 - OUTW imm
+	dw	offset _TEXT:EmPortIO	 ; e4 - INB imm
+	dw	offset _TEXT:EmPortIO	 ; e5 - INW imm
+	dw	offset _TEXT:EmPortIO	 ; e6 - OUTB imm
+	dw	offset _TEXT:EmPortIO	 ; e7 - OUTW imm
 	dw	offset _TEXT:BadVmTrap	 ; e8
 	dw	offset _TEXT:BadVmTrap	 ; e9
 	dw	offset _TEXT:BadVmTrap	 ; ea
 	dw	offset _TEXT:BadVmTrap	 ; eb
-	dw	offset _TEXT:EmINB	 ; ec - INB
-	dw	offset _TEXT:EmINW	 ; ed - INW
-	dw	offset _TEXT:EmOUTB	 ; ee - OUTB
-	dw	offset _TEXT:EmOUTW	 ; ef - OUTW
+	dw	offset _TEXT:EmPortIO	 ; ec - INB
+	dw	offset _TEXT:EmPortIO	 ; ed - INW
+	dw	offset _TEXT:EmPortIO	 ; ee - OUTB
+	dw	offset _TEXT:EmPortIO	 ; ef - OUTW
 	dw	offset _TEXT:EmLOCK	 ; f0 - LOCK
 	dw	offset _TEXT:BadVmTrap	 ; f1
 	dw	offset _TEXT:EmREPNE	 ; f2 - REPNE
@@ -528,6 +530,7 @@ VmFault proc	near
 	mov	bx,VDMD_GSEL
 	mov	es,bx
 	mov	ES:[PrefixFlag],0	; start with no prefixes
+        mov     es:[SourceField],VMTF_DS
 ;
 ;   Jump to appropriate instruction handler
 ;
@@ -544,6 +547,55 @@ VmInsHandle:
 					; VM2_GSEL pts to VM CS
 	jmp	cs:OpTable[bx]		; enter instruction emulation routine
 
+OperandSize:
+        or      es:[PrefixFlag],OPER_SZ_FLAG
+        jmp     short NextSize
+AddressSize:
+        or      es:[PrefixFlag],ADDR_SZ_FLAG
+NextSize:
+        push    ax
+        ; Only apply a size prefix to a supported I/O instruction. Scan
+        ; across additional prefixes; the ordinary decoder processes them.
+        mov     bx,si
+vm_size_scan:
+        inc     bx
+        mov     ax,bx
+        sub     ax,[bp+VTFOE+VMTF_EIP]
+        cmp     ax,15                   ; complete 386 instruction length limit
+        jae     short vm_size_too_long
+        mov     al,[bx]
+        cmp     al,64h
+        jb      short vm_check_seg
+        cmp     al,67h
+        jbe     short vm_size_scan
+        cmp     al,6ch
+        jb      short vm_size_bad
+        cmp     al,6fh
+        jbe     short vm_size_io
+        cmp     al,0f2h
+        je      short vm_size_scan
+        cmp     al,0f3h
+        je      short vm_size_scan
+        and     al,0f4h
+        cmp     al,0e4h
+        jne     short vm_size_bad
+        jmp     short vm_size_io
+vm_check_seg:
+        and     al,0e7h
+        cmp     al,26h
+        je      short vm_size_scan
+        jmp     short vm_size_bad
+vm_size_too_long:
+        pop     ax
+        mov     es:[RefNum],13
+        jmp     RefToROM
+vm_size_bad:
+        pop     ax
+        jmp     BadVmTrap
+vm_size_io:
+        pop     ax
+        inc     si
+        jmp     VmInsHandle
 VmFault endp
 
 page
@@ -746,220 +798,263 @@ EmINTO	endp
 
 page
 ;******************************************************************************
-;   EmINB - emulate the IN byte instruction
-;
-;   ENTRY:  386 Protected Mode
-;	    EBP,EBX,ESI pushed on stack
-;	    VM1_GSEL = VM client's stack segment
-;	    VM2_GSEL = VM client's code segment
-;	    DS:SI -> faulting opcode =	nn  (DS = VM2_GSEL)
-;   EXIT:   via IRET to VM client
-;   USED:
-;   STACK:  n/a
-;------------------------------------------------------------------------------
-EmINB	proc	near
-	inc	si
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	push	bx
-	xor	bx,bx			; IN instruction
-	call	IO_Trap 		; Q: Emulated ?
-	jnc	EINB_Exit		;   Y: exit
-	in	al,dx			;   N:do the INput
-EINB_Exit:
-	pop	bx
-	jmp	EmExit			; *** RETURN *** to VM client
-EmINB	endp
+; Scalar and string I/O share the same device dispatcher. Commit one REP
+; element per V86 return so an interrupt can observe the architectural state.
+; PUSHAD holds the guest registers. Its saved ESP slot is unused by POPAD.
+IoDI    equ     0
+IoNext  equ     12
+IoCX    equ     24
+IoAX    equ     28
 
-page
-;******************************************************************************
-;   EmINW - emulate IN word
-;
-;	This routine emulates the IN word instruction
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;------------------------------------------------------------------------------
-EmINW	proc	near
-	inc	si
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	push	bx
-	xor	bx,bx			; IN instruction
-	call	IO_Trap 		; Q: Emulated ?
-	cbw				; AX= returned value
-	jnc	EINW_Exit		;   Y: exit
-	in	ax,dx			;   N:do the word INput
-EINW_Exit:				;
-	pop	bx			;
-	jmp	EmExit			; *** RETURN *** to VM client
-EmINW	endp
+EmPortIO proc near
+        pushad
+        mov     di,sp
+        cld
+        mov     bl,[si]
+        inc     si
+        mov     ss:[di+IoNext],si
+        mov     cx,1
+        test    bl,1
+        jz      short io_width
+        inc     cx
+        test    es:[PrefixFlag],OPER_SZ_FLAG
+        jz      short io_width
+        shl     cx,1
+io_width:
+        cmp     bl,70h
+        jb      short io_string
+        test    bl,8                    ; immediate or DX port
+        jnz     short io_scalar
+        mov     dx,si
+        sub     dx,[bp+VTFOE+VMTF_EIP]
+        cmp     dx,15                   ; immediate must also fit the instruction
+        jb      short io_immediate
+        popad
+        mov     es:[RefNum],13
+        jmp     RefToROM
+io_immediate:
+        movzx   dx,byte ptr [si]
+        inc     word ptr ss:[di+IoNext]
+io_scalar:
+        and     bx,2
+        shr     bx,1                    ; scalar device dispatch uses 0/1
+        call    PortValue
+        mov     ss:[di+IoAX],eax
+        jmp     io_advance
 
-page
-;******************************************************************************
-;   EmINBimm - emulate IN word immediate
-;
-;	This routine emulates the IN word immediate instruction
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;------------------------------------------------------------------------------
-EmINBimm	proc	near
-	push	bx
-	push	dx
-	mov	dl,ds:[si+1]		; get port number
-	xor	dh,dh			; DX has INT number
-	add	si, 2
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	xor	bx,bx			; IN instruction
-	call	IO_Trap 		; Q: Emulated ?
-	jnc	EINBi_Exit		;   Y: exit
-	in	al,dx			;   N:do the INput
-EINBi_exit:
-	pop	dx
-	pop	bx
-	jmp	EmExit			; *** RETURN *** to VM client
-EmINBimm	endp
+io_string:
+        and     bx,2
+        shr     bx,1
+        test    es:[PrefixFlag],REPS_FLAG
+        jz      short io_segment
+        mov     eax,dword ptr ss:[di+IoCX]
+        test    es:[PrefixFlag],ADDR_SZ_FLAG
+        jnz     short io_test_count
+        movzx   eax,ax
+io_test_count:
+        test    eax,eax
+        jz      io_advance
+io_segment:
+        mov     si,VMTF_ES              ; INS always uses ES:DI
+        test    bx,bx
+        jz      short io_base
+        mov     si,es:[SourceField]
+io_base:
+        movzx   eax,word ptr [bp+si+VTFOE]
+        shl     eax,4
+        mov     esi,dword ptr ss:[di+IoDI]
+        test    bx,bx
+        jz      short io_offset
+        mov     esi,dword ptr [bp+GPF_ESI-GPF_EBP]
+io_offset:
+        test    es:[PrefixFlag],ADDR_SZ_FLAG
+        jnz     short io_limit
+        movzx   esi,si
+io_limit:
+        ; A V86 segment ends at FFFFh even with a 32-bit index.
+        push    eax
+        mov     eax,10000h
+        movzx   ecx,cx
+        sub     eax,ecx
+        cmp     esi,eax
+        pop     eax
+        ja      io_seg_fault
+        add     esi,eax
+        mov     ax,FLAT_GSEL
+        mov     ds,ax
+        test    bx,bx
+        jz      short io_input
+        cmp     cx,1
+        je      short io_load_byte
+        cmp     cx,2
+        je      short io_load_word
+        mov     eax,[esi]
+        jmp     short io_output
+io_load_word:
+        mov     ax,[esi]
+        jmp     short io_output
+io_load_byte:
+        mov     al,[esi]
+io_output:
+        call    PortValue
+        jmp     short io_index
+io_input:
+        call    PortValue
+        cmp     cx,1
+        je      short io_store_byte
+        cmp     cx,2
+        je      short io_store_word
+        mov     [esi],eax
+        jmp     short io_index
+io_store_word:
+        mov     [esi],ax
+        jmp     short io_index
+io_store_byte:
+        mov     [esi],al
+io_index:
+        test    word ptr [bp+VTFOE+VMTF_EFLAGS],DF_FLAG
+        jz      short io_forward
+        neg     ecx
+io_forward:
+        mov     si,di                   ; INS updates saved EDI
+        test    bx,bx
+        jz      short io_update
+        lea     si,[bp+GPF_ESI-GPF_EBP] ; OUTS updates the outer saved ESI
+io_update:
+        test    es:[PrefixFlag],ADDR_SZ_FLAG
+        jnz     short io_update32
+        add     ss:[si],cx
+        test    es:[PrefixFlag],REPS_FLAG
+        jz      short io_advance
+        dec     word ptr ss:[di+IoCX]
+        jnz     short io_finish
+        jmp     short io_advance
+io_update32:
+        add     ss:[si],ecx
+        test    es:[PrefixFlag],REPS_FLAG
+        jz      short io_advance
+        dec     dword ptr ss:[di+IoCX]
+        jnz     short io_finish
+io_advance:
+        mov     si,ss:[di+IoNext]
+        mov     [bp+VTFOE+VMTF_EIP],si
+io_finish:
+        popad
+        cmp     es:[RRPending],0
+        je      io_exit
+        mov     es:[RRPending],0
+        push    es
+        pop     ds                      ; RetReal uses monitor data
+        jmp     RR_GoReal
+io_exit:
+        jmp     EmExit
+io_seg_fault:
+        mov     es:[RefNum],13
+        test    bx,bx
+        jz      short io_reflect
+        cmp     es:[SourceField],VMTF_SS
+        jne     short io_reflect
+        mov     es:[RefNum],12
+io_reflect:
+        popad
+        jmp     RefToROM
+EmPortIO endp
 
-page
-;******************************************************************************
-;***	EmINWimm - emulate IN word immediate
-;
-;	This routine emulates the IN word immediate instruction
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;------------------------------------------------------------------------------
-EmINWimm	proc	near
-	push	bx
-	push	dx
-	mov	dl,ds:[si+1]		; get port number
-	xor	dh,dh			; DX has INT number
-	add	si, 2
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	xor	bx,bx			; IN instruction
-	call	IO_Trap 		; Q: Emulated ?
-	cbw				; AX = returned value
-	jnc	EINWi_Exit		;   Y: exit
-	in	ax,dx			;   N:do the word INput
-EINWi_Exit:
-	pop	dx
-	pop	bx
-	jmp	EmExit			; *** RETURN *** to VM client
-EmINWimm	endp
+; BX = direction, CX = width, DX = first port, EAX = value. Preserve the
+; native width on pass-through ports. Virtual devices expose byte registers;
+; dispatch each lane of a wider access that overlaps one of those devices.
+PortValue proc near
+        pushad
+        mov     si,sp
+        add     si,IoAX                 ; byte lanes of the saved accumulator
+        cmp     cx,2
+        ja      short pv_wide
+        ; Match EmINW/EmOUTW: the device owns the access if it handles
+        ; the starting port, otherwise pass the native width to hardware.
+        call    IO_Trap
+        jc      short pv_native
+        test    bx,bx
+        jnz     pv_done
+        cmp     cx,1
+        je      short pv_save_byte
+        cbw
+        mov     ss:[si],ax
+        jmp     pv_done
+pv_save_byte:
+        mov     ss:[si],al
+        jmp     pv_done
+pv_wide:
+        mov     di,dx
+        push    cx
+pv_probe:
+        and     di,3ffh                 ; same board aliases as IO_Trap
+        cmp     di,100h
+        jae     short pv_next
+        shl     di,1
+        cmp     word ptr cs:IOTrap_Tab[di],offset _TEXT:IOT_BadT
+        jne     short pv_split
+        shr     di,1
+pv_next:
+        inc     di
+        loop    pv_probe
+        pop     cx
+pv_native:
+        test    bx,bx
+        jnz     short pv_native_out
+        cmp     cx,1
+        jne     short pv_native_inwide
+        in      al,dx
+        jmp     short pv_save_byte
+pv_native_inwide:
+        cmp     cx,2
+        je      short pv_inw
+        in      eax,dx
+        jmp     short pv_save
+pv_inw:
+        in      ax,dx
+        mov     ss:[si],ax
+        jmp     short pv_done
+pv_save:
+        mov     ss:[si],eax
+        jmp     short pv_done
+pv_native_out:
+        cmp     cx,1
+        jne     short pv_native_outwide
+        out     dx,al
+        jmp     short pv_done
+pv_native_outwide:
+        cmp     cx,2
+        je      short pv_outw
+        out     dx,eax
+        jmp     short pv_done
+pv_outw:
+        out     dx,ax
+        jmp     short pv_done
+pv_split:
+        pop     cx
+pv_bytes:
+        mov     al,ss:[si]
+        call    IO_Trap
+        jnc     short pv_handled
+        test    bx,bx
+        jnz     short pv_out
+        in      al,dx
+        jmp     short pv_handled
+pv_out:
+        out     dx,al
+pv_handled:
+        test    bx,bx
+        jnz     short pv_continue
+        mov     ss:[si],al
+pv_continue:
+        inc     dx
+        inc     si
+        loop    pv_bytes
+pv_done:
+        popad
+        ret
+PortValue endp
 
-page
-;******************************************************************************
-;***	EmOUTB - emulate OUT byte
-;
-;	This routine emulates the OUT byte instruction
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-EmOUTB	proc	near
-	inc	si
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	push	bx
-	push	dx
-	mov	bx,1			; OUT instruction
-	call	IO_Trap 		; Q: Emulated ?
-	jnc	EOUTB_Exit		;  Y:exit
-EOUTB_em:
-	out	dx,al			;      N:do the byte OUTput
-EOUTB_Exit:
-	pop	dx
-	pop	bx
-	jmp	EmExit			; *** RETURN *** to VM client
-EmOUTB	endp
-
-page
-;******************************************************************************
-;***	EmOUTW - emulate OUT word
-;
-;	This routine emulates the OUT word instruction
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-EmOUTW	proc	near
-	inc	si
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	push	bx
-	mov	bx,1			; OUT instruction
-	call	IO_Trap 		; Q: Emulated ?
-	jnc	EOUTW_Exit		;   Y: exit
-					;   N:
-	out	dx,ax			; do the word OUTput
-EOUTW_Exit:
-	pop	bx
-	jmp	EmExit			; *** RETURN *** to VM client
-EmOUTW	endp
-
-page
-;******************************************************************************
-;***	EmOUTBimm - emulate OUT byte immediate
-;
-;	This routine emulates the OUT byte immediate
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-EmOUTBimm	proc	near
-	push	bx
-	push	dx
-	mov	dl,ds:[si+1]		; get port number
-	xor	dh,dh			; DX has INT number
-	add	si, 2
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	mov	bx,1			; OUT instruction
-	call	IO_Trap 		; Q: Emulated ?
-	jnc	EOUTBi_Exit		;   Y:exit
-EOUTBi_em:
-	out	dx,al			;      N:do the byte OUTput
-EOUTBi_Exit:
-	pop	dx
-	pop	bx
-	jmp	EmExit			; *** RETURN *** to VM client
-EmOUTBimm	endp
-
-page
-;******************************************************************************
-;***	EmOUTWimm - emulate OUT word immediate
-;
-;	This routine emulates the OUT word immediate instruction
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-EmOUTWimm	proc	near
-	push	bx
-	push	dx
-	mov	dl,ds:[si+1]		; get port number
-	xor	dh,dh			; DX has INT number
-	add	si, 2
-	mov	[bp.VTFOE+VMTF_EIP],si	; set IP past the instruction we emulate
-	mov	bx,1			; OUT instruction
-	call	IO_Trap 		; Q: Emulated ?
-	jnc	EOUTWi_Exit		;   Y: exit
-	out	dx,ax			;   N:do the word OUTput
-EOUTWi_Exit:
-	pop	dx
-	pop	bx
-	jmp	EmExit			; *** RETURN *** to VM client
-EmOUTWimm	endp
 page
 ;******************************************************************************
 ;***	EmHALT - Emulate HALT command
@@ -1707,310 +1802,38 @@ Bad_0F:
 Prefix_0F	endp
 
 ;******************************************************************************
-;***	CSOverride - handle CS overrides
-;
-;	This routine is entered if a faulting instruction
-;	has a CS override.
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	xfer on to handler for next opcode
-;
-CSOverride	proc	near
-
-	or	ES:[PrefixFlag],CS_FLAG 	; set appropriate flag
-	inc	si				; inc VM CS:IP past prefix
-	jmp	VmInsHandle			; handle next part of instr
-
-CSOverride	endp
-
-;******************************************************************************
-;***	DSOverride - handle DS overrides
-;
-;	This routine is entered if a faulting instruction
-;	has a DS override.
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	xfer on to handler for next opcode
-;
-DSOverride	proc	near
-
-	or	ES:[PrefixFlag],DS_FLAG 	; set appropriate flag
-	inc	si				; inc VM CS:IP past prefix
-	jmp	VmInsHandle			; handle next part of instr
-
-DSOverride	endp
-
-;******************************************************************************
-;***	ESOverride - handle ES overrides
-;
-;	This routine is entered if a faulting instruction
-;	has a ES override or a MOV TRn, Rn opcode
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	xfer on to handler for next opcode
-;
-
-ESOverride	proc	near
-
-	test	ES:[PrefixFlag],P0F_FLAG	; only for TR emulation
-	jz	ESO1				; only for TR emulation
-	jmp	EmMovCDTR			; only for TR emulation
-ESO1:
-	or	ES:[PrefixFlag],ES_FLAG 	; set appropriate flag
-	inc	si				; inc VM CS:IP past prefix
-	jmp	VmInsHandle			; handle next part of instr
-
-ESOverride	endp
-
-;******************************************************************************
-;***	SSOverride - handle SS overrides
-;
-;	This routine is entered if a faulting instruction
-;	has a SS override.
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	xfer on to handler for next opcode
-;
-
-SSOverride	proc	near
-
-	or	ES:[PrefixFlag],SS_FLAG 	; set appropriate flag
-;;	inc	[bp.VTFOE+VMTF_EIP]		; inc VM CS:IP past prefix
-	inc	si				; inc VM CS:IP past prefix
-	jmp	VmInsHandle			; handle next part of instr
-
-SSOverride	endp
-
-;******************************************************************************
-;***	FSOverride - handle FS overrides
-;
-;	This routine is entered if a faulting instruction
-;	has a FS override.
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	xfer on to handler for next opcode
-;
-
-FSOverride	proc	near
-
-	or	ES:[PrefixFlag],FS_FLAG 	; set appropriate flag
-;;	inc	[bp.VTFOE+VMTF_EIP]		; inc VM CS:IP past prefix
-	inc	si				; inc VM CS:IP past prefix
-	jmp	VmInsHandle			; handle next part of instr
-
-FSOverride	endp
-
-;******************************************************************************
-;***	GSOverride - handle GS overrides
-;
-;	This routine is entered if a faulting instruction
-;	has a GS override.
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	xfer on to handler for next opcode
-;
-
-GSOverride	proc	near
-
-	or	ES:[PrefixFlag],GS_FLAG 	; set appropriate flag
-;;	inc	[bp.VTFOE+VMTF_EIP]		; inc VM CS:IP past prefix
-	inc	si				; inc VM CS:IP past prefix
-	jmp	VmInsHandle			; handle next part of instr
-
-GSOverride	endp
-
-;******************************************************************************
-;***	EmINSB - emulate IN byte string
-;
-;	This routine emulates the IN byte string instruction
-;		*** this routine emulates REP instructions entirely	***
-;		*** within protected mode.  This effectively masks out	***
-;		*** interupts between bytes in the operation, even	***
-;		*** if the VM code had interrupts on.			***
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-;	USES	ES,BX,DI
-;
-
-EmINSB	proc	near
-;
-;;	inc	[bp.VTFOE+VMTF_EIP]	; set IP past the instruction we emulate
-	inc	si			; set IP past the
-	mov	[bp.VTFOE+VMTF_EIP], si ; instruction we emulate
-;
-;
-;   Build a selector (VM1_GSEL) to client's ES segment.  VM1_GSEL is already set
-;   up with limit (0FFFFh) and access (D_DATA0), so just fill in the base.
-;
-	mov	bx,GDTD_GSEL
-	mov	ds,bx			; DS = GDT selector
-	mov	bx,[bp.VTFOE+VMTF_ES]	; BX = VM ES (segment form)
-	shl	bx,4			; BX = low 16 bits of base
-	mov	ds:[VM1_GSEL+2],bx	; place in descriptor
-	mov	bx,[bp.VTFOE+VMTF_ES]	; BX = VM ES (again)
-	shr	bx,4			; BH = high 8 bits of base
-	mov	ds:[VM1_GSEL+4],bh	; place in descriptor
-	mov	bx,VM1_GSEL
-	test	ES:[PrefixFlag],REP_FLAG	;Q: REP prefix active ?
-	mov	es,bx				; ES = VM ES
-	jnz	EINSB_loop			;  Y: go do rep instruction
-	insb					;  N: do single instruction
-	jmp	EINSB_exit			;     and leave
-EINSB_loop:
-	cld					; assume cld
-	mov	bx,DF_FLAG
-	test	bx,word ptr [bp.VTFOE+VMTF_EFLAGS] ;Q: client's DF bit is CLD?
-	jz	EINSB_rep			;  Y: go ahead
-	std					;  N: set it
-EINSB_rep:
-	rep insb				;   rep version
-
-EINSB_Exit:			;
-	jmp	EmExit		; *** RETURN *** to VM client
-;
-EmINSB	endp
-
-
-;******************************************************************************
-;***	EmINSW - emulate IN word string
-;
-;	This routine emulates the IN word string instruction
-;		*** this routine emulates REP instructions entirely	***
-;		*** within protected mode.  This effectively masks out	***
-;		*** interupts between bytes in the operation, even	***
-;		*** if the VM code had interrupts on.			***
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-;	USES	ES,BX,DI
-;
-
-EmINSW	proc	near
-;
-;;	inc	[bp.VTFOE+VMTF_EIP]	; set IP past the instruction we emulate
-	inc	si			; set IP past the
-	mov	[bp.VTFOE+VMTF_EIP], si ; instruction we emulate
-;
-;
-;
-;   Build a selector (VM1_GSEL) to client's ES segment.  VM1_GSEL is already set
-;   up with limit (0FFFFh) and access (D_DATA0), so just fill in the base.
-;
-	mov	bx,GDTD_GSEL
-	mov	ds,bx			; DS = GDT selector
-	mov	bx,[bp.VTFOE+VMTF_ES]	; BX = VM ES (segment form)
-	shl	bx,4			; BX = low 16 bits of base
-	mov	ds:[VM1_GSEL+2],bx	; place in descriptor
-	mov	bx,[bp.VTFOE+VMTF_ES]	; BX = VM ES (again)
-	shr	bx,4			; BH = high 8 bits of base
-	mov	ds:[VM1_GSEL+4],bh	; place in descriptor
-	mov	bx,VM1_GSEL
-	test	ES:[PrefixFlag],REP_FLAG	;Q: REP prefix active ?
-	mov	es,bx				; ES = VM ES
-	jnz	EINSW_loop			;  Y: go do rep instruction
-	insw					;  N: do single instruction
-	jmp	EINSW_exit			;     and leave
-EINSW_loop:
-	cld					; assume cld
-	mov	bx,DF_FLAG
-	test	bx,word ptr [bp.VTFOE+VMTF_EFLAGS] ;Q: client's DF bit is CLD?
-	jz	EINSW_rep			;  Y: go ahead
-	std					;  N: set it
-EINSW_rep:
-	rep insw				;   rep version
-
-EINSW_Exit:			;
-	jmp	EmExit		; *** RETURN *** to VM client
-;
-EmINSW	endp
-
-
-;******************************************************************************
-;***	EmOUTSB / EmOUTSW - emulate byte and word output strings
-;
-;	This routine emulates the OUT byte string instruction
-;		*** this routine emulates REP instructions entirely	***
-;		*** within protected mode.  This effectively masks out	***
-;		*** interupts between bytes in the operation, even	***
-;		*** if the VM code had interrupts on.			***
-;
-;	ENTRY	386 PROTECTED MODE
-;		see common description at top
-;
-;	EXIT	IRET back to VM program
-;
-;	USES	DS,BX,SI
-;
-
-PrepareOUTS proc near
-	inc	si
-	mov	[bp.VTFOE+VMTF_EIP],si	; SI was the decoder's IP
-	mov	si,[bp+GPF_ESI-GPF_EBP]	; low word of the client's saved ESI
-;
-;   Build a selector (VM1_GSEL) to client's DS segment.  VM1_GSEL is already set
-;   up with limit (0FFFFh) and access (D_DATA0), so just fill in the base.
-;
-	mov	bx,GDTD_GSEL
-	mov	ds,bx			; DS = GDT selector
-	mov	bx,[bp.VTFOE+VMTF_DS]	; BX = VM DS (segment form)
-	shl	bx,4			; BX = low 16 bits of base
-	mov	ds:[VM1_GSEL+2],bx	; place in descriptor
-	mov	bx,[bp.VTFOE+VMTF_DS]	; BX = VM DS (again)
-	shr	bx,4			; BH = high 8 bits of base
-	mov	ds:[VM1_GSEL+4],bh	; place in descriptor
-	mov	bx,VM1_GSEL
-	mov	ds,bx			; DS = VM DS
-
-	cld
-	test	word ptr [bp.VTFOE+VMTF_EFLAGS],DF_FLAG
-	jz	EOUTS_prefix
-	std
-EOUTS_prefix:
-	test	ES:[PrefixFlag],REP_FLAG
-	ret
-PrepareOUTS endp
-
-EmOUTSB proc	near
-	call	PrepareOUTS
-	jnz	EOUTSB_rep
-	outsb
-	jmp	short EOUTS_exit
-EOUTSB_rep:
-	rep outsb
-	jmp	short EOUTS_exit
-EmOUTSB endp
-
-EmOUTSW proc	near
-	call	PrepareOUTS
-	jnz	EOUTSW_rep
-	outsw
-	jmp	short EOUTS_exit
-EOUTSW_rep:
-	rep outsw
-EOUTS_exit:
-	cld
-	mov	[bp+GPF_ESI-GPF_EBP],si	; EmExit restores the full ESI from here
-	jmp	EmExit
-EmOUTSW endp
+; Record the legacy decoder flag and the last source segment for OUTS.
+; BH is the byte offset of the saved segment in the V86 trap frame.
+CSOverride:
+        mov     bl,CS_FLAG
+        mov     bh,VMTF_CS
+        jmp     short VmSegment
+DSOverride:
+        mov     bl,DS_FLAG
+        mov     bh,VMTF_DS
+        jmp     short VmSegment
+ESOverride:
+        test    es:[PrefixFlag],P0F_FLAG
+        jnz     EmMovCDTR               ; 0F 26 uses the same table entry
+        mov     bl,ES_FLAG
+        mov     bh,VMTF_ES
+        jmp     short VmSegment
+SSOverride:
+        mov     bl,SS_FLAG
+        mov     bh,VMTF_SS
+        jmp     short VmSegment
+FSOverride:
+        mov     bl,FS_FLAG
+        mov     bh,VMTF_FS
+        jmp     short VmSegment
+GSOverride:
+        mov     bl,GS_FLAG
+        mov     bh,VMTF_GS
+VmSegment:
+        mov     byte ptr es:[SourceField],bh
+        or      byte ptr es:[PrefixFlag],bl
+        inc     si
+        jmp     VmInsHandle
 
 ;******************************************************************************
 ;***	EmMOVSW - emulate MOV word string

@@ -41,7 +41,9 @@ all: emm386.sys
 $(AOBJS): %.obj: %.asm $(INCS)
 	@echo | $(MASM) $(AFLAGS) $(AINC) '$<,$@;' || { rm -f $@; exit 1; }
 
-mapdma.obj: mapdma.c
+init.obj memm386.obj: driver.str
+
+mapdma.obj: mapdma.c ../emm/emm.h
 	$(CL) /ASw /G2 /Oat /Gs /Ze /Zl /Fc /c /Fo$@ $< -- PATH='C:\sdk\bin' || { rm -f $@; exit 1; }
 
 emm386.sys: $(OBJS) ../emm/emmlib.lib emm386.lnk

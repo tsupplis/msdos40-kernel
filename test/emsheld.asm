@@ -130,6 +130,58 @@ org 100h
     rep outsw                   ; zero-count REP preserves SI
     cmp esi,12340000h+sample+4
     jne outs_bad
+    ; The unused, masked channel 3 page register lets a scalar read observe
+    ; a string write without starting any DMA. Restore its original page.
+    mov dx,82h
+    in al,dx
+    mov bl,al
+    push ds
+    pop es
+    mov al,21h
+    out dx,al
+    mov si,io_pages
+    outsb
+    in al,dx
+    cmp al,[io_pages]
+    jne io_bad
+    mov di,io_result
+    insb
+    cmp al,[io_result]
+    jne io_bad
+
+    ; Change ES so the override selects a different byte from default DS.
+    mov ax,ds
+    dec ax
+    mov es,ax
+    mov esi,io_pages+16
+    mov ecx,2
+    a32 es rep outsb
+    cmp esi,io_pages+18
+    jne io_bad
+    test ecx,ecx
+    jnz io_bad
+    in al,dx
+    cmp al,[io_pages+1]
+    jne io_bad
+    push ds
+    pop es
+    mov edi,io_result
+    mov ecx,1
+    ; Read the four byte lanes starting at the first page register.
+    mov dx,80h
+    in eax,dx
+    push eax
+    a32 rep insd
+    pop eax
+    cmp eax,[io_result]
+    jne io_bad
+    cmp edi,io_result+4
+    jne io_bad
+    test ecx,ecx
+    jnz io_bad
+    mov dx,82h
+    mov al,bl
+    out dx,al
     mov dx,outs_ok
     mov ah,9
     int 21h
@@ -137,6 +189,10 @@ org 100h
     mov ax,4c00h
     int 21h
 %ifdef CHECK_OUTS
+io_bad:
+    mov dx,82h
+    mov al,bl
+    out dx,al
 outs_bad:
     mov ax,4c02h
     int 21h
@@ -170,6 +226,9 @@ xms_msg db ', free XMS=$'
 newline db 13,10,'$'
 %ifdef CHECK_OUTS
 sample times 8 db 5ah
+io_pages db 22h,23h
+    times 16 db 24h
+io_result dd 0
 outs_ok db 'OUTS index OK',13,10,'$'
 %endif
 entry dd 0

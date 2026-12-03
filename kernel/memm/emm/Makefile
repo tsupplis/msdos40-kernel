@@ -31,6 +31,11 @@ $(COBJS): %.obj: %.c emm.h
 $(AOBJS): %.obj: %.asm $(AINC)
 	@echo | $(MASM) $(AFLAGS) '$<,$@;' || { rm -f $@; exit 1; }
 
+emmdata.obj emmsup.obj emmp.obj emminc.obj: ../memm/page.inc
+emmsup.obj emmp.obj emminc.obj: ../memm/desc.inc
+emmp.obj: ../memm/vm386.inc
+emminc.obj: ../memm/oemdep.inc
+
 # the original librarian line adds emminc.obj to nothing (it is only assembled)
 emmlib.lib: $(OBJS)
 	rm -f emmlib.lib emmlib.lbr
