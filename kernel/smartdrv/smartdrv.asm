@@ -2021,7 +2021,7 @@ pbr$1:
 	xor	ah,ah		;number of accumulated tracks
 pbr$2:	call	track_in_cache	;
 	jnc	pbr$4		; if current track in cache start processing
-	inc	dh		; go to next track
+	add	dh,1		; go to next track
 	call	adj_hd_trk	;
 	inc	ah		;accumulate the tracks
 	dec	al		;are we done
@@ -2043,7 +2043,7 @@ pbr$4:
 ;
 pbr$5:	call	pr_cur_trk	;process current track which is in cache
 	jc	pbr$7		;if carry set finish with error
-	inc	dh
+	add	dh,1
 	call	adj_hd_trk
 pbr$6:
 	dec	al		;are we done?
@@ -2197,7 +2197,7 @@ pat$3:	mov	word ptr [si.track_cyln],cx
 	add	di,[bytes_in_trk]   ;advance pointer in user transfer buffer to
 				    ;next track
 ;
-	inc	dh		    ;advance track
+	add	dh,1		    ;advance track
 	call	adj_hd_trk
 ;
 pat$4:	dec	ah		    ;have we processed all the accumulated trks
@@ -2502,7 +2502,7 @@ pbw$21:
 ;
 pbw$22: and	[si.track_flags],not track_free
 ;
-	inc	dh		;go to next track
+	add	dh,1		;go to next track
 	call	adj_hd_trk
 pbw$3:	add	di,[bytes_in_trk]
 	call	cache_is_mru
@@ -2657,7 +2657,7 @@ pr$1:	sub	al,ah		; adjust number of sectors
 	mov	[REGION.REG1.COUNT],ax	; store this count
 	pop	ax		;
 	pop	cx
-	inc	dh
+	add	dh,1
 	call	adj_hd_trk
 ;
 ;	process region2
@@ -2757,13 +2757,15 @@ get_cache	endp
 adj_hd_trk  proc    near
 ;
 ;	inputs: ch,cl track number
-;		dh changed head number to be checked and adjusted
+;		CF:DH = nine-bit head sum from the preceding ADD
 ;
 ;	outputs: cx and dh updated
 ;
 	pushf
+	jc	aht_wrap	    ;sum >= 256 always crossed a cylinder
 aht$1:	cmp	dh,[max_hd]	    ;is the head number > heads on drive
 	jbe	aht$2
+aht_wrap:
 	sub	dh,[max_hd]	    ;if so decrease head number by number of
 				    ;heads on drive
 	dec	dh		    ;by one more
@@ -3436,6 +3438,7 @@ ASSUME	DS:INT13CODE
 	MOV	DS,WORD PTR [BASE_ADDR + 2]	; DS:SI -> start
 ASSUME	DS:NOTHING
 FIRST_MOVE:
+	CLD			; INT 13h callers may enter with DF set
 	REP	MOVSW
 	OR	BP,BP		; Tail?
 	JNZ	TAIL_IO 	; Yup

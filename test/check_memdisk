@@ -50,13 +50,22 @@ def boot(folder, name, drivers, mode, ide, blocks=None):
              "-drive", f"file={bootdisk},format=raw,if=floppy,index=0"]
     if ide:
         disk = folder / "ide.img"
+        geometry = "cyls=32,heads=16,secs=63,bios-chs-trans=none"
         with disk.open("wb") as stream:
             stream.truncate(32 * 16 * 63 * 512)
-            for block, value in ((1, 0x35), (64, 0x76)):
-                stream.seek(block * 512)
-                stream.write(bytes([value]) * 512)
+            if mode.endswith(" chs"):
+                geometry += ",lcyls=7,lheads=255,lsecs=17"
+                for cylinder, count in ((0, 35), (2, 51)):
+                    start = (cylinder * 255 + 254) * 17
+                    stream.seek(start * 512)
+                    for block in range(start, start + count):
+                        stream.write(block.to_bytes(2, "little") * 256)
+            else:
+                for block, value in ((1, 0x35), (64, 0x76)):
+                    stream.seek(block * 512)
+                    stream.write(bytes([value]) * 512)
         guest += ["-drive", f"file={disk},format=raw,if=none,id=hard", "-device",
-                  "ide-hd,drive=hard,cyls=32,heads=16,secs=63,bios-chs-trans=none"]
+                  "ide-hd,drive=hard," + geometry]
     elif mode == "p":
         data = folder / "data.img"
         subprocess.run(["mformat", "-C", "-f", "1440", "-i", data, "::"], check=True)
@@ -66,7 +75,7 @@ def boot(folder, name, drivers, mode, ide, blocks=None):
     status = subprocess.run(guest, timeout=20).returncode
     if status != 33:
         raise SystemExit(f"{name}: guest returned {status}")
-    if ide and mode in ("x", "e", "t"):
+    if ide and mode in ("b", "x", "e", "t"):
         with disk.open("rb") as stream:
             stream.seek(512)
             if stream.read(512) != bytes([0xa7]) * 512:
@@ -97,9 +106,13 @@ with tempfile.TemporaryDirectory() as tmp:
     vd = "device=vdisk.sys 128"
     (folder / "seed.bin").write_bytes(payload)
     for args in (
-            ("SMARTDRV XMS", [native, smart], "x", True),
-            ("SMARTDRV with DOS high", ["dos=high", native, smart], "x", True),
-            ("SMARTDRV EMS", [native, ems, smart + " /A"], "e", True),
+            ("Multi-track BIOS control", [], "n chs", True),
+            ("SMARTDRV multi-track XMS", [native, smart], "x chs", True),
+            ("SMARTDRV multi-track EMS", [native, ems, smart + " /A"], "e chs", True),
+            ("Direction flag BIOS control", [native, hold], "b", True),
+            ("SMARTDRV XMS", [native, hold, smart], "x", True),
+            ("SMARTDRV with DOS high", ["dos=high", native, hold, smart], "x", True),
+            ("SMARTDRV EMS", [native, ems, hold, smart + " /A"], "e", True),
             ("SMARTDRV without XMS", [smart], "n", True),
             ("SMARTDRV with only UMBs", [umb, smart], "n", True),
             ("SMARTDRV /A without EMS", [native, smart + " /A"], "n", True),
