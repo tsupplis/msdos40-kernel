@@ -24,6 +24,10 @@ org 100h
         cmp al,'a'
         je ems_abort
         mov ax,3d00h
+        cmp byte [mode],'s'
+        jne .open
+        mov al,2                        ; resize test reads and writes IOCTLs
+.open:
         mov dx,device
         int 21h
         jc no_cache
@@ -32,15 +36,11 @@ org 100h
         cmp byte [mode],'n'
         je failed
         mov bx,ax
-        mov ax,4402h
-        mov cx,40
-        mov dx,status
-        int 21h
-        jc failed
-        cmp ax,40
-        jne failed
+        call read_status
         cmp word [status+2],1
         jne failed
+        cmp byte [mode],'s'
+        je check_resize
         cmp byte [chs],0
         jne .backend
         cmp word [status+26],4          ; four 63-sector tracks in 128 KiB
@@ -167,6 +167,70 @@ ram_absent:
         je passed
         jmp failed
 
+read_status:
+        mov ax,4402h
+        mov cx,40
+        mov dx,status
+        int 21h
+        jc failed
+        cmp ax,40
+        jne failed
+        ret
+
+; A full shrink makes room for the grow, so either short command would be
+; observable. Check the driver's page count and the EMS manager's free pages.
+check_resize:
+        mov bp,16                       ; 256 KiB installed
+        cmp [status+34],bp
+        jne failed
+        call free_pages
+        add ax,bp
+        mov [page_total],ax
+        call short_packets
+        dec bp
+        call full_packet
+        inc byte [resize_packet]        ; grow by the page just released
+        call short_packets
+        inc bp
+        call full_packet
+        jmp passed
+
+short_packets:
+        xor si,si                       ; declared lengths 0, 1, 2
+.next:  mov cx,si
+        xor di,di                       ; expected bytes transferred
+        call resize
+        inc si
+        cmp si,3
+        jb .next
+        ret
+full_packet:
+        mov cx,3
+        mov di,cx
+resize: mov dx,resize_packet
+        mov ax,4403h
+        int 21h
+        jc failed
+        cmp ax,di
+        jne failed
+        call read_status
+        cmp [status+34],bp
+        jne failed
+        call free_pages
+        add ax,bp
+        cmp ax,[page_total]
+        jne failed
+        ret
+free_pages:
+        push bx                         ; preserve SMARTDRV handle
+        mov ah,42h
+        int 67h
+        or ah,ah
+        jnz failed
+        mov ax,bx
+        pop bx
+        ret
+
 sector: mov cx,2                       ; cylinder 0, sector 2, selected head
         mov dl,80h
         mov al,1
@@ -239,6 +303,8 @@ device db 'SMARTAAR',0
 mode db 0
 chs db 0
 reads dw 0
+resize_packet db 0bh,1,0
+page_total dw 0
 status times 40 db 0
 entry dd 0
         times 512 db 0                   ; room for a backwards sector copy

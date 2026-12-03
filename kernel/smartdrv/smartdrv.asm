@@ -765,6 +765,7 @@ ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
 
 INT13$IOCTL_Write:
 ASSUME	DS:INT13CODE,ES:NOTHING,SS:NOTHING
+	JCXZ	SET_ZR		; No command byte
 	CMP	[NULDEV],0		; Is the device valid?
 	JNZ	SET_ZR			; No, you get an error
 	MOV	AL,ES:[DI]		; Get command byte
@@ -1071,7 +1072,11 @@ ioctl_reduce_cache_size:
 
 	cmp	byte ptr [driver_sel],1 ; Make sure using Above Board
 	jnz	error_reduce_exitj
-	mov	ax,es:[di.1]		; Get second byte
+	cmp	cx,3			; Command byte and word page count
+	jae	reduce_packet_ok
+	jmp	SET_ZR
+reduce_packet_ok:
+	mov	ax,es:[di.1]
 	or	ax,ax			; Reduce by a non-0 amount?
 	jnz	do_it
 	jmp	devexit
@@ -1198,7 +1203,11 @@ ioctl_increase_cache_size:
 
 	cmp	[driver_sel],1		; Make sure using Above Board
 	jnz	error_increase_exitj
-	mov	ax,es:[di.1]		; Get second byte
+	cmp	cx,3			; Command byte and word page count
+	jae	increase_packet_ok
+	jmp	SET_ZR
+increase_packet_ok:
+	mov	ax,es:[di.1]
 	mov	cl,4			; Multiply by 16 to get # of K bytes
 	shl	ax,cl			; AX has requested addition in K
 	mov	bx,word ptr [current_dev_size]
@@ -4251,6 +4260,7 @@ FIRST_ARG:
 	JA	BAD_PARMJ
 	DEC	SI
 	CALL	GETNUM
+	JC	BAD_PARMJ
 	CMP	[NUM_ARG],1
 	JA	BAD_PARMJ		 ; Only 1 numeric argument
 SET_SIZE:
@@ -4383,6 +4393,7 @@ T_TEST:
 	JA	BAD_PARMJX
 	DEC	SI
 	CALL	GETNUM
+	JC	BAD_PARMJX
 T_SET:
 	TEST	[GOTSWITCH],SWITCH_T
 	JNZ	BAD_PARMJX
@@ -4669,19 +4680,11 @@ layout_error:
 ;	defines the end of the number and SI is advanced over the
 ;	digits which composed the number. Leading "0"s are OK.
 ;
-;	THIS ROUTINE DOES NOT CHECK FOR NUMBERS LARGER THAN WILL FIT
-;	IN 16 BITS. If it is passed a pointer to a number larger than
-;	16 bits it will return the low 16 bits of the number.
-;
-;	This routine uses the MUL instruction to multiply the running
-;	number by 10 (initial value is 0) and add the numeric value
-;	of the current digit. Any overflow on the MUL or ADD is ignored.
-;
 ;	ENTRY:
 ;	     DS:SI -> ASCII text of number
 ;	EXIT:
-;	     BX is binary for number
-;	     SI advanced to point to char after number
+;	     CF clear: BX is the value, SI points to the first non-digit.
+;	     CF set: value exceeds 65535, SI points past the overflowing digit.
 ;	USES:
 ;	     AX,BX,DX,SI
 ;
@@ -4702,11 +4705,15 @@ GETNUM1:
 	XCHG	AX,BX
 	MOV	DX,10
 	MUL	DX
+	JC	NUM_OVF
 	ADD	BX,AX
-	JMP	GETNUM1
+	JNC	GETNUM1
+NUM_OVF:
+	RET			; Carry from MUL or ADD
 
 NUMRET:
 	DEC	SI
+	CLC
 	RET
 
 ;**	SET_RESET - Set up INT 19/INT 9 vectors
