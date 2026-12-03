@@ -546,7 +546,7 @@ CMDERR:
 
 ERR$CNT:
 	LDS	BX,[PTRSAV]
-	MOV	[BX.RW_COUNT],DX	; Sectors in completed transfers
+	MOV	[BX.RW_COUNT],DX	; Sectors actually transferred
 ERR$EXIT:				; Error in AL
 	MOV	AH,(STERR + STDON) SHR 8  ;MARK ERROR RETURN
 	JMP	SHORT ERR1
@@ -701,7 +701,7 @@ ASSUME	DS:RAMCODE,ES:NOTHING,SS:NOTHING
 ;	and BH the direction (0 read, 1 write). Validate the whole disk range
 ;	before issuing I/O. Backends receive at most 32 KiB and a buffer
 ;	that fits in one segment. On error CF is set, AL is the DOS device
-;	error and CX includes the failed chunk and any unattempted sectors.
+;	error and CX is the number of sectors still to transfer.
 ;
 SEC_NOT_FOUND:
 	MOV	AL,8			; Sector not found error
@@ -760,6 +760,7 @@ io_size:
 	PUSH	DI
 	MOV	AX,DX
 	MUL	[SSIZE]			; DX:AX is the disk byte offset
+	MOV	[ems_words_done],0
 	CALL	CS:[transfer_proc]
 	PUSH	CS
 	POP	DS
@@ -769,7 +770,7 @@ io_size:
 	POP	DX
 	POP	SI
 	POP	BP
-	JC	io_failed
+	JC	io_transfer_error
 	SUB	BP,SI
 	JZ	io_done_empty		; CF clear
 	ADD	DX,SI
@@ -777,13 +778,20 @@ io_size:
 	JNC	io_chunk
 io_bad_buffer:
 	MOV	AL,0Ch
-	STC
+	JMP	SHORT io_failed
+io_transfer_error:
+	MOV	DX,[ems_words_done]	; May have copied part of this chunk
+	MOV	CL,[SEC_SHFT]		; log2(words per sector)
+	SHR	DX,CL
+	SUB	BP,DX
 io_failed:
+	STC
 	MOV	CX,BP
 io_done_empty:
 	RET
 
 chunk_sectors DW 64			; 32 KiB / bytes per sector
+ems_words_done DW 0			; Copied within the current backend call
 transfer_proc dw offset BLKMOV
 
 BREAK	<Work Area for Ramdrive>
@@ -5059,7 +5067,11 @@ MAP_NEXT:
 	POP	DX
 	POP	BX
 	OR	AH,AH
-	JNZ	MAP_ERR1	; error
+	JZ	NEXT_PAGE
+	CMP	AH,ABOVE_ERROR_BUSY
+	JE	MAP_NEXT	; Retry the same page
+	ADD	SP,6		; Clean stack
+	JMP	DNR_ERR
 IF2
 	IF (ABOVE_SUCCESSFUL)
 		%out ASSUMPTION IN CODE THAT ABOVE_SUCCESSFUL = 0 IS INVALID
@@ -5101,6 +5113,7 @@ ASSUME	DS:ramcode
 	MOV	DS,WORD PTR [BASE_ADDR + 2]	; DS:SI -> start
 ASSUME	DS:NOTHING
 FIRST_MOVE:
+	ADD	CS:[ems_words_done],CX
 	REP	MOVSW
 	OR	BP,BP		; Tail?
 	JNZ	TAIL_IO 	; Yup
@@ -5168,14 +5181,9 @@ READ_SEC:
 	XOR	SI,SI		; DS:SI -> start of tail
 SMOVE:
 	MOV	CX,BP
+	ADD	CS:[ems_words_done],CX
 	REP	MOVSW
 	JMP	ALL_DONE
-
-MAP_ERR1:
-	CMP	AH,ABOVE_ERROR_BUSY ; Busy?
-	JZ	MAP_NEXT	; Yes, wait till not busy (INTs are ON)
-	ADD	SP,6		; Clean stack
-	JMP	SHORT DNR_ERR
 
 MAP_ERR2:
 	CMP	AH,ABOVE_ERROR_BUSY
@@ -5370,7 +5378,8 @@ ab$34:
     ;
     ; succeeded, do the transfer
     ;
-rep	movsw
+	add	cs:[ems_words_done],cx
+	rep	movsw
     ;
 ;
 ;   [STEP4: check if transfer done, if not set up for next block]

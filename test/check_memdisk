@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as tmp:
             ("RAMDRIVE conventional FAT boundary and absolute I/O", ["device=ramdrive.sys 173"], "ramio", False),
             ("RAMDRIVE XMS absolute I/O", [native, "device=ramdrive.sys 173 /E"], "ramio", False),
             ("RAMDRIVE EMS absolute I/O", [native, ems, "device=ramdrive.sys 173 /A"], "ramio", False),
-            ("RAMDRIVE EMS page-frame read", [native, ems, ram + " /A"], "ramframe", False),
+            ("RAMDRIVE EMS page-frame I/O and partial transfer counts", [native, ems, ram + " /A"], "ramframe", False),
             ("RAMDRIVE oversized sectors before XMS allocation", [native, hold, ram + " 1024 /E"], "r", False, 0),
             ("RAMDRIVE overflowing size, sector size and directory count",
              ["device=ramdrive.sys 65600", ram + " 66048", ram + " 512 65568"], "r", False),
