@@ -12,18 +12,19 @@ all: edit.exe
 %.obj: %.c
 	$(CL) $(CFLAGS) -Fo$@ $< -- PATH='C:\sdk\bin'
 
-edit.exe: edit.obj screen.obj fsave.obj Makefile
-	$(LINK) '/STACK:8192 edit+screen+fsave,edit,NUL;' -- LIB='C:\sdk\lib'
+edit.exe: edit.obj edcore.obj edcmd.obj docfile.obj screen.obj fsave.obj Makefile
+	$(LINK) '/STACK:8192 edit+edcore+edcmd+docfile+screen+fsave,edit,NUL;' -- LIB='C:\sdk\lib'
 
-edit.obj: screen.h fsave.h
+edit.obj edcore.obj edcmd.obj docfile.obj: editor.h screen.h fsave.h profile.h
 screen.obj: screen.h
 fsave.obj: fsave.h
 
+# testfile injects allocation and stream failures. testsave exercises rename rollback.
 test: edit.exe testfile.exe testsave.exe
 	python3 test-file.py
 	python3 test-save.py
 
-testfile.obj: edit.c screen.h fsave.h
+testfile.obj: edit.c edcore.c edcmd.c docfile.c editor.h profile.h screen.h fsave.h
 testfile.exe: testfile.obj screen.obj fsave.obj Makefile
 	$(LINK) '/STACK:8192 testfile+screen+fsave,testfile,NUL;' -- LIB='C:\sdk\lib'
 

@@ -1,3 +1,5 @@
+/* DOS sibling-file creation, fingerprinting and recoverable replacement.
+ * The document layer owns the edited temporary until fs_commit installs it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

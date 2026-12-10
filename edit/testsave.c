@@ -4,6 +4,8 @@
 #include <string.h>
 #include <io.h>
 static int calls, failure;
+/* The first rename moves the original aside. The second installs the edit.
+ * Mode 3 fails both installation and the attempt to restore the original. */
 static int faulty_rename(const char *from, const char *to)
 {
     calls++;

@@ -17,9 +17,13 @@ typedef struct {
 void fs_reset(file_stamp *stamp);
 void fs_count(file_stamp *stamp, const char *data, unsigned count);
 int fs_writable(char *name);
+/* Exclusively create a sibling of destination and return its path in name.
+ * The caller owns the stream and must finish and close it before commit. */
 FILE *fs_create(char *name, size_t namesize, const char *destination);
 /* Caller supplies a closed, complete temporary file in the same directory.
- * SAVE_CHANGED reports the observed version for a subsequent confirmation. */
+ * SAVE_OK consumes the temporary name. On other results the caller owns
+ * the temporary. SAVE_CHANGED reports the version to confirm. A nonempty
+ * result->backup names the old file if cleanup or restoration failed. */
 int fs_commit(const char *temporary, char *destination, const file_stamp *expected,
               save_result *result);
 #endif

@@ -21,6 +21,10 @@ with tempfile.TemporaryDirectory() as folder:
         return subprocess.run(["emu2", str(root / program), *args], cwd=work,
                               env=env, capture_output=True, timeout=20)
 
+    for invalid in ("99", "abc"):
+        p = run("testfile.exe", invalid)
+        assert p.returncode != 0 and b"FAIL:" in p.stdout and b"EDIT PASS" not in p.stdout
+
     for mode in [0, 1, 2, *range(10, 14), 16, 17]:
         original = b"first\r\nlast\x1a"
         target.write_bytes(original)

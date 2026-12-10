@@ -40,6 +40,8 @@ static size_t test_write(const void *p, size_t size, size_t n, FILE *f)
     }
     return fwrite(p, size, n, f);
 }
+/* Compile the editor sources here so failure injection reaches internal
+ * allocation and I/O paths. The production objects use the runtime directly. */
 #define malloc test_malloc
 #define realloc test_realloc
 #define fclose test_close
@@ -47,6 +49,9 @@ static size_t test_write(const void *p, size_t size, size_t n, FILE *f)
 
 #define READ_BYTE test_getc
 #define main edit_main
+#include "edcore.c"
+#include "edcmd.c"
+#include "docfile.c"
 #include "edit.c"
 #undef main
 #undef malloc
@@ -78,7 +83,7 @@ static void clipboardFailures(void)
     for (n = 1; n <= 6; ++n) {
         fail_alloc = n;
         allocations = 0;
-        need(!applyEdit(24, s), "cut allocation refused");
+        need(!applyEdit(CTRL_KEY('X'), s), "cut allocation refused");
         need(!E.dirty && E.marked && !strcmp(E.row[0].chars, "first") &&
                  !strcmp(E.row[1].chars, "last"),
              "cut kept text and selection");
@@ -86,7 +91,7 @@ static void clipboardFailures(void)
              "cut kept prior clipboard");
     }
     fail_alloc = 0;
-    need(applyEdit(24, s), "multiline cut");
+    need(applyEdit(CTRL_KEY('X'), s), "multiline cut");
     need(E.numrows == 1 && !strcmp(E.row[0].chars, "fst"), "cut contents");
     s = selected();
     for (n = 1; n <= 3; ++n) {
@@ -102,10 +107,10 @@ static void clipboardFailures(void)
     /* Evict the cut from Undo. The clipboard still owns its text. */
     E.ay = E.cy = E.ax = 0;
     E.cx = E.marked = 1;
-    need(applyEdit(24, selected()), "cut first byte");
+    need(applyEdit(CTRL_KEY('X'), selected()), "cut first byte");
     for (n = 0; n < UNDO_DEPTH; ++n)
         need(applyEdit('x', selected()), "advance undo history");
-    need(applyEdit(22, selected()) && E.row[0].chars[UNDO_DEPTH] == 'f',
+    need(applyEdit(CTRL_KEY('V'), selected()) && E.row[0].chars[UNDO_DEPTH] == 'f',
          "paste after cut undo entry expired");
 }
 
@@ -178,8 +183,8 @@ static void undoFailures(void)
     need(!history_count && !E.dirty && E.cx == 5 && !E.cy && E.numrows == 2 &&
              E.row[0].eol == 2,
          "restored line break and cursor");
-    need(applyEdit(13, selected()) && undoEdit(), "undo line split");
-    need(applyEdit(8, selected()) && undoEdit(), "undo backspace");
+    need(applyEdit(ENTER_KEY, selected()) && undoEdit(), "undo line split");
+    need(applyEdit(BACKSPACE_KEY, selected()) && undoEdit(), "undo backspace");
     need(!strcmp(E.row[0].chars, "first") && !strcmp(E.row[1].chars, "last"),
          "original text after undo");
 }
@@ -191,7 +196,7 @@ static void wrappedColumns(void)
     erow *r = E.row;
     need(displayColumn(0, r->size) == 1024, "initial columns");
     E.cx = 512;
-    need(applyEdit(9, selected()), "insert tab at checkpoint");
+    need(applyEdit(TAB_KEY, selected()), "insert tab at checkpoint");
     need(displayColumn(0, r->size) == 1032 && byteAtColumn(0, 516L) == 512 &&
          byteAtColumn(0, 520L) == 513, "updated tab expansion");
     need(undoEdit() && displayColumn(0, E.row[0].size) == 1024,
@@ -207,7 +212,13 @@ int main(int argc, char **argv)
 {
     int mode, result;
     need(argc == 2, "mode argument");
+    /* Modes are part of the Python driver's interface. Reject a mistyped
+     * number before opening the fixture or reporting a passing test. */
+    need(*argv[1] && strlen(argv[1]) <= 2 && strspn(argv[1], "0123456789") == strlen(argv[1]),
+         "invalid test mode");
     mode = atoi(argv[1]);
+    need(mode <= 2 || (mode >= 10 && mode <= 13) || mode == 16 || mode == 17 ||
+         (mode >= 30 && mode <= 41), "unknown test mode");
     if (mode >= 10 && mode <= 13)
         fail_alloc = mode - 9;
     if (mode == 16)
@@ -308,9 +319,9 @@ int main(int argc, char **argv)
             E.cy = E.numrows - 1;
             E.cx = E.row[E.cy].size;
             s = selected();
-            need(applyEdit(24, s) && E.numrows == 1, "large cut");
+            need(applyEdit(CTRL_KEY('X'), s) && E.numrows == 1, "large cut");
             s = selected();
-            need(applyEdit(22, s), "large paste");
+            need(applyEdit(CTRL_KEY('V'), s), "large paste");
             /* Replace the clipboard while Undo still owns the cut text. */
             E.cy = E.cx = E.ay = 0;
             E.ax = E.row[0].size;

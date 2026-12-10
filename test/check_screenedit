@@ -289,6 +289,14 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             assert cells[960:979] == b"Esc or F1 to return"
             key("ESC")
             expect("narrow.txt", anywhere=True)
+            # A long Find keeps the last typed character visible in 40 columns.
+            key("+Ctrl f -Ctrl")
+            for count in range(4, 33, 4):
+                type_text("aaaa")
+                expect("Find: " + "a" * count, anywhere=True)
+            type_text("xyz")
+            expect("Find: " + "a" * 30 + "xyz", anywhere=True)
+            key("ESC")
             type_text("abcdef")
             for col in range(6, 1, -1):
                 key("+Ctrl z -Ctrl")
