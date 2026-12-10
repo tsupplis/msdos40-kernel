@@ -68,10 +68,6 @@ commands/select/select.hlp
 # Python cache
 __pycache__/
 
-# PCE ROM symlink / user binaries
-/rom
-/media/rom/
-
 # Private/temporary files
 private/
 vm_*
