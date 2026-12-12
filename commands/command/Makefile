@@ -36,6 +36,7 @@ tprintf.obj: $(ASMINC)/msgserv.asm
 %.obj: %.asm $(MSGS)
 	@echo | $(MASM) -Mx -t -I. -I'C:\common' -I'C:\asminc' '$<,$@;'
 
+tcmd2a.obj: $(ASMINC)/setver.inc
 tdata.obj: tranmsg.asm
 
 command.com: $(OBJS) command.lnk

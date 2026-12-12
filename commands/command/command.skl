@@ -214,6 +214,7 @@
 
 :def 1080 "%1 file(s) %2 bytes",CR,LF
 :def 1081 "Total files listed:",CR,LF
+:def 1082 "MS-DOS Version %1.%2"
 :def 1079 "Overwrite %1 (Y/N)? "
 
 :end				;AC000;

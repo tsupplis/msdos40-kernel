@@ -11,6 +11,7 @@ include dosseg.asm
 include ifssym.inc
 include fastopen.inc
 include fastxxxx.inc
+include setver.inc
 .cref
 .list
 
@@ -39,6 +40,7 @@ ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
     I_need  IFS_DRIVER_ERR,WORD 	; >32mb
     I_need  FastOpenFlg,BYTE		;
     I_need  FastSeekFlg,BYTE		;
+    I_need  SessionVersion,WORD
     I_need  CURSC_DRIVE,BYTE		;
 
 BREAK <NullDev -- Driver for null device>
@@ -335,6 +337,31 @@ INT2FDOS:
 	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	CMP	AH,multDOS
 	JZ	DispatchDOS
+	CMP	AX,SV_FUNCTION
+	JNE	other_multiplex
+	CMP	BX,SV_REQUEST
+	JNE	other_multiplex
+	CMP	CX,SV_QUERY
+	JE	get_session_version
+	CMP	CX,SV_SET
+	JNE	other_multiplex
+	OR	DX,DX			; zero clears the override
+	JZ	store_session_version
+	CMP	DX,0004h		; DOS packs major in DL, minor in DH
+	JE	store_session_version
+	MOV	BX,SV_BAD_VERSION
+	CMP	DL,2
+	JB	other_multiplex
+	CMP	DL,4
+	JAE	other_multiplex
+	CMP	DH,99
+	JA	other_multiplex
+store_session_version:
+	MOV	CS:[SessionVersion],DX
+get_session_version:
+	MOV	DX,CS:[SessionVersion]
+	MOV	BX,SV_REPLY
+other_multiplex:
 	IRET				; This assume that we are at the head
 					; of the list
 INT2F	ENDP

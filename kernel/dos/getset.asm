@@ -70,6 +70,7 @@ include doscntry.inc
 	i_need	CURRENTPDB,WORD
 	i_need	DBCS_TAB,BYTE			   ;AN000;
 	i_need	Special_version,WORD		   ;AN006;
+	i_need	SessionVersion,WORD
 	i_need	Fake_Count,BYTE 		   ;AN008;
 	i_need	NLS_YES,BYTE			   ;AN000;
 	i_need	NLS_yes2,BYTE			   ;AN000;
@@ -147,6 +148,11 @@ ASSUME	DS:NOTHING,ES:NOTHING
 ASSUME	DS:NOTHING
 	MOV	[SI.user_BX],BX
 	MOV	[SI.user_CX],CX
+	CMP	SS:[SessionVersion],0
+	JZ	check_program_version
+	MOV	AX,SS:[SessionVersion]
+	JMP	SHORT usual
+check_program_version:
 	CMP	SS:[Fake_Count],0FFH		   ;AN008;
 	JZ	reg				   ;AN008;
 	CMP	SS:[Fake_Count],0		   ;AN008;

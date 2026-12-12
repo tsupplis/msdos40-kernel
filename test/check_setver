@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Check the global version across EXEC, native compatibility rules and fresh boots."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+work = root / 'test/work'
+work.mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=work) as temp:
+    folder = Path(temp)
+    image = folder / 'boot.img'
+    shutil.copyfile(os.environ.get('IMG', root / 'media/msdos40-1440.img'), image)
+    for binary in ('kernel/dos/msdos.sys', 'commands/command/command.com', 'commands/setver/setver.com'):
+        path = root / binary
+        assert subprocess.check_output(['mtype', '-i', image, '::' + path.name]) == path.read_bytes()
+    # Print the four hex digits of AX returned by DOS, independently of SETVER/VER.
+    probe = folder / 'probe.com'
+    subprocess.run(['nasm', '-f', 'bin', '-o', probe, root / 'test/verquery.asm'], check=True)
+    for name in ('PROBE.COM', 'IBMCACHE.COM'):
+        subprocess.run(['mcopy', '-i', image, probe, '::' + name], check=True)
+    subprocess.run(['mcopy', '-o', '-i', image, root / 'pce/pcehimem.sys', '::HIMEM.SYS'], check=True)
+    batch = folder / 'query.bat'
+    batch.write_text('''setver
+probe
+ibmcache
+setver 3.3
+if errorlevel 1 echo FAILED set
+ver
+setver
+probe
+ibmcache
+setver 1.99
+if not errorlevel 1 echo FAILED lower limit
+probe
+setver 4.01
+if not errorlevel 1 echo FAILED upper limit
+probe
+setver 5.00
+if not errorlevel 1 echo FAILED major limit
+setver /default
+if not errorlevel 1 echo FAILED /default
+setver /x
+if not errorlevel 1 echo FAILED /x
+setver ?
+if not errorlevel 1 echo FAILED bare question
+setver 2.123
+if not errorlevel 1 echo FAILED minor
+setver 256.0
+if not errorlevel 1 echo FAILED major
+setver /def extra
+if not errorlevel 1 echo FAILED extra
+probe
+setver /dEf
+if errorlevel 1 echo FAILED reset
+setver
+probe
+ibmcache
+ver
+setver 2.00
+if errorlevel 1 echo FAILED minimum
+ver
+probe
+setver 3.99
+if errorlevel 1 echo FAILED last minor
+probe
+setver 4.00
+if errorlevel 1 echo FAILED maximum
+ver
+ibmcache
+''')
+    for layout, config in [('low', ''), ('high', 'dos=high,umb\ndevice=himem.sys\n')]:
+        batch.with_suffix('.cfg').write_text(config)
+        output = subprocess.check_output([root / 'test/run_tests', batch],
+                                         env=dict(os.environ, IMG=str(image))).decode('cp437')
+        queries = [line.strip() for line in output.splitlines() if line.startswith('AX=')]
+        assert queries == ['AX=0004', 'AX=2803', 'AX=1E03', 'AX=1E03', 'AX=1E03',
+                           'AX=1E03', 'AX=1E03', 'AX=0004', 'AX=2803', 'AX=0002',
+                           'AX=6303', 'AX=0004'], output
+        for line in ('Default DOS version: 4.00', 'Session DOS version: 3.30',
+                     'MS-DOS Version 3.30', 'MS-DOS Version 2.00',
+                     'MS-DOS Version 4.01N', 'MS-DOS Version 4.00'):
+            assert line in [row.strip() for row in output.splitlines()], output
+        assert output.count('Default DOS version: 4.00') == 2, output
+        print('PASS SETVER', layout, flush=True)

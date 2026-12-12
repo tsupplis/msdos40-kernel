@@ -14,7 +14,7 @@ external = """append.exe assign.com attrib.exe backup.com chkdsk.com comp.com de
 deltree.exe diskcomp.com diskcopy.com edit.exe edlin.com exe2bin.exe fastopen.exe fc.exe
 fdisk.exe find.exe format.com graftabl.com graphics.com join.exe keyb.com label.com
 mem.exe mode.com more.com nlsfunc.exe print.com recover.com replace.exe restore.com
-select.com select.exe share.exe sort.exe subst.exe sys.com tree.com loadfix.com move.exe xcopy.exe""".split()
+select.com select.exe share.exe sort.exe subst.exe sys.com tree.com setver.com loadfix.com move.exe xcopy.exe""".split()
 with tempfile.TemporaryDirectory() as work:
     drive = Path(work)
     dos = drive / "DOS"

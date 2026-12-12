@@ -21,7 +21,7 @@ COMMAND = $(ROOT)/commands/command/command.com
 CMDS = append assign attrib backup chkdsk comp debug diskcomp diskcopy edlin \
        exe2bin fastopen fc fdisk find format graftabl graphics help \
        join keyb label deltree move loadfix mem mode more nlsfunc print recover replace restore \
-       share sort subst sys tree xcopy
+       setver share sort subst sys tree xcopy
 CMD_FILES = $(ROOT)/edit/edit.exe $(foreach c,$(CMDS),$(firstword $(wildcard $(ROOT)/commands/$(c)/$(c).com $(ROOT)/commands/$(c)/$(c).exe) $(ROOT)/commands/$(c)/$(c).exe))
 
 # Rest of the cpy.bat list. kernel/vdisk/vdisk.sys is built but not distributed.

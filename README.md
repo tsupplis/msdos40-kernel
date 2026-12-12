@@ -20,10 +20,6 @@ _**Status Summary v1.9.0**: We already have:_
 
 _Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
-_The remaining gaps are in the work:_
-- _setver_
-- _more to UMB and HMA_
-
 We are progressing along the following roles:
 
 | Goal | Details |
@@ -146,10 +142,10 @@ The survey compares the commands shipped here with the command syntax and option
 | `printfix` | Missing command |  | Suppress printer status checks for printers that cannot answer them. |
 | `restore` | No known gaps | `/D` lists matching backup paths and preserves destination files. |  |
 | `select` | No same-name DOS 5.0 utility | `SELECT MENU` installs DOS from the distribution or distribution. Both install `HIMEM.SYS` and `UMBS.SYS` for optional configuration. The distribution also installs `GWBASIC.EXE`. |  |
-| `setver` | Missing command |  | Display or edit the per-program DOS version table. |
+| `setver` | Project variant | Accepts 2.00 through 4.00. `SETVER 3.3` reports 3.30 immediately for this session. `/DEF` or reboot restores native reporting. | DOS 5.x/6.x persists per-program rules on disk and reloads them at startup. |
 | `sys` | Gaps identified |  | *won't implement — Transfer `COMMAND.COM`, recognize both IBM and Microsoft system-file names when replacing an installation, and allow the first three contiguous sectors of `IO.SYS` to reside later in the data area. The placement change also requires boot-loader support.* |
 | `tree` | No known gaps | `/L` displays directory names in lowercase. Combine it with `/A` for ASCII branches or `/F` to include files. |  |
-| `ver` | No known gaps | Displays the project version as `4.01N`. |  |
+| `ver` | No known gaps | Displays `4.01N` by default, or the exact session override set by SETVER. |  |
 | `xcopy` | No known gaps | `XCOPYCMD` presets XCOPY switches. Explicit switches take precedence. For example, `SET XCOPYCMD=/S /E` includes empty subdirectories and `XCOPY source dest /-S /-E` copies only the top level. |  |
 
 | Status | Commands |

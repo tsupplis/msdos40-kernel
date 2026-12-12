@@ -771,6 +771,17 @@ SET          Display or change environment variables.
    value           New value. Leave empty to remove the variable.
 
  Run SET alone to list environment variables.
+SETVER       Change the DOS version reported to programs for this session.
+
+ SETVER [major.minor | /DEF | /?]
+
+   No argument     Show the version and whether the override is active.
+   major.minor     2.00 through 4.00 inclusive. 3.3 and 3.30 both mean 3.30.
+   /DEF            Restore the native version (4.00) and compatibility rules.
+
+ Changes apply immediately to all DOS version queries, including later launches.
+ Rebooting clears the override. MS-DOS 5.x/6.x SETVER instead stores per-program
+ rules on disk and loads them at startup.
 SHARE        Install file sharing and locking support.
 
  SHARE [/F:bytes] [/L:locks] [/NC]

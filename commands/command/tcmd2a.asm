@@ -11,6 +11,7 @@ TITLE	PART5 COMMAND Transient routines.
 	INCLUDE comequ.asm
 	INCLUDE comseg.asm
 	include ioctl.inc
+	include setver.inc
 .list
 .cref
 
@@ -90,15 +91,29 @@ VERSION:
 	jmp	crlf2
 
 print_version:
+	mov	ax,SV_FUNCTION
+	mov	bx,SV_REQUEST
+	mov	cx,SV_QUERY
+	int	2fh
+	cmp	bx,SV_REPLY
+	jne	native_banner
+	or	dx,dx
+	jz	native_banner
+	mov	ax,dx
+	mov	vermes_ptr,1082		; exact override, no build suffix
+	jmp	short format_version
+native_banner:
+	mov	vermes_ptr,1040
 	mov	ah,Get_version
 	int	int_command
+	inc	ah			; native build banner 4.01N
+format_version:
 	push	ax
 	xor	ah,ah
 	mov	major_ver_num,ax
 	pop	ax
 	xchg	ah,al
 	xor	ah,ah
-	inc ax	; Increment minor version.
 	mov	minor_ver_num,ax
 	mov	dx,offset trangroup:vermes_ptr
 	jmp	std_printf
