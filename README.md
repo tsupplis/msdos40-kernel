@@ -11,19 +11,20 @@ This version of DOS legitimately focuses mainly on 8088/86, 80286 and to a lesse
 - Orchid 286
 
 _**Status Summary v1.10.0**: We already have:_
-- _native `HIMEM.SYS` for XMS 2.0 on AT-compatible 286 and later systems. and extended memory management of vdisk, ramdrive and smartdrv moved to XMS_
+- _native `HIMEM.SYS` for XMS 2.0 on AT-compatible 286 and later systems. and extended memory management of ramdrive and smartdrv moved to XMS_
 - _`EMM386.SYS` functionalities in line with DOS 5.0 (XMS usage, UMB, LIM 4.0, VCPI, Configurability), Early Availability_
 - _HMA,UMB support with placement configurability for a large part of DOS and installed drivers and software (Up to 618KB of free application memory)_
 - _all common commands are in line with DOS 5.0 with a few DOS 6.22 commands added._
 - _support for up to 8 hard drives._
+- _command line editing and recall._
 - _EGA and VGA graphics modes for the rebuilt GW-BASIC interpreter_
 
 _Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
-_It used it as main driver on legacy hardware and dos test environments. So the focus is now on_:
-- _improving compatibility with apps, particularly himem.sys and emm386.sys_
-- _add testing_
-- _add a small set of functionalities based on feedback (please do not hesitate to create issues)_
+_It used it as main driver on legacy hardware and dos test environments. It does exactly what it was designed for, an reasonable open DOS for old hardware. So the focus is now on_:
+- _improving compatibility with apps, particularly himem.sys and emm386.sys._
+- _add more testing._
+- _add a small set of functionalities based on feedback (please do not hesitate to create issues)._
 
 We are progressing along the following roles:
 
@@ -41,7 +42,9 @@ We are progressing along the following roles:
 <br><sub>Memory report &nbsp;·&nbsp; Boot configuration menu</sub><br>
 <img src="./images/gwbasic.png" alt="GW-BASIC 4.01N running under DOS" width="48%">
 <img src="./images/help.png" alt="HELP listing DOS commands and drivers" width="48%">
-<br><sub>GW-BASIC &nbsp;·&nbsp; Command and driver help</sub>
+<br><sub>GW-BASIC &nbsp;·&nbsp; Command and driver help</sub><br>
+<img src="./images/edit.png" alt="DOS EDIT text editor" width="48%">
+<br><sub>EDIT text editor</sub>
 </p>
 
 ## Sources
