@@ -3,9 +3,11 @@ code segment para public 'CODE'
 assume cs:code,ds:code
 org 100h
 include setver.inc
+
 start:
         cld
         mov sp,offset stack_top
+        ; SI and DI delimit the PSP command tail, with DI one past its end.
         xor cx,cx
         mov cl,ds:[80h]
         mov si,81h
@@ -32,18 +34,21 @@ trim_start:
         je trim_start
         dec si
         mov byte ptr [di],0
+
         cmp byte ptr [si],'/'
         jne version_arg
         cmp word ptr [si],'?/'
         jne default_arg
         cmp byte ptr [si+2],0
         jne invalid
+        ; Release unused paragraphs so the help launcher can EXEC HELP.EXE.
         mov bx,(stack_top-start+100h+15)/16
         mov ah,4ah
         int 21h
         mov ax,offset topic
         push ax
-        call _show_help
+        call _show_help          ; exits with the help status
+
 default_arg:
         mov bx,offset def_name
 next_letter:
@@ -57,12 +62,15 @@ next_letter:
         jne next_letter
         cmp byte ptr [si+1],0
         jne invalid
-        xor dx,dx
+        xor dx,dx               ; /DEF clears the kernel override
         jmp short change
+
 invalid:
         mov dx,offset syntax
         mov cx,syntax_len
         jmp error
+
+; Build the DOS version word in BX (BL = major, BH = decimal hundredths).
 version_arg:
         xor bx,bx
 major_digit:
@@ -71,7 +79,7 @@ major_digit:
         cmp al,9
         ja invalid
         xor ah,ah
-        xchg ax,bx
+        xchg ax,bx              ; AX = previous major, BX = new digit
         mov cx,10
         mul cx
         add bx,ax
@@ -86,7 +94,7 @@ major_digit:
         sub al,'0'
         cmp al,9
         ja invalid
-        mov cl,10
+        mov cl,10               ; a single minor digit is the tens place
         mul cl
         mov bh,al
         lodsb
@@ -100,6 +108,8 @@ major_digit:
         jne invalid
 parsed:
         mov dx,bx
+
+; Probe before setting. The query returns the previous override in DX.
 change:
         push dx
         call query
@@ -107,17 +117,20 @@ change:
         mov cx,SV_SET
         call service
         jmp short success
+
 inspect:
         call query
         or dx,dx
         jnz show_override
-        mov ah,30h
+        mov ah,30h              ; native reporting when the override is zero
         int 21h
         mov dx,offset native
         jmp short show
 show_override:
         mov ax,dx
         mov dx,offset active
+
+; AX has the DOS version. Print the major without padding and two minor digits.
 show:
         push ax
         mov ah,9
@@ -158,6 +171,8 @@ ones:
 success:
         mov ax,4c00h
         int 21h
+
+; Emit one decimal digit from AL, preserving AX for the next digit.
 digit:
         push ax
         mov dl,al
@@ -166,6 +181,8 @@ digit:
         int 21h
         pop ax
         ret
+
+; INT 2Fh returns the reply signature in BX and the version word in DX.
 query:
         mov cx,SV_QUERY
 service:
@@ -177,6 +194,7 @@ service:
         cmp bx,SV_REPLY
         jne unsupported
         ret
+
 out_of_range:
         mov dx,offset limits
         mov cx,limits_len
@@ -202,9 +220,11 @@ limits db 'SETVER: Version must be from 2.00 through 4.00.',13,10
 limits_len equ $-limits
 unavailable db 'SETVER: Session version service unavailable.',13,10
 unavailable_len equ $-unavailable
+
 CR equ 13
 LF equ 10
 include showhelp.inc
+
         db 256 dup (0)             ; reserve the stack in the loaded COM image
 stack_top label byte
 code ends
