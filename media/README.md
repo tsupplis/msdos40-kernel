@@ -14,3 +14,7 @@ PCE ROM files reside in `rom/`.
 capacity and a volume number, for example `msdos40-720-1.img` and
 `msdos40_dev-720-1.img`. Boot from system disk 1. Developer files keep
 their directory paths across volumes.
+
+`make dist` writes three archives to the repository root. `disks.zip`
+contains the floppy images. `gwbasic.zip` and `edit.zip` each contain
+the corresponding DOS executable and its license.

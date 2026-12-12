@@ -84,7 +84,16 @@ EXPECTED = MSDOS.LIC HIMEM.LIC EDIT.LIC DOSHELP.HLP IO.SYS MSDOS.SYS COMMAND.COM
 
 all: $(IMAGES)
 
-dist: ../disks.zip
+BINARY_ZIPS = ../gwbasic.zip ../edit.zip
+DIST_ZIPS = ../disks.zip $(BINARY_ZIPS)
+
+dist: $(DIST_ZIPS)
+
+../gwbasic.zip: $(ROOT)/gwbasic/gwbasic.exe $(ROOT)/gwbasic/LICENSE.md
+../edit.zip: $(ROOT)/edit/edit.exe $(ROOT)/edit/LICENSE.md
+$(BINARY_ZIPS): Makefile
+	zip -qj - $(filter-out Makefile,$^) > $@.tmp
+	mv $@.tmp $@
 
 # A mounted floppy may have been written since the build. Package fresh media.
 ifneq ($(filter dist,$(MAKECMDGOALS)),)
@@ -150,7 +159,7 @@ check: msdos40-1440.img
 	exit $$missing
 
 clean:
-	rm -f *.img ../disks.zip ../disks.zip.tmp .listing.tmp crlf.tmp *.img.tmp *.img.txt
+	rm -f *.img $(DIST_ZIPS) $(addsuffix .tmp,$(DIST_ZIPS)) .listing.tmp crlf.tmp *.img.tmp *.img.txt
 
 DEV4 = $(DEV_LIB) $(DEV_HEADERS) $(DEV_EXAMPLES)
 $(eval $(call volume,msdos40_dev-1440.img,1440,$(DEV_BIN) $(DEV4)))
