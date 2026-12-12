@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the two 640x350 modes with 3.23 on the supported PCE display profiles."""
+"""Compare EGA modes with 3.23 and exercise the VGA extension on each adapter."""
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -15,13 +15,15 @@ def check_profile(profile):
         folder = Path(tmp)
         image = folder / "data.img"
         subprocess.run(["mformat", "-C", "-f", "1440", "-i", image, "::"], check=True)
-        fixture = folder / "screen.bas"
-        fixture.write_bytes((root / "test/gw64k.bas").read_text().replace("\n", "\r\n").encode("ascii") + b"\x1a")
+        for name in ("gw64k", "gwvga"):
+            fixture = folder / (name + ".bas")
+            fixture.write_bytes((root / "test" / fixture.name).read_text().replace("\n", "\r\n").encode("ascii") + b"\x1a")
+            subprocess.run(["mcopy", "-i", image, fixture, "::" + fixture.name], check=True)
         for source, name in [(root / "gwbasic/gwbasic.ref", "REF.EXE"),
-                             (root / "gwbasic/gwbasic.exe", "DEV.EXE"), (fixture, "SCREEN.BAS")]:
+                             (root / "gwbasic/gwbasic.exe", "DEV.EXE")]:
             subprocess.run(["mcopy", "-i", image, source, "::" + name], check=True)
         batch = folder / "screen.bat"
-        batch.write_text("b:\nref screen.bas\nren check.out ref.out\ndev screen.bas\n")
+        batch.write_text("b:\nref gw64k.bas\nren check.out ref.out\ndev gw64k.bas\ndev gwvga.bas\n")
         config = (root / "test/msdos-high.cfg").read_text()
         template = folder / "display.cfg"
         template.write_text(config.replace('device = "ega"\n\tswitches = 0x09',
@@ -50,6 +52,15 @@ def check_profile(profile):
             lines = [" ".join(line.split()) for line in data.removesuffix(b"\x1a").decode("ascii").splitlines()]
             if lines != expected:
                 raise SystemExit(f"{profile} {name}: expected {expected}, observed {lines}")
+        vga = subprocess.check_output(["mtype", "-i", work / "b.img", "::VGA.OUT"])
+        lines = [" ".join(line.split()) for line in vga.decode("ascii").rstrip("\x1a").splitlines()]
+        expected = (["BIOS 17", "SPRITE 9 2 1 0", "PLANE 1", "XOR 0", "FILL 1 0", "CIRCLE 1 1",
+                     "ERROR 5 140", "ERROR 5 150", "ERROR 5 160", "SCROLL 1 0", "BIOS 18",
+                     "PLANES 85 51 15 255", "COLOR FILL 10 14 0", "COLOR CIRCLE 10 10", "PALETTE 33",
+                     "ERROR 5 330", "ERROR 5 340", "COLOR SCROLL 13 0", "MONO 1", "DONE"]
+                    if adapter == "vga" else ["ERROR 5 40", "PRESERVED 1", "ERROR 5 210", "PRESERVED 1", "DONE"])
+        if lines != expected:
+            raise SystemExit(f"{profile} VGA modes: expected {expected}, observed {lines}")
         print(f"PASS {adapter} {memory}K switches={switches:#04x}" if adapter == "ega" else "PASS VGA", flush=True)
 
 

@@ -147,6 +147,9 @@ SCROLL:	PUSH	BX
         cmp CRTMOD,0eh
         je EgaLatch
         mov bp,offset CSEG:EgaTallScroll
+        cmp CRTMOD,11h
+        jb EgaLatch
+        mov bp,offset CSEG:VgaScroll
 EgaLatch:
         mov dx,03ceh
         mov al,5
@@ -281,6 +284,7 @@ SCLTAB	LABEL	BYTE		; For INT 10H video mode 0:
 EgaScroll DB 0a0h,0,40D,0,3
 EgaWideScroll DB 0a0h,0,80D,0,3
 EgaTallScroll DB 0a0h,0,80D,0,0
+VgaScroll DB 0a0h,0,80D,0,4      ; 16 scan lines per character
 
 ; Internal function: convert a text (column, row), in the active display
 ; page, to an offset into video memory
@@ -429,7 +433,7 @@ STOREC:	MOV	PIXOFS,BX
 ;pass Height in CL
 
 PUBLIC	SWIDTH
-SWIDTH:	CMP	CL,25D
+SWIDTH:	CMP	CL,LINCNT
 	JNZ	SWDERR
 	MOV	BX,OFFSET CSEG:SMMP40
 	CMP	AL,40D
@@ -475,8 +479,8 @@ NSETCX: cmp CRTMOD,0dh
         or bx,bx
         jz EgaSpanDone
 EgaSpan:
-        cmp PIXBTS,4
-        jne SpanPixel
+        cmp PIXBTS,2
+        je SpanPixel
         test byte ptr PIXOFS,7
         jnz SpanPixel
         cmp bx,8D
@@ -1047,6 +1051,12 @@ GTASPC:	MOV	BX,00D5H
 	MOV	DX,0133H
 	cmp CRTMOD,0fh
         jb Aspect200
+        cmp CRTMOD,11h
+        jb Aspect350
+        mov bx,100h             ; square VGA pixels
+        mov dx,bx
+        ret
+Aspect350:
         mov bx,187D             ; 4:3 display, 640 by 350 pixels
         mov dx,351D
         ret
@@ -1532,11 +1542,11 @@ SEGINI:	CALL	SNDSTA			; _Really_ start sound support
 ; REGISTERS AFFECTED
 ;	BX, CX, SI, DI (?)
 ;
-; ATRMSK:PIXOFS holds the linear EGA pixel index (up to 223999).
+; ATRMSK:PIXOFS holds the linear pixel index (up to 307199).
 EgaPixel:
-        cmp PIXBTS,4
-        jne EgaBiosPixel
-        ; Planar 16-color modes. Some BIOSes ignore BH for pixel I/O.
+        cmp PIXBTS,2
+        je EgaBiosPixel
+        ; VGA monochrome and planar 16-color modes. Some BIOSes ignore BH for pixel I/O.
         ; Convert the linear bit index to a byte within the active page.
         push es
         push bx
@@ -1568,6 +1578,9 @@ EgaPixel:
 EgaReadPlanes:
         xor cl,cl
         mov ax,0304h            ; Read map select, planes 3 through 0.
+        cmp PIXBTS,1
+        jne EgaReadPlane
+        xor ah,ah               ; mode 11h displays plane zero
 EgaReadPlane:
         out dx,ax
         test es:[bx],ch
@@ -2578,6 +2591,9 @@ CRTOK2:	MOV	CRTMOD,AL
         cmp al,0eh
         je EgaGeometry
         mov EgaHeight,350D
+        cmp al,11h
+        jb EgaGeometry
+        mov EgaHeight,480D
 EgaGeometry: push ax
         mov ax,EgaWidth
         dec ax
@@ -2588,6 +2604,9 @@ EgaGeometry: push ax
         mov EgaLastLo,ax
         mov EgaLastHi,dl
         pop ax
+        mov bx,0101h
+        cmp al,11h
+        je CRTOK3
         mov bx,0203h
         cmp al,0fh
         je CRTOK3
@@ -2611,7 +2630,11 @@ CRTOK3: extrn ResetCoords:near
         pop cx
         MOV	AL,AH			; INT 10H conveniently gives us the
 					; number of character columns
-	MOV	CL,25D			; Assume 25 rows
+	MOV	CL,25D
+        cmp CRTMOD,11h
+        jb TextRowsReady
+        mov cl,30D
+TextRowsReady:
 	MOV	TXTATR,BL
 	MOV	TXTFGC,BL
 	MOV	FORCLR,BL
@@ -2725,6 +2748,7 @@ EgaMonitorOK:
         shr di,1
         shr di,1
         mov al,cs:EgaBiosModes[di]
+ModePages:
         mov dl,ACTPAG           ; omitted pages persist across mode changes
         cmp cl,2
         jb EgaSet
@@ -2769,7 +2793,27 @@ SCRSTT:	MOV	SI,BX
 	JZ	SCRMO3
 	MOV	BX,OFFSET CSEG:SMMAP1
 	XLAT	CS:[BX]
-SCRMO1: cmp al,7
+SCRMO1: cmp al,11D
+        jb CheckEgaMode
+        cmp al,12D
+        ja EgaError
+        ; Check the active VGA display combination before touching the screen.
+        push ax
+        push cx
+        mov ax,1a00h
+        int 10h
+        cmp al,1ah
+        pop cx
+        pop ax
+        jne EgaError
+        cmp bl,7                ; VGA monochrome or color
+        je VgaMode
+        cmp bl,8D
+        jne EgaError
+VgaMode: add al,11h-11D         ; BASIC 11/12 select BIOS 11h/12h
+        mov dh,1
+        jmp ModePages
+CheckEgaMode: cmp al,7
         jb LegacyMode
         cmp al,10D
         ja LegacyMode
@@ -2843,7 +2887,11 @@ CopyPage:                       ; DL = source, DH = destination. Preserve BX.
         mov bx,0b000h
         jmp short CopyCheck
 CopyPlanar:
-        sub al,0dh
+        cmp al,11h
+        jb CopyEga
+        mov al,1                ; PCOPY 0,0 is the only legal VGA copy
+        jmp short CopyCheck
+CopyEga: sub al,0dh
         shl ax,1
         shl ax,1
         mov bx,ax
@@ -2922,7 +2970,7 @@ PAGHKF:	POP	ES
 
 ; Internal data structure: mapping of BIOS video mode numbers to BASIC video
 ; mode numbers (except for mode 07H)
-SMMAP1	DB	0,0,0,0,1,1,2,0,5 dup (0),7,8D,10D,9D
+SMMAP1	DB	0,0,0,0,1,1,2,0,5 dup (0),7,8D,10D,9D,11D,12D
 
 ; Internal data structure: mapping of BASIC video mode numbers to BIOS video
 ; mode numbers, given current screen width (40 or 80 characters) and
@@ -2995,7 +3043,12 @@ CSRDS2:	MOV	AH,01H
 ;	AX, CX
 ;
 EgaCheckAttr:
-        cmp PIXBTS,2
+        cmp PIXBTS,1
+        jne CheckEgaAttr
+        cmp al,2
+        cmc
+        ret
+CheckEgaAttr: cmp PIXBTS,2
         je EgaFour
         cmp al,16D
         cmc
@@ -3010,7 +3063,10 @@ SETATR: cmp CRTMOD,0dh
         jnc EgaSetAttrStore
         cmp CRTMOD,0fh
         jb ATRERR
-        ; 640x350 drawing attributes saturate at the highest color.
+        ; High-resolution drawing attributes saturate at the highest color.
+        mov al,1
+        cmp PIXBTS,1
+        je EgaSetAttrStore
         mov al,3
         cmp PIXBTS,2
         je EgaSetAttrStore
@@ -3051,6 +3107,8 @@ SETCLR: cmp CRTMOD,0dh
         jae PlanarColor
         jmp LegacyColor
 PlanarColor:
+        cmp CRTMOD,11h
+        je EgaErrorColor        ; SCREEN 11 uses drawing attributes 0 and 1
         cmp byte ptr [bx],2
         ja EgaErrorColor
         mov al,FORCLR
@@ -3120,6 +3178,8 @@ PaletteSize:
         mov cx,16D
         cmp CRTMOD,4
         jb PaletteSizeDone
+        cmp CRTMOD,11h
+        je PaletteTwo
         cmp CRTMOD,6
         je PaletteTwo
         cmp CRTMOD,5
@@ -3147,6 +3207,8 @@ PaletteWrite:
         je PaletteMono
         cmp CRTMOD,4
         jb Palette64
+        cmp CRTMOD,11h
+        jae Palette64
         cmp CRTMOD,10h
         jne Palette16
         cmp PIXBTS,2
@@ -3189,6 +3251,8 @@ PaletteReset:
         cmp CRTMOD,5
         jbe PaletteDefaults
         mov si,offset CSEG:Cga2Palette
+        cmp CRTMOD,11h
+        je PaletteDefaults
         cmp CRTMOD,6
         je PaletteDefaults
         mov si,offset CSEG:EgaLowPalette

@@ -48,7 +48,25 @@ The IBM PC serial backend supports COM1 and COM2. It polls the UART during BASIC
 
 An explicit `SCREEN` or `CLS` in the program still operates on the display.
 
-The EGA graphics modes are `SCREEN 7` (320 × 200), `SCREEN 8` (640 × 200), `SCREEN 9` (640 × 350 color), and `SCREEN 10` (640 × 350 monochrome). Active and visible pages can be selected independently within the adapter's reported memory. Graphics array `GET` and `PUT` use scan lines stored as byte-aligned bit planes. On PCE, both 3.23 and 4.01N select `SCREEN 9` on a color EGA and `SCREEN 10` on a monochrome EGA. With 64 KB, each uses four attributes and one page. With 256 KB, each has two pages and the color mode has sixteen attributes. On the tested VGA, `SCREEN 9` succeeds and `SCREEN 10` returns error 5.
+### Screen modes
+
+| BASIC mode | Resolution | Colors or attributes | Adapter |
+|---|---|---|---|
+| `SCREEN 0` | 40 or 80 columns × 25 rows | Text attributes depend on the adapter | MDA (80 columns), CGA, EGA, VGA |
+| `SCREEN 1` | 320 × 200 | 4 colors | CGA or compatible |
+| `SCREEN 2` | 640 × 200 | 2 colors | CGA or compatible |
+| `SCREEN 7` | 320 × 200 | 16 colors | Color EGA or VGA |
+| `SCREEN 8` | 640 × 200 | 16 colors | Color EGA or VGA |
+| `SCREEN 9` | 640 × 350 | 4 attributes on 64 KB EGA, otherwise 16 colors | Color EGA or VGA |
+| `SCREEN 10` | 640 × 350 | 4 monochrome attributes | Monochrome EGA |
+| `SCREEN 11` | 640 × 480 | 2 colors, square pixels | VGA (4.01N extension) |
+| `SCREEN 12` | 640 × 480 | 16 colors, square pixels | VGA (4.01N extension) |
+
+`SCREEN 7` through `SCREEN 10` support independent active and visible pages within the adapter's memory. At 640 × 350, a 64 KB EGA has one page and a 256 KB EGA has two. Graphics array `GET` and `PUT` store byte-aligned rows for each bit plane.
+
+`SCREEN 11` and `SCREEN 12` each have one page (page 0) and an 80 × 30 text grid. On EGA, requesting either mode raises error 5 and preserves the current screen.
+
+In `SCREEN 11`, use drawing attributes 0 and 1. The `COLOR` statement raises error 5. In `SCREEN 12`, use attributes 0 through 15. For example, `COLOR 14` followed by `CIRCLE (320,240),100` draws a yellow circle with the default palette.
 
 ## Original Microsoft release notes
 
