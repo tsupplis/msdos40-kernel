@@ -40,11 +40,13 @@ We are progressing along the following roles:
 <img src="./images/mem.png" alt="MEM reporting conventional, upper and extended memory" width="48%">
 <img src="./images/menu.png" alt="DOS boot menu for selecting a system configuration" width="48%">
 <br><sub>Memory report &nbsp;·&nbsp; Boot configuration menu</sub><br>
+<img src="./images/edit.png" alt="DOS EDIT text editor" width="48%">
+<br><sub>EDIT text editor</sub><br>
 <img src="./images/gwbasic.png" alt="GW-BASIC 4.01N running under DOS" width="48%">
 <img src="./images/help.png" alt="HELP listing DOS commands and drivers" width="48%">
 <br><sub>GW-BASIC &nbsp;·&nbsp; Command and driver help</sub><br>
-<img src="./images/edit.png" alt="DOS EDIT text editor" width="48%">
-<br><sub>EDIT text editor</sub>
+<img src="./images/rose.png" alt="Color wind rose drawn in GW-BASIC SCREEN 12" width="48%">
+<br><sub>GW-Basic new screen 12 (640x480)</sub>
 </p>
 
 ## Sources

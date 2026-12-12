@@ -66,7 +66,9 @@ An explicit `SCREEN` or `CLS` in the program still operates on the display.
 
 `SCREEN 11` and `SCREEN 12` each have one page (page 0) and an 80 × 30 text grid. On EGA, requesting either mode raises error 5 and preserves the current screen.
 
-In `SCREEN 11`, use drawing attributes 0 and 1. The `COLOR` statement raises error 5. In `SCREEN 12`, use attributes 0 through 15. For example, `COLOR 14` followed by `CIRCLE (320,240),100` draws a yellow circle with the default palette.
+In `SCREEN 11`, use drawing attributes 0 and 1. The `COLOR` statement raises error 5. In `SCREEN 12`, use attributes 0 through 15. To try it, copy [ROSE.BAS](rose.bas) to a DOS disk and run `GWBASIC ROSE.BAS` on VGA. Each petal shows the share of wind observations from that direction. Press any key to return to DOS.
+
+![Eight-color wind rose in SCREEN 12. The northeast petal is longest at 24 percent.](../images/rose.png)
 
 ## Original Microsoft release notes
 
