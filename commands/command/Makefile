@@ -51,4 +51,4 @@ clean:
 
 include $(ROOT)/common/showhelp.mk
 tmisc1.obj: showhelp.cl1 $(ASMINC)/helparg.inc
-init.obj: $(ASMINC)/helparg.inc
+init.obj: $(ASMINC)/helparg.inc $(ASMINC)/setver.inc $(ASMINC)/msgserv.asm

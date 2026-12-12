@@ -40,6 +40,7 @@ ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
     I_need  IFS_DRIVER_ERR,WORD 	; >32mb
     I_need  FastOpenFlg,BYTE		;
     I_need  FastSeekFlg,BYTE		;
+    I_need  MSVERS,WORD
     I_need  SessionVersion,WORD
     I_need  CURSC_DRIVE,BYTE		;
 
@@ -341,6 +342,8 @@ INT2FDOS:
 	JNE	other_multiplex
 	CMP	BX,SV_REQUEST
 	JNE	other_multiplex
+	CMP	CX,SV_NATIVE
+	JE	get_native_version
 	CMP	CX,SV_QUERY
 	JE	get_session_version
 	CMP	CX,SV_SET
@@ -360,6 +363,10 @@ store_session_version:
 	MOV	CS:[SessionVersion],DX
 get_session_version:
 	MOV	DX,CS:[SessionVersion]
+	JMP	SHORT version_reply
+get_native_version:
+	MOV	DX,CS:[MSVERS]
+version_reply:
 	MOV	BX,SV_REPLY
 other_multiplex:
 	IRET				; This assume that we are at the head

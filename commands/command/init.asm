@@ -11,6 +11,7 @@ TITLE	COMMAND Initialization
 	include doscntry.inc		;AC000;
 	INCLUDE comseg.asm
 	INCLUDE comequ.asm
+	include setver.inc
 	include resmsg.equ		;AN000;
 .list
 .cref
@@ -1775,6 +1776,22 @@ ASSUME	DS:RESGROUP, ES:RESGROUP
 
 .xlist
 .xcref
+
+; Shell startup checks the native kernel even while applications see an override.
+command_kernel_version proc near
+        mov     ax,SV_FUNCTION
+        mov     bx,SV_REQUEST
+        mov     cx,SV_NATIVE
+        int     2fh
+        cmp     bx,SV_REPLY
+        jne     public_version
+        mov     ax,dx
+        ret
+public_version:
+        mov     ah,Get_version
+        int     int_command
+        ret
+command_kernel_version endp
 
 INCLUDE SYSMSG.INC				;AN000; include message services
 

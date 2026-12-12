@@ -8,3 +8,4 @@ SV_REPLY    equ 5653h
 SV_BAD_VERSION equ 5652h
 SV_QUERY    equ 0
 SV_SET      equ 1
+SV_NATIVE   equ 2               ; DX receives the native DOS version

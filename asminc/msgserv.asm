@@ -740,10 +740,14 @@ $M_CHECKSTDOUT ENDP					     ;AN001;
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 							     ;;
 $M_VERSION_CHECK PROC NEAR				     ;;AN000;;
+IF COMR
+	  CALL    command_kernel_version
+ELSE
 							     ;;
 	  MOV	  AH,DOS_GET_VERSION			     ;;AN000;; Check that version matches VERSIONA.INC
 	  INT	  21H					     ;;AN000;;
 							     ;;
+ENDIF
 	  CMP	  AX,EXPECTED_VERSION			     ;;AN000;; IF DOS_MAJOR is correct
 ;	  $IF	  E					     ;;AN000;;
 	  JNE $MIF25

@@ -35,7 +35,7 @@ TRANDATA	SEGMENT PUBLIC BYTE	;AC000;
 	EXTRN	nulpath_ptr:word
 	EXTRN	prompt_table:word
 	EXTRN	string_buf_ptr:word	;AC000;
-	EXTRN	vermes_ptr:word
+	EXTRN	vermes_ptr:word,OverrideVerMes:word
 TRANDATA	ENDS
 
 TRANSPACE	SEGMENT PUBLIC BYTE	;AC000;
@@ -100,13 +100,13 @@ print_version:
 	or	dx,dx
 	jz	native_banner
 	mov	ax,dx
-	mov	vermes_ptr,1082		; exact override, no build suffix
+	mov	dx,offset trangroup:OverrideVerMes		; exact override, no build suffix
 	jmp	short format_version
 native_banner:
-	mov	vermes_ptr,1040
 	mov	ah,Get_version
 	int	int_command
 	inc	ah			; native build banner 4.01N
+	mov	dx,offset trangroup:vermes_ptr
 format_version:
 	push	ax
 	xor	ah,ah
@@ -115,7 +115,6 @@ format_version:
 	xchg	ah,al
 	xor	ah,ah
 	mov	minor_ver_num,ax
-	mov	dx,offset trangroup:vermes_ptr
 	jmp	std_printf
 
 print_prompt:

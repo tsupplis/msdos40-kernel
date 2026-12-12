@@ -244,6 +244,7 @@ TRANDATA	SEGMENT PUBLIC BYTE
 	PUBLIC	TRANDATAEND
 	PUBLIC	usadat_ptr		;AN000;
 	PUBLIC	verimes_ptr		;AN000;
+	PUBLIC	OverrideVerMes
 	PUBLIC	vermes_ptr		;AN000;
 	PUBLIC	volmes_ptr		;AN000;
 	PUBLIC	volmes_ptr_2		;AN000;

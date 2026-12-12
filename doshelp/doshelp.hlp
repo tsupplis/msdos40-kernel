@@ -780,6 +780,7 @@ SETVER       Change the DOS version reported to programs for this session.
    /DEF            Restore the native version (4.00) and compatibility rules.
 
  Changes apply immediately to all DOS version queries, including later launches.
+ Use /DEF before running utilities such as FIND that require DOS 4.00.
  Rebooting clears the override. MS-DOS 5.x/6.x SETVER instead stores per-program
  rules on disk and loads them at startup.
 SHARE        Install file sharing and locking support.

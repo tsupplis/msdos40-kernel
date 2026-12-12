@@ -286,7 +286,8 @@ SureMes_Ptr	dw	1039				;AN000;message number
 
 ;  "Microsoft DOS Version %1.%2",13,10
 ;
-VerMes_Ptr	dw	1040				;AN000;message number
+VersionMessage macro number
+		dw	number
 		db	2				;AN000;number of subst
 		db	parm_block_size 		;AN000;size of sublist
 		db	0				;AN000;reserved
@@ -306,6 +307,13 @@ VerMes_Ptr	dw	1040				;AN000;message number
 		db	2				;AN000;maximum width
 		db	2				;AN000;minimum width
 		db	"0"                             ;AN000;pad character
+        endm
+
+VerMes_Ptr label word
+        VersionMessage 1040
+OverrideVerMes label word
+        VersionMessage 1082
+
 ;  "Volume in drive %1 has no label",13,10
 ;
 VolMes_Ptr_2	dw	1041				;AN000;message number

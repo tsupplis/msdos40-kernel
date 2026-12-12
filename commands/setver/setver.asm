@@ -205,7 +205,7 @@ unavailable_len equ $-unavailable
 CR equ 13
 LF equ 10
 include showhelp.inc
-workspace label byte
-stack_top equ workspace+256
+        db 256 dup (0)             ; reserve the stack in the loaded COM image
+stack_top label byte
 code ends
 end start

@@ -2,6 +2,7 @@
 
 `SETVER 3.3` makes DOS report **3.30** immediately to every program. The
 setting lives in RAM until another SETVER command changes it or DOS reboots.
+Use `SETVER /DEF` before running tools such as FIND that require DOS 4.00.
 DOS 5.x/6.x stores per-program rules on disk and loads them at startup.
 [Microsoft KB 96767](https://jeffpar.github.io/kbarchive/kb/096/Q96767/)
 
