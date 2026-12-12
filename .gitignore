@@ -77,6 +77,10 @@ test/work/
 
 /disks.zip
 /disks.zip.tmp
+/gwbasic.zip
+/gwbasic.zip.tmp
+/edit.zip
+/edit.zip.tmp
 
 !/extra/*
 

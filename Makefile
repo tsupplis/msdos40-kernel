@@ -4,7 +4,7 @@
 #   make              build everything that has been ported
 #   make <dir>        build one top-level directory (e.g. make kernel)
 #   make clean        clean every directory
-#   make dist         package 360K, 720K and 1.44M system and developer floppies
+#   make dist         package system and developer floppies, GWBASIC and EDIT
 #   make check        build everything, then verify the full image content
 #   make run          build and boot the floppy image in PCE
 #   make tools-check  smoke-test the vintage tools under emu2
