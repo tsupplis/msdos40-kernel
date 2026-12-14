@@ -10,7 +10,7 @@ This version of DOS legitimately focuses mainly on 8088/86, 80286 and to a lesse
 - NuXT PC
 - Orchid 286
 
-_**Status Summary v1.10.0**: We already have:_
+_**Status Summary v2.0.0**: We already have:_
 - _native `HIMEM.SYS` for XMS 2.0 on AT-compatible 286 and later systems. and extended memory management of ramdrive and smartdrv moved to XMS_
 - _`EMM386.SYS` provides LIM 4.0 EMS, VCPI and upper memory using XMS._
 - _[Windows 3.1](#windows-31-compatibility) runs in Standard and 386 Enhanced modes on a QEMU 486 with the rebuilt `HIMEM.SYS` and `EMM386.SYS 1024 RAM`._
@@ -19,6 +19,7 @@ _**Status Summary v1.10.0**: We already have:_
 - _support for up to 8 hard drives._
 - _command line editing and recall._
 - _EGA and VGA graphics modes for the rebuilt GW-BASIC interpreter_
+- _Compatibility with Windows 3.1 in standard and 386 enhanced mode_
 
 _Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
