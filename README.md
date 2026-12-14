@@ -24,7 +24,7 @@ _**Status Summary v2.0.0**: We already have:_
 
 _Some deliberate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
-_It used it as main driver on legacy hardware and dos test environments. It does exactly what it was designed for, an reasonable open DOS for old hardware. So the focus is now on_:
+_It is used as main driver on legacy hardware and dos test environments. It does exactly what it was designed for, an reasonable open DOS for old hardware. So the focus is now on_:
 - _improving compatibility with apps, particularly himem.sys and emm386.sys._
 - _add more testing._
 - _add a small set of functionalities based on feedback (please do not hesitate to create issues)._
