@@ -46,6 +46,7 @@ Installed = TRUE
 	I_Need	CONSft,DWORD		; SFT for swapped console In/Out
 	i_need	CONSWAP,BYTE
 	i_need	IDLEINT,BYTE
+	i_need	WinPoll,BYTE
 	i_need	THISSFT,DWORD
 	i_need	DMAADD,DWORD
 	i_need	DEVCALL,BYTE
@@ -255,6 +256,12 @@ TESTRAW:
 	JMP	READCON
 
 DVRDRAW:
+        TEST    BL,devid_device_con_in
+        JZ      RawDevice
+        CMP     SS:[WinPoll],0
+        JE      RawDevice
+        JMP     WinRawConsole
+RawDevice:
 	DOSAssume   SS,<DS>,"DISK/DvRdRaw"
 	PUSH	ES
 	POP	DS			; Xaddr to DS:DI
@@ -421,6 +428,29 @@ GETBUF:
 	invoke OutputChar		; Send linefeed
 	XOR	SI,SI
 	JMP	ENDRDCON
+
+; DOSMGR request 04h. A blocking multi-byte driver read would hold
+; the device critical section while another VM needs the console.
+; Poll the actual SFT (also for duplicated handles), yield outside
+; the driver, and consume one byte at a time without editing or echo.
+; CX is nonzero here. As in RawConsoleInput, INT 2Ah/84h is the idle
+; notification. INT 28h is unsafe on the disk stack.
+WinRawConsole:
+        LDS     SI,SS:[THISSFT]
+WinWaitKey:
+        MOV     AH,1
+        invoke  DeviceFunction
+        JNZ     WinGotKey
+        MOV     AH,84h
+        CallResident ConsoleIdle
+        JMP     SHORT WinWaitKey
+WinGotKey:
+        XOR     AH,AH
+        invoke  DeviceFunction
+        STOSB
+        LOOP    WinWaitKey
+        OR      AL,1                    ; raw input has no Ctrl-Z EOF
+        JMP     ENDRDDEV
 
 EndProc ReadFileData
 

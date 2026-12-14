@@ -33,6 +33,7 @@ include dpl.asm
 
 Installed = TRUE
 
+	i_need	WinUID,BYTE
 	i_need	USER_ID,WORD
 	i_need	PROC_ID,WORD
 	i_need	SaveBX,WORD
@@ -110,8 +111,11 @@ DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
 
 ReadServerIds PROC NEAR
         MOV     SI,DX
+        CMP     SS:[WinUID],0           ; preserve DOSMGR's VM identity
+        JNE     ReadServerPID
         MOV     BX,[SI.DPL_UID]
         MOV     SS:[USER_ID],BX
+ReadServerPID:
         MOV     BX,[SI.DPL_PID]
         MOV     SS:[PROC_ID],BX
         RET

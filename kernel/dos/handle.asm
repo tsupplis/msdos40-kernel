@@ -57,6 +57,7 @@ ENDIF
 	I_need	DMAAdd,DWORD		; old-style DMA address
 	I_Need	EXTERR_LOCUS,byte	; Extended Error Locus
 	I_need	FailErr,BYTE		; failed error flag
+	I_need	WinUID,BYTE
 	I_need	User_ID,WORD		; current effective user_id
 	i_need	JShare,DWORD		; jump table
 	I_need	CurrentPDB,WORD 	; current process data block
@@ -798,13 +799,18 @@ Procedure   CheckOwner,NEAR
 	ASSUME	CS:DOSCODE,DS:NOTHING,ES:NOTHING,SS:DOSGROUP
 	invoke LookupHandleFile
 	retc
+	; DOSMGR can pass a valid inherited handle across VM identities.
+	; LookupHandleFile must still validate the handle and SFT above.
+	cmp	SS:[WinUID],0
+	jne	OwnerOK			; CMP against zero cleared carry
 	push	ax
 	mov	ax,user_id
 	cmp	ax,es:[di].sf_UID
 	pop	ax
-	retz
+	je	OwnerOK
 	mov	al,error_invalid_handle
 	stc
+OwnerOK:
 	return
 EndProc CheckOwner
 

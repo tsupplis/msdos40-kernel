@@ -79,11 +79,6 @@ TRUE	equ	not FALSE
 RR85_Value	equ	00h
 RR84_Value	equ	0Fh
 
-FLAGS_IF	equ	0200h
-FLAGS_TF	equ	0100h
-
-RR_MASK equ	NOT	(FLAGS_IF+FLAGS_TF)	; mask off IF and TF bits
-
 RTC_CMD 	equ	70h	; real time clock command port
 DISABLE_NMI	equ	80h	; cmd to disable NMI
 ENABLE_NMI	equ	00h	; cmd to enable NMI
@@ -99,6 +94,7 @@ _DATA	segment
 RRPending       db      0               ; consumed after an emulated I/O element
 RR_Last 	db	0		; last RR port trapped
 	extrn	umb_requested:byte
+	extrn	WinSwitch:byte
 RR85save	db	0FFh
 RR84save	db	0FFh
 _DATA	ends
@@ -210,8 +206,11 @@ P85_Handler	proc	near
 	jne	P85_Exit	;	   N: save port # and leave
 	cmp	[RR84Save],RR84_Value	;  Y: Q: was 84h value RR value ?
 	jne	P85_Exit	;		N: save port # and leave
-	cmp	[umb_requested],0	; a real-mode return would unmap DOS memory
+	cmp	[umb_requested],0
+	je	short P85_Return
+	cmp	[WinSwitch],1		; only the checked Windows callback owns UMBs
 	jne	P85_Exit
+P85_Return:
 	out	85h,al		;		Y: emulate output and
 	mov     [RRPending],1
         clc
@@ -312,7 +311,6 @@ R_CODE	segment
 ;			L O C A L   D A T A   A R E A
 ;******************************************************************************
 ;
-RR_Jump 	label	dword		; ret addr for instr after out 84
 RR_JOff 	dw	0
 RR_JSeg 	dw	0
 
@@ -355,7 +353,6 @@ JumpReal	label	far
 ;
 	mov	bx,[bp.VTFOE+VMTF_EFLAGS]	; get flags
 	mov	[RR_Flags],bx			; and save
-	and	[bp.VTFOE+VMTF_EFLAGS],RR_MASK	; mask off certain bits
 ;
 	mov	bx,[bp.VTFOE+VMTF_DS]	; get DS
 	mov	[RR_DS],bx		; save it
@@ -383,43 +380,22 @@ JumpReal	label	far
 
 	POP_GS				; reset GS for return
 ;
-;  now set flags, DS, stack, and jump to return.
-;
-	test	[RR_Flags],FLAGS_IF	;Q: IF bit set in return flags ?
-	jz	RR_CLIexit		;  N: then just return
-	push	[RR_Flags]		;  Y: enable interrupts on return
-	popf				; set flags
+; Restore the guest stack before unmasking NMIs. Keep IF and TF clear
+; until IRET restores the saved flags and the post-OUT address together.
+; The temporary return frame uses six bytes below the saved guest SP.
 	push	[RR_DS]
-	pop	ds			; set DS for exit
+	pop	ds
+	mov	ss,CS:[RR_SS]
+	mov	sp,CS:[RR_SP]
+
 	push	ax
 	mov	al,ENABLE_NMI
-	out	RTC_CMD,al		; enable NMIs
+	out	RTC_CMD,al
 	pop	ax
-					;*** there is a small window here
-					; --- NMI could occur with invalid
-					;     STACK
-
-	mov	ss,CS:[RR_SS]		; restore SS
-	mov	sp,CS:[RR_SP]		; restore SP
-	sti				; enable ints
-	jmp	CS:[RR_Jump]		;  and return
-
-RR_CLIexit:
-	push	[RR_Flags]		; leave interrupts disabled on return
-	popf				; set flags
-	push	[RR_DS]
-	pop	ds			; set DS for exit
-	push	ax
-	mov	al,ENABLE_NMI
-	out	RTC_CMD,al		; enable NMIs
-	pop	ax
-					;*** there is a small window here
-					; --- NMI could occur with invalid
-					;     STACK
-
-	mov	ss,CS:[RR_SS]		; restore SS
-	mov	sp,CS:[RR_SP]		; restore SP
-	jmp	CS:[RR_Jump]		; far jump for return
+	push	CS:[RR_Flags]
+	push	CS:[RR_JSeg]
+	push	CS:[RR_JOff]
+	iret
 ;
 R_CODE	ends				; end of segment
 ;

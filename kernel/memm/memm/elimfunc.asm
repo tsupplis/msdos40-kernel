@@ -53,6 +53,8 @@
 ;******************************************************************************
 ;
 	include vdmseg.inc
+	include emm386.inc
+	include driver.equ
 
 FALSE	equ	0
 TRUE	equ	not FALSE
@@ -62,12 +64,13 @@ TRUE	equ	not FALSE
 ;******************************************************************************
 ;
 _DATA	segment
-	extrn	Active_Status:byte
-	extrn	Auto_Mode:byte
+	extrn	Active_Status:byte, umb_requested:byte
+	public	WinSwitch
+WinSwitch db	0		; set only across the UMB callback
+	extrn	_handle_count:word, _free_count:word, ext_size:word
 _DATA	ends
 
 _TEXT	segment
-	extrn	_AutoUpdate:near	; update auto mode status
 	extrn	GoVirtual:near
 	extrn	RRProc:near		; Return processor to real mode(RRTrap)
 _TEXT	ends
@@ -85,7 +88,146 @@ _TEXT	ends
 ;
 R_CODE	segment
 	assume	cs:R_CODE, ds:DGROUP, es:DGROUP
-;
+	public	WinMux
+	extrn	next_mux:dword
+
+	extrn	DeviceName:byte, DeviceAttr:word, GemAddress:dword, GemRead:byte
+	public	Win67
+
+; Windows 3.1 enhanced mode. EMS alone uses the original header entry.
+; UMBs require the 1605h callback and a successful GEMMIS query before
+; switching off paging. Even a failed startup can send 1606h.
+WIN_EMS		equ	1	; accepts AX=0101h through ELIM_Entry
+WIN_UMB		equ	2	; awaiting the disable callback
+WIN_OFF		equ	3	; Windows owns the mappings
+WIN_BACK	equ	4	; callback restored V86, awaiting shutdown
+WinStart	db	0
+Saved67		dd	0
+Temp67		db	0
+
+WinMux	proc	far
+	pushf
+	test	dl,1			; ignore DOSX
+	jnz	short chain_mux
+	cmp	ax,1606h
+	je	WinStop
+	cmp	ax,1605h
+	jne	short chain_mux
+	cmp	di,030ah
+	jb	short chain_mux
+	or	cx,cx
+	jnz	short chain_mux
+	cmp	cs:[WinStart],0
+	jne	short chain_mux
+	cmp	cs:[GemAddress],0
+	jne	short WinOffer
+	mov	cs:[WinStart],WIN_EMS
+chain_mux:
+	popf
+	jmp	cs:[next_mux]
+
+WinOffer:
+	; Let the rest of the chain contribute its startup records first.
+	pushf
+	call	cs:[next_mux]
+	or	cx,cx
+	jnz	short WinReturn
+	push	ax
+	mov	ax,ds
+	or	ax,si
+	pop	ax
+	jz	short WinPublish
+	mov	cx,0ffffh		; two V86 owners cannot share the callback
+	jmp	short WinReturn
+WinPublish:
+	mov	cs:[WinStart],WIN_UMB
+	or	cs:[DeviceAttr],IOCTL_SUP
+	; WIN386 first checks the name at INT 67h's segment + 0Ah.
+	; NOEMS temporarily supplies that signature without exposing LIM.
+	cmp	byte ptr cs:[DeviceName+3],'X'
+	je	short WinCallback
+	push	eax
+	xor	ax,ax
+	mov	ds,ax
+	mov	eax,ds:[019ch]
+	mov	cs:[Saved67],eax
+	mov	cs:[Temp67],1
+	mov	dword ptr cs:[DeviceName+3],'XXXX'
+	mov	byte ptr cs:[DeviceName+7],'0'
+	mov	word ptr ds:[019ch],offset R_CODE:Win67
+	mov	word ptr ds:[019eh],cs
+	pop	eax
+WinCallback:
+	push	cs
+	pop	ds
+	mov	si,offset R_CODE:Switch86
+WinReturn:
+	popf
+	iret
+
+WinStop:
+	cmp	cs:[WinStart],0
+	je	chain_mux
+	pushad
+	push	ds
+	and	cs:[DeviceAttr],NOT IOCTL_SUP
+	mov	cs:[GemRead],0
+	cmp	cs:[Temp67],0
+	je	short WinResume
+	mov	cs:[Temp67],0
+	xor	ax,ax
+	mov	ds,ax
+	mov	eax,cs:[Saved67]
+	mov	ds:[019ch],eax
+	mov	dword ptr cs:[DeviceName+3],'$683'	; restore "EMM386$ "
+	mov	byte ptr cs:[DeviceName+7],' '
+WinResume:
+	mov	cs:[WinStart],0
+	mov	ax,0100h		; no-op after a successful enable callback
+	push	cs
+	call	near ptr ELIM_Entry
+	pop	ds
+	popad
+	jmp	chain_mux
+WinMux	endp
+
+Win67	proc	near
+	mov	ah,84h			; no LIM service on the temporary vector
+	iret
+Win67	endp
+
+; Far callback, interrupts disabled. AX=0 leaves V86, AX=1 restores
+; it. A refused switch must leave the monitor and the UMBs intact.
+Switch86 proc	far
+	cmp	cs:[GemRead],1
+	jne	short SwitchBad
+	cmp	ax,1
+	ja	short SwitchBad
+	pushad
+	push	ds
+	mov	bx,seg DGROUP
+	mov	ds,bx
+	mov	bl,al
+	add	bl,WIN_UMB		; disable once, then enable once
+	cmp	bl,cs:[WinStart]
+	jne	short SwitchFail
+	xor	al,1			; E_ONOFF uses the opposite convention
+	mov	[WinSwitch],1
+	call	far ptr E_ONOFF
+	mov	[WinSwitch],0
+	jc	short SwitchFail
+	inc	cs:[WinStart]
+	pop	ds
+	popad
+	ret
+SwitchFail:
+	pop	ds
+	popad
+SwitchBad:
+	stc
+	ret
+Switch86 endp
+
 ;	ELIM functions table	- far calls
 ;
 EFunTab label	dword
@@ -105,7 +247,7 @@ EFUN_CNT	equ	($-EFunTab)/4
 ;
 ;	ENTRY:	REAL or VIRTUAL mode only
 ;		AH = 0	=> get current status of VDM/EMM386
-;		AH = 1	=> ON/OFF/AUTO
+;		AH = 1	=> ON or Windows OFF
 ;
 ;	EXIT: EMM386 is activated/deactivated if possible
 ;	      NC => no errors.
@@ -124,8 +266,15 @@ ELIM_Entry	proc	far
 	mov	bx,seg DGROUP
 	mov	ds,bx
 ;
+	cmp	ah,1
+	jne	short dispatch_mode
+	; AL must match the phase. OFF (1) is only for Windows startup,
+	; ON (0) must wait for shutdown. AUTO (2) remains unsupported.
+	cmp	al,cs:[WinStart]
+	jne	short EE_inv_func
+dispatch_mode:
 	cmp	ah,EFUN_CNT	;Q: valid function #
-	jae	EE_inv_func	;  N: return error
+	jae	short EE_inv_func	;  N: return error
 	xor	bx,bx		;  Y: exec function
 	mov	bl,ah		; bx = function #
 	shl	bx,2		; dword index
@@ -162,103 +311,55 @@ _TEXT	segment
 ;
 ;	EXIT:	AH = 0 => ELIM ON
 ;		   = 1 => ELIM OFF
-;		   = 2 => ELIM in AUTO mode (ON)
-;		   = 3 => ELIM in AUTO mode (OFF)
-;
-;	USED: none
 ;
 ;******************************************************************************
 E_GetStatus	proc	far
-;
-	xor	ah,ah			; init to on
-	cmp	[Auto_Mode],0		; Q: auto mode ?
-	je	not_auto		; N: try on/off
-	mov	ah,2			; Y: indicate as such
-not_auto:
-	cmp	[Active_Status],0	;Q: is ELIM active ?
-	jne	EGS_exit		;  Y: exit with status = 0/2
-	inc	ah			;  N: exit with status = 1/3
-EGS_exit:
+	cmp	[Active_Status],1
+	adc	ah,ah			; AH entered as zero, CF now clear
 	ret
-;
 E_GetStatus	endp
 
-;******************************************************************************
-;	E_ONOFF  - general ON/OFF code for ELIM
-;
-;	ENTRY:	AH = 1
-;		 AL = 0 => ON
-;		 AL = 1 => OFF
-;		 AL = 2 => AUTO
-;		DS = DGROUP
-;
-;	EXIT:	Virtual mode and ELIM ON
-;		OR Real mode and ELIM OFF
-;
-;	USED: none
-;
-;******************************************************************************
+; AL=0 resumes the monitor, AL=1 suspends it. Hold IF clear across
+; the ownership checks and switch. NOEMS has no LIM or VCPI tables.
 E_ONOFF proc	far
-;
-	cmp	al,0			;Q: turn it on ?
-	jne	EOO_OFF 		;  N: check for OFF/AUTO
-	cmp	[Active_Status],0	;  Y: Q: is it already active ?
-	jne	EOO_AUTO_OFF		;	Y: then just leave
-	mov	[Active_Status],1	;	N: then go to virtual mode
-	mov	[Auto_Mode],0		;	and clear auto mode
+	pushf
+	cli
+	or	al,al
+	jnz	short EOO_OFF
+	cmp	[Active_Status],0
+	jne	short EOO_inv
 	call	GoVirtual
 	jmp	short EOO_OK
 EOO_OFF:
-	cmp	al,1			;Q: turn it off ?
-	jne	EOO_AUTO		;  N: check for AUTO mode
-
-;
-; we are not providing the ability to turn emm off.
-;
-;	 cmp	 [Active_Status],0	 ;  Y: Q: is it already OFF ?
-;	 je	 EOO_AUTO_OFF		 ;	 Y: then just leave
-;	 mov	 [Active_Status],0	 ;	 N: then go to real mode
-;	 mov	 [Auto_Mode],0		 ;	 and clear auto mode
-;	 call	 RRProc 		 ; put processor in real mode
-;	 jmp	 short EOO_OK
-
-	 jmp	short EOO_inv
-
-
-EOO_AUTO_OFF:
-;	 cmp	 [Auto_Mode],0		 ; q: auto mode already off?
-;	 jz	 EOO_OK 		 ; y: forget it
-;	 mov	 [Auto_Mode],0		 ; n: clear it
-;	 jmp	 short EOO_OK		 ; and update status
-
-	 jmp	short EOO_inv
-
-
-EOO_AUTO:
-	 cmp	 al,2			 ;Q: go to auto mode ?
-	 jne	 EOO_inv		 ;  N: invalid function
-;	 cmp	 [Auto_Mode],0		 ;  Y: Q: is it already in auto mode
-;	 jne	 EOO_OK 		 ;	 Y: then just leave
-;	 mov	 [Auto_Mode],1		 ;	 N: then go to auto mode
-;	 call	 _AutoUpdate		 ;
-
-	 jmp	short EOO_inv
-;
-;   leave with no errors
-;
+	cmp	al,1
+	jne	short EOO_inv
+	cmp	[umb_requested],UMB_NOEMS
+	je	short EOO_ready
+	; Only the system handle may remain. Each live VCPI allocation
+	; keeps at least one 16 KiB frame out of the free EMS pool.
+	cmp	[_handle_count],1
+	jne	short EOO_inv
+	mov	bx,[ext_size]		; configured extended memory in KiB
+	shr	bx,4
+	cmp	bx,[_free_count]
+	jne	short EOO_inv
+EOO_ready:
+	cmp	[Active_Status],0
+	je	short EOO_inv
+	push	ax
+	call	RRProc
+	pop	ax
+	cmp	[Active_Status],0	; RetReal must have completed
+	jne	short EOO_inv
 EOO_OK:
+	popf
 	clc
-
-EOO_exit:
 	ret
-;
-;  invalide ON/OFF/AUTO function call
-;
 EOO_inv:
+	popf
 	mov	ah,1
 	stc
-	jmp	short EOO_exit
-;
+	ret
 E_ONOFF endp
 
 ;

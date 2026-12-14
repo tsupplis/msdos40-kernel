@@ -28,6 +28,7 @@ CODE    SEGMENT BYTE PUBLIC 'CODE'
         I_need  SaveDS,WORD
         I_need  SaveBX,WORD
         I_need  INDOS,BYTE
+        I_need  WinUID,BYTE
         I_need  User_ID,WORD
         I_need  Proc_ID,WORD
         I_need  AuxStack,BYTE
@@ -266,7 +267,10 @@ chkprt:
         ASSUME  DS:DOSGROUP
         INC     [INDOS]                 ; Flag that we're in the DOS
         XOR     AX,AX
+        CMP     [WinUID],0              ; DOSMGR supplies the VM identity
+        JNE     KeepUserID
         MOV     [USER_ID],AX
+KeepUserID:
         MOV     AX,CurrentPDB           ; current process
         MOV     [PROC_ID],AX            ; Assume local machine for the moment
 ;

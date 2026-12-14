@@ -137,7 +137,8 @@
 	public	strategy
 	public	interrupt
 	public	MEMM_Entry
-	public	DeviceName
+	public	DeviceName,DeviceAttr,GemRead
+	extrn	GemAddress:dword
 
 ;
 ;   _TEXT publics
@@ -191,10 +192,6 @@ R_CODE	segment
 extrn	ELIM_Entry:far		; general entry point for MEMM functions
 R_CODE	ends
 
-_TEXT	segment
-extrn	onf_func:near		; perform on, off, or auto checking for elim.exe
-_TEXT	ends
-
 	page
 ;******************************************************************************
 ;			S E G M E N T   D E F I N I T I O N
@@ -216,7 +213,7 @@ Start:
 ;
 	DW		NULL			;Null segment address
 	DW		NULL			;Null offset address
-	DW		CHAR_DEV+IOCTL_SUP	;Attribute - Char
+DeviceAttr	DW	CHAR_DEV		; IOCTL enabled only during Windows startup
 	DW		OFFSET STRATEGY 	;Strategy routine entry
 	DW		OFFSET INTERRUPT	;Interrupt routine entry
 DeviceName	DB	'EMMXXXX0'              ;LIM character device unless NOEMS
@@ -241,28 +238,11 @@ SIG_LENGTH	equ	(this byte - memmsig)
 ;******************************************************************************
 
 ;
-;	Define the command dispatch table for the driver functions
-;
-Cmd_Table	LABEL		NEAR
-	DW		Init_Call		;0 - Initialization
-	DW		Null_Exit		;1 - Media Check
-	DW		Null_Exit		;2 - Get BPB
-	DW		Null_Exit		;3 - IOCTL input
-	DW		Null_Exit		;4 - Input (Destructive)
-	DW		Null_Exit		;5 - No wait input
-	DW		Null_Exit		;6 - Input status
-	DW		Null_Exit		;7 - Input buffer flush
-	DW		Null_Exit		;8 - Output (Write)
-	DW		Null_Exit		;9 - Output with verify
-	DW		Null_Exit		;A - Output status
-	DW		Null_Exit		;B - Output buffer flush
-	DW		Null_Exit		;C - IOCTL output
-TBL_LENGTH	EQU		(THIS BYTE-CMD_TABLE)/2 ;Dispatch table length
-
 	public	ReqPtr
 ReqPtr		label	dword	; dword ptr to Request Header
 ReqOff		dw	0	; saved offset of Request Header
 ReqSeg		dw	0	; saved segment of Request Header
+GemRead		db	0	; Windows obtained the import address
 
 	page
 ;******************************************************************************
@@ -303,13 +283,40 @@ Interrupt	proc		far
 	cld					;All strings forward
 	lds	bx,CS:[ReqPtr]	 		;DS:BX pts to Request Header
 	mov	al,[bx.COMMAND_CODE]		;Get the command code
-	cmp	al,TBL_LENGTH			;Check for validity
-	jae	short Invalid			;INIT can arrive on an 8086
-	cbw					;Command to a full word
-	shl	ax,1				;Compute dispatch index
-	mov	si,OFFSET Cmd_Table		;Point to dispatch table
-	add	si,ax				;Index based on command
-	call	CS:[si] 			;Call correct routine
+	; INIT can arrive on an 8086. Only an installed 386 handles GEMMIS.
+	or	al,al
+	jnz	short CheckCommand
+	call	Init_MEMM386
+	jmp	short Finish
+CheckCommand:
+	cmp	al,IOCTL_INP
+	je	short ReadImport
+	cmp	al,IOCTL_OUT
+	je	short NoControl
+	ja	short Invalid
+	xor	ax,ax			; retain the other legacy no-op commands
+	jmp	short Finish
+ReadImport:
+	; INT 21h/4402h, subfunction 1. Reply with the physical address
+	; followed by major, minor (the table itself uses a version word).
+	test	cs:[DeviceAttr],IOCTL_SUP
+	jz	short NoControl
+	cmp	[bx.IO_COUNT],6
+	jne	short NoControl
+	les	di,[bx.IO_TRANS]
+	cmp	byte ptr es:[di],1
+	jne	short NoControl
+	mov	eax,cs:[GemAddress]
+	mov	es:[di],eax
+	mov	word ptr es:[di+4],0a01h
+	mov	cs:[GemRead],1
+	xor	ax,ax
+	jmp	short Finish
+NoControl:
+	; Direct requests bypass DOS's check of the IOCTL attribute.
+	mov	[bx.IO_COUNT],0
+Invalid:
+	mov	ax,ERROR+UNK_COMMAND
 
 ;
 ;   ENTRY:	AX = Status field for Request Header
@@ -327,44 +334,7 @@ Finish:
 	pop	bx
 	pop	ax
 	ret			
-Invalid:
-	mov	al,UNK_COMMAND		; unknown command
-	mov	ah,ERR			; error
-	stc
-	jmp	SHORT Finish		;Go return to caller
 Interrupt	endp
-
-;******************************************************************************
-;	Null_Exit: do nothing
-;
-;	ENTRY: DS:BX pts to request header
-;
-;	EXIT:	No error returned.
-;		CLC
-;
-;******************************************************************************
-Null_Exit	proc	near
-;
-	xor	ax,ax
-	clc
-	ret
-;
-Null_Exit	endp
-
-;******************************************************************************
-;	Init_Call - call initialization routine
-;
-;	ENTRY: DS:BX pts to request header
-;
-;	EXIT: AX = status field for request header
-;
-;******************************************************************************
-Init_Call	proc	near
-;
-	call	Init_MEMM386
-	ret
-;
-Init_Call	endp
 
 ;******************************************************************************
 	db	'SBP'

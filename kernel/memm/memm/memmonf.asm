@@ -42,7 +42,9 @@
 ;			P U B L I C   D E C L A R A T I O N S
 ;******************************************************************************
 ;
+ifndef TOKEN_ONLY
 	public	onf_func
+endif
 	public	get_token
 ;
 ;******************************************************************************
@@ -71,6 +73,7 @@ MSDOS		equ	21h			; MS-DOS function call
 ;
 _TEXT	segment byte use16 public 'CODE'
 	assume	cs:_TEXT, ds:_TEXT, es:_TEXT, ss:_TEXT
+ifndef TOKEN_ONLY
 ;
 ;******************************************************************************
 ;			L O C A L   D A T A   A R E A
@@ -189,6 +192,7 @@ term:
 
 	ret
 onf_func	endp
+endif
 
 	page
 ;******************************************************************************
@@ -248,6 +252,7 @@ token_xit:
 	pop	si
 	ret
 get_token	endp
+ifndef TOKEN_ONLY
 
 	page
 ;******************************************************************************
@@ -331,6 +336,7 @@ parse_xit2:
 ;
 	ret
 parse_onf	endp
+endif
 
 _TEXT	ends
 

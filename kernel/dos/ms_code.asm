@@ -310,6 +310,7 @@ EndProc OKCall
 ;   POP     ...
 ; The handler itself needs to make the AX available for the various routines.
 
+EXTRN	WinHooks:NEAR
 PUBLIC	Int2F
 INT2F	PROC	FAR
 
@@ -335,6 +336,10 @@ INT2FNLS:
 	JZ	TestInstall		; yes check for installation
 
 INT2FDOS:
+	CMP	AH,16h
+	JNE	CheckDOS
+	JMP	WinHooks		; Windows broadcasts return via IRET
+CheckDOS:
 	ASSUME	CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
 	CMP	AH,multDOS
 	JZ	DispatchDOS

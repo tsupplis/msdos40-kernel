@@ -58,7 +58,6 @@
 	public	EMM_pEntry		; protected mode entry point
 	public	EMM_rEntry		; real mode entry point
 	public	EMM_rEfix		; label for far jump to int67_entry
-	public	_AutoUpdate		; update auto mode of VDM/EMM
 	public	EMM_Flag		; flag for EMM calls
 
 	page
@@ -95,9 +94,6 @@ _DATA	segment
 
 extrn	_EMMstatus:word
 extrn	Active_Status:byte	; current VDM status
-extrn	Auto_Mode:byte		; current Auto mode status
-;extrn	_map_known:byte 	; non-zero => I/O map known to a user
-extrn	_handle_count:word	; number of active EMM handles
 extrn	_regp:word		; pointer to args on stack
 extrn	vcpi_enabled:byte
 extrn	umb_requested:byte
@@ -108,10 +104,8 @@ _TEXT	segment
 
 extrn	dispatch_vector:word
 extrn	vcpi_vm:near
-extrn	GoVirtual:near
 extrn	ErrHndlr:near
 extrn	hw_int:near
-extrn	RRProc:near
 
 _TEXT	ends
 
@@ -307,11 +301,8 @@ EMM_rLINK	proc	far
 	pop	ds			; DS = DGROUP
 	cmp	[Active_Status],0	;Q: are we in Virtual Mode ?
 	jne	ErE_Pcall		;  Y: call protected mode function
-;	mov	[_map_known],TRUE	;  N: set global auto mode flag
-	call	_AutoUpdate		;      go into virtual mode
-					;      and call function
-	cmp	[Active_Status],0	; a real-mode caller cannot edit live PTEs
-	jne	ErE_Pcall
+	; While Windows owns the CPU, even a status query must not
+	; reactivate the monitor or access its protected-mode tables.
 	pop	ds
 	mov	ah,EMM_HW_MALFUNCTION
 	ret
@@ -323,57 +314,6 @@ ErE_Pcall:
 
 EMM_rLINK	endp
 
-	page
-;******************************************************************************
-;	_AutoUpdate - updates the EMM status when in AutoMode
-;
-;	ENTRY:	REAL or VIRTUAL mode ONLY
-;		DS = DGROUP segment
-;		DS:[Auto_Mode] = non-zero => system currently in auto mode
-;		DS:[Active_Status] = non-zero => system currently ON
-;		DS:[_map_known] = non-zero => I/O map has been given to a user
-;
-;	EXIT: exits in real or virtual depending on the state variables
-;		DS:[Active_Status] = current ON/OFF status
-;
-;	USED:	none
-;
-;******************************************************************************
-_AutoUpdate	proc	near
-;
-	cmp	[Auto_Mode],0		;Q: in Auto mode now ?
-	je	AU_exit 		;  N: exit
-	cmp	[Active_Status],0	;  Y:Q: ON now ?
-	je	AU_chkoff		;	N: check OFF state status
-;
-;   here if we are currently ON
-;
-;	cmp	[_map_known],0		;	Y:Q: map known ?
-;	jne	AU_exit 		;	    Y: then stay ON...
-	cmp	[_handle_count],0	;	    N:Q: any active handles ?
-	jne	AU_exit 		;		Y: then stay ON...
-	mov	[Active_Status],0	;		N: go to OFF state
-	push	ax
-	call	RRProc			; Force processor into real mode
-	pop	ax
-	jmp	AU_exit 		; and leave in real mode
-;
-;   here if we are currently OFF
-;
-AU_chkoff:
-	cmp	[_handle_count],0	;Q: any active handles ?
-	je	AU_exit			;  N: stay off
-
-;	cmp	[_map_known],0		;;  Q: is the map known ?
-;	je	AU_exit 		;;    N: then stay OFF...
-
-AU_ON:					;  Y: turn ON EMM
-	mov	[Active_Status],1	; go to ON state,
-	call	GoVirtual		;  and go to virtual mode (ON)
-AU_exit:
-	ret
-;
-_AutoUpdate	endp
 
 _TEXT	ends
 

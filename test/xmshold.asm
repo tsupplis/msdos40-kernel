@@ -56,7 +56,7 @@ multiplex:
         iret
 .chain: jmp far [cs:old2f]
 xms_fault:
-%ifdef FAIL_LIM_COPY
+%ifdef FAIL_XMS_COPY
         cmp ah,0bh              ; first XMS move after XMSHOLD installed its hook
         jne .chain
         inc word [cs:injections]

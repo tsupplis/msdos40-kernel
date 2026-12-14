@@ -168,7 +168,7 @@ LAST	segment
 	extrn	Adj_Size:byte
 	extrn	InsfMem:byte
 	extrn	NoXms:byte
-	extrn	NoUmb:byte, InstallUmb:near
+	extrn	NoUmb:byte, InstallMux:near
 	extrn	Incorrect_DOS:byte
 	extrn	Incorrect_PRT:byte
 	extrn	Already_Inst:byte
@@ -214,10 +214,9 @@ arg_str 	db	max_arg_len+1	dup(0)
 ;  Active_Status is used to signal the termination condition for the
 ;	driver.  After the driver installs, Active_Status holds the
 ;	current status (ON or OFF).
-;  Auto_Mode is set when MEMM is running in AUTO mode.
 ;
 Active_Status	db	0FFh	; 0 => OFF , non-zero => ON
-Auto_Mode	db	0h	; non-zero => auto mode
+Auto_Mode	db	0h	; AUTO remains disabled for the LIM dispatcher
 
 ;
 ;  The following pointers are segment addresses for various segments
@@ -611,7 +610,7 @@ IE_print_install:
 	cld
 	rep	movsw
 	pop	ds
-	jmp	short IE_publish_umb
+	jmp	short IE_publish_mux
 IE_hook_ems:
 	pushf
 	cli				; clear ints
@@ -629,11 +628,8 @@ IE_hook_ems:
 ;
 ; all done with no errors
 ;
-IE_publish_umb:
-	cmp	[umb_requested],0
-	je	IE_success
-	call	InstallUmb		; DOS may now use the mapped upper pages
-IE_success:
+IE_publish_mux:
+	call	InstallMux		; UMB service or EMS-only Windows handoff
 	xor	ax,ax			; NO errors
 ;
 IE_leave:

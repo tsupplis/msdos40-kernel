@@ -4,6 +4,7 @@ C:\common\msdata.obj +
 C:\common\mstable.obj +
 msdisp.obj +
 mscode.obj +
+win386.obj +
 C:\common\msdosme.obj +
 misc.obj +
 getset.obj +

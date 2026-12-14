@@ -16,7 +16,7 @@ NOSRVBLD = $(EMU2) $(SDKBIN)/nosrvbld.exe
 
 COUNTRY  = usa-ms
 
-DOS_OBJS = msdisp.obj mscode.obj time.obj getset.obj parse.obj misc.obj misc2.obj crit.obj \
+DOS_OBJS = msdisp.obj mscode.obj win386.obj time.obj getset.obj parse.obj misc.obj misc2.obj crit.obj \
            cpmio.obj cpmio2.obj fcbio.obj fcbio2.obj search.obj path.obj ioctl.obj delete.obj \
            rename.obj finfo.obj dup.obj create.obj open.obj dinfo.obj isearch.obj abort.obj \
            close.obj dircall.obj disk.obj disk2.obj disk3.obj dir.obj dir2.obj dev.obj \
@@ -43,6 +43,8 @@ $(MSGDIR)/$(COUNTRY).idx: $(MSGDIR)/$(COUNTRY).msg
 
 msdos.cl1 msdos.cl3: msdos.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 	$(NOSRVBLD) msdos.skl 'C:\messages\$(COUNTRY).msg' > /dev/null
+
+msdisp.obj: disp.asm
 
 mscode.obj: ms_code.asm $(ASMINC)/setver.inc
 

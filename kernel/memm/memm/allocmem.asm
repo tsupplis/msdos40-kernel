@@ -33,7 +33,8 @@
 ;	physical addresses. Obtain one XMS block and keep it locked while the
 ;	driver is installed. The layout, in increasing physical addresses, is:
 ;
-;	    aligned EMS pages | optional UMB backing | LIM tables | relocation
+;	    aligned EMS pages | UMB backing | LIM tables | relocation | GEMMIS
+;	    The UMB backing and GEMMIS record are only for RAM and NOEMS.
 ;	    NOEMS omits both EMS pages and LIM tables.
 ;
 ;	The XMS manager owns the HMA and the remaining extended memory.
@@ -71,6 +72,11 @@ ext_size	dw	0	; XMS-backed EMS pages, in KiB
 sys_size	dw	0	; mappable conventional memory, in KiB
 _DATA	ends
 
+R_CODE	segment
+	public	GemAddress
+GemAddress	dd	0		; physical address, zero for EMS alone
+R_CODE	ends
+
 LAST	segment
 	assume	cs:LAST, ds:DGROUP, es:nothing
 	extrn	mappable_segs:byte
@@ -87,6 +93,16 @@ lim_move	label	byte			; XMS move descriptor, source = conventional
 		dw	offset LAST:lim_frs, seg LAST
 lim_handle	dw	0
 lim_offset	dd	0
+
+; The immutable Windows mapping record follows the relocation pool, so it
+; survives even when DOS discards LAST or the BIOS declines relocation.
+	extrn	GemTable:byte, GemBytes:abs
+	public	CopyGem
+gem_move	dd	GemBytes
+		dw	0
+		dw	offset LAST:GemTable, seg LAST
+gem_handle	dw	0
+gem_offset	dd	0
 
 ; Only failed installation needs to undo the lock. On successful installation
 ; DOS discards LAST; the physical addresses, not this bookkeeping, are resident.
@@ -160,7 +176,7 @@ xbuf_chk	proc	near
 	cmp	cs:[umb_span_kb],0
 	je	xb_ems
 	add	dx,cs:[umb_span_kb]
-	add	dx,DMA_BANK_KB
+	add	dx,DMA_BANK_KB + 1	; alignment and one KiB for GEMMIS
 	cmp	[umb_requested],UMB_NOEMS
 	jne	xb_ems
 	cmp	ax,dx			; CF = insufficient XMS, including query failure
@@ -217,6 +233,7 @@ ExtAlloc	proc	near
 	cmp	eax,PHYSICAL_LIMIT
 	jae	EA_failed
 	mov	cs:[lim_offset],eax	; lock base, for the block-relative XMS move
+	mov	cs:[gem_offset],eax
 	cmp	[umb_requested],UMB_NOEMS
 	je	EA_umb
 	add	eax,EMS_PAGE_BYTES-1
@@ -262,6 +279,17 @@ EA_monitor:
 	mov	edx,ecx
 	shl	edx,10
 	add	edx,eax
+	cmp	cs:[umb_span_kb],0
+	je	EA_limit
+	push	es
+	push	seg R_CODE
+	pop	es
+	mov	es:[GemAddress],edx
+	pop	es
+	neg	cs:[gem_offset]
+	add	cs:[gem_offset],edx
+	add	edx,1024
+EA_limit:
 	cmp	edx,PHYSICAL_LIMIT	; the last usable byte must fit, too
 	ja	EA_failed
 
@@ -276,12 +304,20 @@ ExtAlloc	endp
 ; Copy the initialized LIM image before DOS discards LAST. Independent of
 ; the optional BIOS move: even the low paging-table fallback uses XMS here.
 CopyLimTables proc near
-	push	ds
 	mov	ax,cs:[xms_handle]
 	mov	cs:[lim_handle],ax
+	mov	si,offset LAST:lim_move
+	jmp	short CopyBlock
+CopyLimTables endp
+
+CopyGem	proc	near
+	mov	ax,cs:[xms_handle]
+	mov	cs:[gem_handle],ax
+	mov	si,offset LAST:gem_move
+CopyBlock:
+	push	ds
 	push	cs
 	pop	ds
-	mov	si,offset LAST:lim_move
 	mov	ah,0bh
 	call	cs:[xms_entry]
 	pop	ds
@@ -290,7 +326,7 @@ CopyLimTables proc near
 	or	[msg_flag],MEM_ERR_MSG
 CLT_done:
 	ret
-CopyLimTables endp
+CopyGem	endp
 
 ;******************************************************************************
 ; DeallocMem - unwind a failed installation, in reverse acquisition order.

@@ -43,6 +43,10 @@ $(AOBJS): %.obj: %.asm $(INCS)
 
 init.obj memm386.obj: driver.str
 
+# The driver uses only the tokenizer, never the COM utility's UI.
+memmonf.obj: AFLAGS += -DTOKEN_ONLY
+memmonf.obj: Makefile
+
 mapdma.obj: mapdma.c ../emm/emm.h
 	$(CL) /ASw /G2 /Oat /Gs /Ze /Zl /Fc /c /Fo$@ $< -- PATH='C:\sdk\bin' || { rm -f $@; exit 1; }
 

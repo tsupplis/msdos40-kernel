@@ -14,16 +14,19 @@ from hmaprobe import install_probe
 from loadall import check_loadall
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback", "limcopyfail", "ptfallback",
+parser.add_argument("mode", choices=("active", "low", "himem", "held", "noxms", "rollback", "limcopyfail", "gemcopyfail", "ptfallback",
                                      "umb", "umbhigh", "umbnone", "umbprior", "noems", "noemshigh",
                                      "ramhma", "noemshma", "ramrange", "noemsrange", "raminclude",
                                      "emsonlyrange", "framex", "lim40", "memems", "exestack", "vcpi", "vcpiram", "novcpi",
-                                     "loadall", "llfallback"),
+                                     "loadall", "llfallback", "winems", "winram", "winnoems", "winpartial"),
                     nargs="?", default="active")
 case = parser.parse_args().mode
+win_noems = case in ("winnoems", "winpartial")
+windows = win_noems or case in ("winems", "winram")
 vcpi_test = case in ("vcpi", "vcpiram", "novcpi")
 switches = "/x /l" if case == "low" else "/x"
-refusal = case in ("noxms", "rollback", "limcopyfail", "umbnone", "umbprior", "framex")
+copy_failure = case in ("limcopyfail", "gemcopyfail")
+refusal = copy_failure or case in ("noxms", "rollback", "umbnone", "umbprior", "framex")
 range_test = case in ("ramrange", "noemsrange")
 hma = case in ("ramhma", "noemshma")
 noems = case in ("noems", "noemshigh", "noemshma", "noemsrange")
@@ -71,14 +74,14 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     subprocess.run(["mformat", "-C", "-f", "1440", "-i", data, "::"], check=True)
     subprocess.run(["mcopy", "-i", data, folder / "payload.bin", "::PAYLOAD.BIN"], check=True)
     held_check = []
-    if case in ("held", "rollback", "limcopyfail", "ptfallback", "llfallback"):
+    if copy_failure or case in ("held", "rollback", "ptfallback", "llfallback"):
         flags = ["-DCHECK_DATA"]
         if case == "held":
             flags.append("-DCHECK_OUTS")
-        if case in ("rollback", "limcopyfail"):
+        if copy_failure or case == "rollback":
             flags.append("-DFAIL_INSTALL")
-        if case == "limcopyfail":
-            flags.append("-DFAIL_LIM_COPY")
+        if copy_failure:
+            flags.append("-DFAIL_XMS_COPY")
         if case in ("ptfallback", "llfallback"):
             move_gdt = re.search(r"\b[0-9A-F]+:([0-9A-F]+) +gdt_mb\b",
                                  (root / "kernel/memm/memm/emm386.map").read_text())[1]
@@ -123,6 +126,12 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
             ranges = ranges[::-1]
         options = (" NOEMS X=D000-DFFF" if noems else " RAM") + " " + " ".join(ranges)
         options += " X:C400-CBFF I=B800-C3FF I=F000-FFFF X=CC00-CC00F"
+    if windows:
+        drivers.insert(0, "dos=high")
+        options = {"winems": "", "winram": " RAM X:C000-CBFF",
+                   "winnoems": " NOEMS X:C000-CBFF", "winpartial": " NOEMS X:C000-CDFF"}[case]
+    if case == "gemcopyfail":
+        options = " NOEMS"  # GEMMIS is the only XMS move in this mode
     if case == "framex":
         options = " RAM M4 X:D101-D102"  # one excluded page inside the forced frame
     if case == "novcpi":
@@ -157,15 +166,33 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
     if hma:
         install_probe(root, folder, boot)
         umb_check.insert(0, "hmaio h!")
-    if not refusal and not (noems and high) and case != "exestack":
+    if windows:
+        drivers.append("buffers=20")  # /X keeps an EMS handle alive
+    elif not refusal and not (noems and high) and case != "exestack":
         drivers.append(f"buffers=64 {switches}")
     (folder / "config.sys").write_bytes(("\r\n".join(drivers) + "\r\n").encode())
-    batch = ["@echo off", "ctty com1", *held_check, "emshandl", "if errorlevel 3 goto providerbad",
+    batch = ["@echo off", "ctty com1", *held_check, "emshandl", "if errorlevel 4 goto ioctlbad",
+             "if errorlevel 3 goto providerbad",
              "if errorlevel 2 goto absent",
              "if errorlevel 1 goto handlebad"]
     if case == "exestack":
         batch = ["@echo off", "ctty com1", "emm386.exe 1024", "mem /c >b:\\class.txt",
                  "if errorlevel 1 goto membad"]
+    if windows:
+        probe = folder / "emswin.com"
+        flags = [] if case == "winems" else ["-DUMB"]
+        if win_noems:
+            flags.append("-DNOEMS")
+            batch = ["@echo off", "ctty com1"]
+        if case == "winpartial":
+            flags.append("-DPARTIAL")
+        subprocess.run(["nasm", *flags, "-f", "bin", root / "test/emswin.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        batch += ["emswin", "if errorlevel 1 goto winbad", "emshandl"]
+        if win_noems:
+            batch += ["if errorlevel 3 goto handlebad", "if not errorlevel 2 goto handlebad"]
+        else:
+            batch += ["if errorlevel 1 goto handlebad"]
     if case in ("lim40", "exestack"):
         probe = folder / "lim40.com"
         subprocess.run(["nasm", "-f", "bin", root / "test/lim40.asm", "-o", probe], check=True)
@@ -192,7 +219,7 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
                           "mem /debug >b:\\detail.txt", "if errorlevel 1 goto membad"]
     if case == "noems":
         umb_check += ["mem /c >b:\\absent.txt", "if errorlevel 1 goto membad"]
-    if case == "exestack":
+    if windows or case == "exestack":
         batch += ["echo EMS PASS"]
     elif noems:
         batch += ["echo FAILED: NOEMS published EMS", "goto end", ":absent", *umb_check,
@@ -203,7 +230,9 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         batch += [*umb_check, "emsread", "if errorlevel 1 goto bad",
                   "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad",
                   *held_check, "echo EMS PASS", "goto end", ":absent", "echo FAILED: EMS absent"]
-    batch += ["goto end", ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
+    batch += ["goto end", ":winbad", "echo FAILED: Windows EMM handoff", "goto end",
+              ":ioctlbad", "echo FAILED: unsupported EMM device IOCTL", "goto end",
+              ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
               ":limbad", "echo FAILED: LIM 4.0 API", "goto end",
               ":vcpibad", "echo FAILED: VCPI API", "goto end",
               ":membad", "echo FAILED: MEM report or EMS allocation", "goto end",
@@ -320,7 +349,11 @@ with tempfile.TemporaryDirectory(dir=root / "test/work") as work:
         if marker.encode() + b"\r\n" not in output:
             raise SystemExit(f"Guest did not confirm: {marker}")
         print(marker)
-    if case == "exestack":
+    if windows:
+        if b"Windows handoff OK\r\n" not in output:
+            raise SystemExit(f"Missing Windows handoff result: {output!r}")
+        print(f"PASS {case}: Windows handoff and restored DOS memory services")
+    elif case == "exestack":
         print("PASS EMM386 EXE returned to DOS; resident LIM services active")
     elif refusal:
         print(f"PASS EMM386 refused installation ({case}); DOS booted")

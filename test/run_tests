@@ -3,7 +3,7 @@
 #
 #   test/run_tests --list               list the test cases
 #   test/run_tests <case>               run one case, e.g.  test/run_tests c_keyb
-#   test/run_tests --all                run regression jobs with up to ten concurrent jobs
+#   test/run_tests --all                run up to three jobs (TEST_JOBS=1 for serial)
 #   test/run_tests path/to/file.bat     run any batch file
 #
 # A case is test/cases/<name>.bat, optionally with <name>.cfg (extra CONFIG.SYS lines).
@@ -52,6 +52,11 @@ case "${1:-}" in
     fi
     exit 0 ;;
   --all)
+    jobs=${TEST_JOBS:-3}
+    case "$jobs" in
+      1|2|3) ;;
+      *) echo "TEST_JOBS must be 1, 2 or 3" >&2; exit 2 ;;
+    esac
     mkdir -p test/work
     suite=$(mktemp -d "$PWD/test/work/regression.XXXXXX")
     # Schedule the independent disk layouts first; reboots within one layout
@@ -61,10 +66,11 @@ case "${1:-}" in
       check_ems.noems check_ems.noemshigh check_ems.ramhma check_ems.noemshma \
       check_ems.ramrange check_ems.noemsrange check_ems.raminclude check_ems.emsonlyrange check_ems.framex \
       check_ems.lim40 check_ems.memems check_ems.exestack check_ems.vcpi check_ems.vcpiram check_ems.novcpi check_ems.loadall check_ems.llfallback \
+      check_ems.winems check_ems.winram check_ems.winnoems check_ems.winpartial check_ems.gemcopyfail \
       check_fat16.far check_fat16.umb check_harddisks.one check_harddisks.two check_harddisks.four check_harddisks.gap \
       check_harddisks.extended check_harddisks.logical check_harddisks.limit check_harddisks.chains check_harddisks.primaries check_harddisks.mixed check_harddisks.format check_harddisks.fdisk check_ifs.low check_ifs.high check_edit.high check_edit.near check_edit.far $(list_cases)
     status=0
-    printf '%s\n' "$@" | xargs -n 1 -P 10 "$PWD/test/run_tests" --regression-job "$suite" || status=1
+    printf '%s\n' "$@" | xargs -n 1 -P "$jobs" "$PWD/test/run_tests" --regression-job "$suite" || status=1
     for job do
       echo "##### $job"
       if [ -f "$suite/$job/output" ]; then cat "$suite/$job/output"; fi
@@ -100,6 +106,10 @@ fi
 if [ "$(basename "$BAT")" = d_driver.bat ]; then
   nasm -f bin test/drvparms.asm -o "$WORK/drvparms.com"
   mcopy -D o -i "$WORK/boot.img" "$WORK/drvparms.com" ::DRVPARMS.COM
+fi
+if [ "$(basename "$BAT")" = c_win386.bat ]; then
+  nasm -f bin test/win386.asm -o "$WORK/win386.com"
+  mcopy -D o -i "$WORK/boot.img" "$WORK/win386.com" ::WIN386.COM
 fi
 if [ "$(basename "$BAT")" = c_pceems.bat ]; then
   mcopy -o -i "$WORK/boot.img" pce/pcehimem.sys pce/pceemm.sys ::

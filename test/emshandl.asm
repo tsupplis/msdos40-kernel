@@ -29,7 +29,7 @@ xms_ready:
     jne bad
 %endif
     mov dx,device
-    mov ax,3d00h
+    mov ax,3d02h                ; allow both read and write control requests
     int 21h
     jnc opened
     cmp ax,2                    ; no EMS device in this boot
@@ -38,6 +38,30 @@ xms_ready:
     int 21h
 opened:
     mov bx,ax
+    ; A Windows import query must fail outside an enhanced-mode startup.
+    ; A successful no-op would leave the caller with a bogus physical address.
+    mov dx,import_query
+    mov cx,6
+    mov ax,4402h
+    int 21h
+    jnc ioctl_bad
+    cmp ax,1                    ; invalid function
+    jne ioctl_bad
+    mov dx,import_query
+    mov cx,6
+    mov ax,4403h                ; control writes are also unsupported
+    int 21h
+    jnc ioctl_bad
+    cmp ax,1
+    jne ioctl_bad
+    push ds
+    pop es
+    mov si,import_query
+    mov di,original
+    mov cx,6
+    cld
+    repe cmpsb
+    jne ioctl_bad
     mov ah,3eh
     int 21h
     jc bad
@@ -123,6 +147,9 @@ release_bad:
 bad:
     mov ax,4c01h
     int 21h
+ioctl_bad:
+    mov ax,4c04h
+    int 21h
 
 ; Use the same physical window for both logical pages. Revisit each after
 ; writing the other so an aliased backing address cannot pass the test.
@@ -180,6 +207,8 @@ restore_map:
     ret
 
 device db 'EMMXXXX0',0
+import_query db 1,0a5h,0a5h,0a5h,0a5h,0a5h
+original db 1,0a5h,0a5h,0a5h,0a5h,0a5h
 name db 'MEMMTEST'
 received times 8 db 0
 free_pages dw 0

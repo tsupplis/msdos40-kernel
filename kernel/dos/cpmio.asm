@@ -99,6 +99,7 @@ EditLength DB 0
 EditHistory DB 254 DUP (?)
 ENDIF
 ENDIF
+        PUBLIC  ConsoleIdle
 ConsoleIdle PROC NEAR
         INT int_IBM
         RET

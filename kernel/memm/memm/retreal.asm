@@ -76,6 +76,7 @@ _DATA	ends
 _TEXT	segment
 
 	extrn	SelToSeg:near		; selector to segment	(I286)
+	extrn	get_a20_state:near
 	extrn	DisableA20:near 	; disable A20 line	(MODESW)
 
 _TEXT	ends
@@ -111,7 +112,7 @@ endif
 ;		general registers preserved
 ;		flags modified
 ;		interrupts disabled
-;		A20 disabled
+;		A20 follows the virtual state
 ifndef NOHIMEM
 ;		high system memory LOCKED
 endif
@@ -135,7 +136,6 @@ RetReal proc near
 	smsw	ax			;check to see if we are in real mode
 	test	ax,1
 	jnz	rl386_a 		;jump if in protected mode
-	sti
 	pop	bx
 	POP_EAX
 	ret				;otherwise return
@@ -202,7 +202,6 @@ rl386_b:
 	OP32				; load up full IDT address
 	lidt	fword ptr cs:[real_idt]
 
-	sti
 
 	MOV_EAX_CR3			; get CR3
 	MOV_CR3_EAX			; set CR3 => clear TLB
@@ -216,7 +215,12 @@ rl386_b:
 
 	mov	[Active_Status],0	; rest VDM status
 
-	call	DisableA20		; disable A20 line
+	; Keep interrupts masked until the guest stack and flags are
+	; restored. DOS in the HMA needs physical A20 left enabled.
+	call	get_a20_state
+	jnz	short keep_a20
+	call	DisableA20
+keep_a20:
 
 	pop	bx
 	POP_EAX

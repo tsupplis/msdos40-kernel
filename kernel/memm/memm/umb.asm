@@ -3,7 +3,7 @@
 ;******************************************************************************
 ; RAM and NOEMS. PlanUmb reserves unused upper address windows before the
 ; EMS window table is built. MapUmb binds them to dedicated XMS backing.
-; InstallUmb publishes the resident service only after paging is active.
+; InstallMux publishes the resident service only after paging is active.
 ;******************************************************************************
 .386p
 	include vdmseg.inc
@@ -11,7 +11,7 @@
 	include emm386.inc
 	include page.inc
 
-	public	PlanUmb, MapUmb, InstallUmb
+	public	PlanUmb, MapUmb, InstallMux
 	public	umb_requested, umb_physical
 	public	umb_first_seg, umb_span_kb
 
@@ -28,6 +28,9 @@ _DATA	ends
 
 R_CODE	segment
 	assume	cs:R_CODE, ds:nothing, es:nothing
+	public	next_mux
+	extrn	WinMux:far
+	extrn	Win67:near, EMM_rEntry:near
 next_mux	dd	0
 next_xms	dd	0
 ; One byte per 4 KiB page: 0 = free, 1..UMB_PAGE_COUNT = grant length at
@@ -42,7 +45,7 @@ UmbMultiplex	proc	far
 	cmp	ax,4310h
 	je	um_entry
 	popf
-	jmp	cs:[next_mux]
+	jmp	WinMux
 um_entry:
 	popf
 	push	cs
@@ -167,6 +170,26 @@ umb_physical	dd	0
 umb_first_seg	dw	0		; first selected page, in scan order
 umb_span_kb	dw	0		; distance through last page, including gaps
 
+; GEMMIS 1.10. Windows imports one six-byte descriptor per 16 KiB
+; frame. A UMB frame indexes four physical page numbers, zero for holes.
+; Reserve one slot per candidate window so partial windows need no packing.
+; Grants change ownership, never the PTEs. Keep every mapped page private
+; to this driver and offer no free pages or XMS handles to Windows.
+	extrn	CopyGem:near
+	public	GemTable, GemBytes
+GemTable	db	4,0
+		dw	GemBytes,010ah
+		dd	0
+GemFrames	db	64 dup (0,0ffh,0ffh,0ffh,0ffh,0aah)
+		db	100,UMB_PAGE_COUNT / 4
+GemPages	dd	UMB_PAGE_COUNT dup (0)
+		db	0		; no live EMS handles at handoff
+GemVector	dw	offset R_CODE:EMM_rEntry,seg R_CODE
+		dd	0		; physical HMA
+		db	0,0,0		; free runs, XMS handles, free UMBs
+GemBytes	equ	$ - GemTable
+	.errnz	(GemBytes GT 1024)
+
 ; Entry: ES:BX = installed XMS entry, DS = DGROUP. CF set if UMBs cannot
 ; be provided safely. Do not steal windows from an existing UMB provider.
 ; The hardware and I/X scan qualified individual pages. Remove the EMS
@@ -233,6 +256,10 @@ MapUmb	proc	near
 	cmp	cs:[umb_span_kb],0	; ordinary EMS keeps the identity mapping
 	je	mu_done
 	pushad
+	cmp	[umb_requested],UMB_NOEMS
+	jne	short mu_map
+	mov	cs:[GemVector],offset R_CODE:Win67
+mu_map:
 	push	ds
 	push	seg R_CODE
 	pop	ds
@@ -246,6 +273,29 @@ mu_page:
 	jz	mu_next
 	mov	es:[di],eax
 	mov	umb_pages[bx],0
+	; Mirror this exact PTE. Each page changes its two-bit mapping
+	; from 10 (identity) to 01 (UMB) and sets its frame type bit.
+	push	eax
+	shr	eax,12
+	mov	si,bx
+	shl	si,2
+	mov	cs:GemPages[si],eax
+	mov	si,bx
+	shr	si,2
+	mov	ax,si
+	imul	si,si,6
+	add	si,(UMB_FIRST / WINDOW_PARAS) * 6
+	mov	cs:GemFrames[si+1],al
+	mov	cx,bx
+	and	cx,3
+	mov	al,4
+	shl	al,cl
+	or	cs:GemFrames[si],al
+	shl	cl,1
+	mov	al,3
+	shl	al,cl
+	xor	cs:GemFrames[si+5],al
+	pop	eax
 mu_next:
 	add	eax,P_SIZE		; preserve guest DMA offsets, including holes
 	add	di,4
@@ -254,27 +304,34 @@ mu_next:
 	jb	mu_page
 	pop	ds
 	assume	ds:DGROUP
+	push	es
+	call	CopyGem
+	pop	es
 	popad
 mu_done:
 	ret
 MapUmb	endp
 
-; Successful installation only; paging is live. Publish the
-; resident entry atomically, retaining the previous multiplex handler.
-InstallUmb	proc	near
+; Publish only after paging is live. The UMB wrapper handles XMS discovery
+; before forwarding the other multiplex calls to the Windows handler.
+InstallMux	proc	near
 	push	ds
 	push	es
 	push	ax
 	push	bx
 	mov	ax,352fh
 	int	21h
+	push	dx
+	mov	dx,offset R_CODE:WinMux
+	cmp	[umb_requested],0
+	je	short mux_ready
+	mov	dx,offset R_CODE:UmbMultiplex
+mux_ready:
 	push	seg R_CODE
 	pop	ds
 	assume	ds:R_CODE
 	mov	word ptr [next_mux],bx
 	mov	word ptr [next_mux+2],es
-	push	dx
-	mov	dx,offset R_CODE:UmbMultiplex
 	mov	ax,252fh
 	int	21h
 	pop	dx
@@ -283,6 +340,6 @@ InstallUmb	proc	near
 	pop	es
 	pop	ds
 	ret
-InstallUmb	endp
+InstallMux	endp
 LAST	ends
 	end

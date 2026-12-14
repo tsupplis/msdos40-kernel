@@ -26,7 +26,7 @@ are alternatives for the **same** EMM386 line, not additional drivers.
 |---|---|
 | `1024` or `1024 VCPI` | EMS and VCPI; no UMB service. |
 | `1024 RAM NOVCPI` | EMS and UMBs still work; VCPI detection fails. |
-| `NOEMS` | UMBs only. EMM386 installs neither the EMS device nor its real-mode INT 67h vector. Adding `VCPI` does not override `NOEMS`. |
+| `NOEMS` | UMBs only. The temporary [Windows startup vector](README.md#windows-31) offers no EMS or VCPI services. Adding `VCPI` does not override `NOEMS`. |
 
 `VCPI` and `NOVCPI` are boot options. If both occur, the last of those two
 wins. A working XMS provider is still required; enabling VCPI does not

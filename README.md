@@ -12,7 +12,8 @@ This version of DOS legitimately focuses mainly on 8088/86, 80286 and to a lesse
 
 _**Status Summary v1.10.0**: We already have:_
 - _native `HIMEM.SYS` for XMS 2.0 on AT-compatible 286 and later systems. and extended memory management of ramdrive and smartdrv moved to XMS_
-- _`EMM386.SYS` functionalities in line with DOS 5.0 (XMS usage, UMB, LIM 4.0, VCPI, Configurability), Early Availability_
+- _`EMM386.SYS` provides LIM 4.0 EMS, VCPI and upper memory using XMS._
+- _[Windows 3.1](#windows-31-compatibility) runs in Standard and 386 Enhanced modes on a QEMU 486 with the rebuilt `HIMEM.SYS` and `EMM386.SYS 1024 RAM`._
 - _HMA,UMB support with placement configurability for a large part of DOS and installed drivers and software (Up to 618KB of free application memory)_
 - _all common commands are in line with DOS 5.0 with a few DOS 6.22 commands added._
 - _support for up to 8 hard drives._
@@ -46,7 +47,9 @@ We are progressing along the following roles:
 <img src="./images/help.png" alt="HELP listing DOS commands and drivers" width="48%">
 <br><sub>GW-BASIC &nbsp;·&nbsp; Command and driver help</sub><br>
 <img src="./images/rose.png" alt="Color wind rose drawn in GW-BASIC SCREEN 12" width="48%">
-<br><sub>GW-Basic new screen 12 (640x480)</sub>
+<br><sub>GW-Basic new screen 12 (640x480)</sub><br>
+<img src="./images/windows.png" alt="Windows 3.1 Program Manager showing Standard Mode on a PCE 80286" width="48%">
+<br><sub><a href="#windows-31-compatibility">Windows 3.1 Standard Mode on PCE (80286)</a></sub>
 </p>
 
 ## Sources
@@ -180,11 +183,79 @@ To use `VDISK.SYS`, supply it from your own build.
 |---|---|
 | `ansi` | Cursor positioning and position reports use the active video page. `HELP ANSI.SYS` documents cursor control, position reporting and erase sequences. |
 | `himem` | Brand new Native XMS 2.0 on AT-compatible 286 and later systems. Manages A20, the HMA for `DOS=HIGH`, and extended-memory blocks. [MIT license](kernel/himem/LICENSE.md). |
-| [`emm386`](kernel/memm/README.md) | Provides EMS on a 386 or later with an XMS manager. `RAM` supplies EMS and UMBs; `NOEMS` supplies UMBs without reserving an EMS frame, VCPI. |
+| [`emm386`](kernel/memm/README.md) | Requires a 386 or later and an XMS manager. `RAM` adds upper memory blocks (UMBs) to EMS and VCPI. `NOEMS` provides UMBs only and skips the 64 KiB EMS page frame. |
 | `ramdrive` | `/E` creates the RAM disk in XMS. `/A` selects EMS. |
 | `smardrv` | Uses XMS for the disk cache by default. `/A` selects EMS. |
 | `umbs` | Supplies upper memory from configured ranges of mapped RAM. Load after `HIMEM.SYS` to use XMS and UMBs together. [Public domain, Marco van.Zwetselaar](kernel/umbs/LICENSE.md), Original USE!UMBS sources are in the component source directory in full and have been adapted to MASM |
 | `vdisk` | Built, not distributed. `/E` creates the virtual disk in XMS. `/X` needs a DOS-reserved EMS page, which this build does not provide. |
+
+## Windows 3.1 compatibility
+
+### Choose one CONFIG.SYS
+
+These profiles assume the project's drivers are in `C:\DOS`. On the boot floppy, replace `C:\DOS\` with `A:\`. Use one complete example and reboot before starting Windows.
+
+**286 — HIMEM only, Standard Mode (`WIN /S`)**
+
+EMM386 and 386 Enhanced Mode require a 386 or later. This configuration keeps DOS in conventional memory, as tested on the PCE 286.
+
+```dos
+BUFFERS=20
+FILES=80 /L
+DEVICE=C:\DOS\HIMEM.SYS
+```
+
+**386 or later — without EMM386, both Windows modes**
+
+Use this if you need extended memory (XMS) and want DOS in the high memory area, but don't need EMS or upper memory blocks.
+
+```dos
+DOS=HIGH
+BUFFERS=20
+FILES=80 /L
+DEVICE=C:\DOS\HIMEM.SYS
+```
+
+**386 or later — with EMM386, both Windows modes**
+
+Use `1024 RAM` for 1 MiB of EMS and upper memory for `DEVICEHIGH` and `LOADHIGH`. Load HIMEM first and leave VCPI enabled for Standard Mode.
+
+```dos
+DOS=HIGH,UMB
+BUFFERS=20
+FILES=80 /L
+DEVICE=C:\DOS\HIMEM.SYS
+DEVICE=C:\DOS\EMM386.SYS 1024 RAM
+```
+
+Before `WIN /3`, close EMS and VCPI clients. Omit `/X` from `BUFFERS` because it keeps an EMS handle open.
+
+**386 or later — with EMM386, Enhanced Mode only (`WIN /3`)**
+
+Use `NOEMS` for more upper memory if you don't need EMS, VCPI or Standard Mode.
+
+```dos
+DOS=HIGH,UMB
+BUFFERS=20
+FILES=80 /L
+DEVICE=C:\DOS\HIMEM.SYS
+DEVICE=C:\DOS\EMM386.SYS NOEMS
+```
+
+### Tested configurations
+
+| Emulator | DOS and memory drivers | Standard (`WIN /S`) | 386 Enhanced (`WIN /3`) |
+|---|---|---|---|
+| PCE 286 | HIMEM, DOS low | Program Manager verified | Requires a 386 or later |
+| QEMU 486 | HIMEM, DOS low or `DOS=HIGH` | Pass | Pass |
+| QEMU 486 | HIMEM + EMM386 `1024`, DOS low or `DOS=HIGH,UMB` | Pass | Pass with idle EMS |
+| QEMU 486 | HIMEM + EMM386 `1024 RAM`, DOS low or `DOS=HIGH,UMB` | Pass | Pass with idle EMS |
+| QEMU 486 | HIMEM + EMM386 `1024 RAM NOVCPI`, DOS low | Incompatible memory manager | Pass with idle EMS |
+| QEMU 486 | HIMEM + EMM386 `NOEMS`, DOS low or `DOS=HIGH,UMB` | Protected-mode software detected | Pass |
+
+Tested with Windows 3.10.103 and VGA. On the QEMU 486 with 8 MiB of RAM, a pass means Program Manager reported the requested mode, Notepad saved `win31 ok`, and all eight bytes matched after exit to DOS.
+
+With `DOS=HIGH,UMB`, `DEVICEHIGH` and `LOADHIGH` worked before and after `WIN /3` in both `RAM` and `NOEMS`. In a separate DOS-low test, a client retained all 80 KiB of its upper-memory data across a `NOEMS` session. See the [EMM386 notes](kernel/memm/README.md#windows-31) for the handoff and regression tests.
 
 ## Configuration enhancements
 
