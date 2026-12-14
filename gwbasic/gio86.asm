@@ -172,6 +172,13 @@ NOTNSO:	CALL	NAMSC1		;parse filename setting FILDEV, FILNM, FILEXT
 	MOV	DH,LOW OFFSET MD_APP	;append file mode
 	JMP	SHORT GOTMOD	;allow it
 NTAPP:
+        cmp al,'B'
+        jne CheckRandom
+        mov si,offset BinaryWord
+        call OpenWord
+        mov dh,MD_BIN
+        jmp short GOTMOD
+CheckRandom:
 	CMP	AL,LOW "R"
 	JNE	OPENOUT
 	CALL	SYNCHR
@@ -678,7 +685,12 @@ NOTABR:	POP	BX		;pick up text pointer
 ;
 EOF:	CALL	FACFPT		;[SI] points to FDB for file [FAC]
 	JZ	ERFNO4		;error if file not opened
-	XOR	BX,BX		;BX=0 (assume not at eof)
+	cmp byte ptr F_MODE[si],MD_BIN
+        jne BufferedEOF
+        extrn BinaryEOF:near
+        jmp BinaryEOF
+BufferedEOF:
+        XOR	BX,BX		;BX=0 (assume not at eof)
 	TEST	BYTE PTR F_FLGS[SI],LOW OFFSET FL_BKC
 	JNZ	GFUNX		;if character backed up, no eof
 	DEC	BX		;[BX]=-1 (EOF true)
@@ -694,8 +706,15 @@ ERFNO4:	JMP	DERFNO		;file not open error
 ; Entry - [FAC] = file number
 ; Exit  - [FAC] = current record number
 ;
-LOC:	MOV	AH,LOW OFFSET G_LOC	;LOC function
-GENFUN:	CALL	FACDSP		;[BX]=EOF(file [FAC])
+LOC:    call FACFPT
+        jz ERFNO4
+        cmp byte ptr F_MODE[si],MD_BIN
+        jne BufferedLoc
+        extrn BinaryLoc:near
+        jmp BinaryLoc
+BufferedLoc:
+        mov ah,low offset G_LOC
+        call SIDSP
 GFUNX:	JMP	MAKINT		;return result in FAC
 
 ; LOF(n) Function
@@ -719,6 +738,12 @@ DPUTG:
 	CALL	POFNUM		;[AL]=file number
 	CALL	FDBPTR		;[SI] points to File Data Block of file [AL]
 	JZ	ERFNO3		;branch if file not open
+        cmp byte ptr F_MODE[si],MD_BIN
+        jne DiskRandom
+        pop cx
+        extrn BinaryIO:near
+        jmp BinaryIO
+DiskRandom:
 	CMP	BYTE PTR F_MODE[SI],LOW OFFSET MD_RND
 	JNE	ERBFM1		;Not random - bad file mode
 	PUSH	SI		;save FDB pointer
@@ -931,6 +956,12 @@ OPNFIL:	PUSHF
 	CALL	FDBPTR		;see if file is already open
 	JNZ	ERFAO1		;error if already open
 	MOV	AL,BYTE PTR FILDEV	;[AL]=device id
+        cmp byte ptr FILMOD,MD_BIN
+        jne DispatchOpen
+        or al,al
+        jns DispatchOpen
+        jmp DERBFM
+DispatchOpen:
 	CALL	CDEVID		;[DI]=device dispatch table offset (AL)
 	MOV	AH,LOW OFFSET G_OPN	;open function code (AL is still DEVICE ID)
 	CALL	TBLDSP		;call device-dependent open routine
@@ -1073,7 +1104,9 @@ INCHSI:	INC	SI
 	JNZ	INGFDB		;branch if not Keyboard (got FDB)
 	EXTRN	INCHRI:NEAR
 	JMP	INCHRI
-INGFDB:	CMP	BYTE PTR F_MODE[SI],LOW OFFSET MD_SQO
+INGFDB: cmp byte ptr F_MODE[si],MD_BIN
+        je ERBFM6               ; Binary reads use GET, never the text buffer.
+	CMP	BYTE PTR F_MODE[SI],LOW OFFSET MD_SQO
 	JZ	ERBFM6
 	CMP	BYTE PTR F_ORCT[SI],LOW 0
 	JZ	INCEOF		;branch if EOF already reached
@@ -2759,8 +2792,8 @@ OpenCheckAccess:
         mov si,offset AccessWord
         call OpenWord
         call ReadWriteMode
-        cmp dh,MD_RND
-        je OpenExplicit
+        test dh,MD_RND+MD_BIN
+        jnz OpenExplicit
         cmp dh,MD_APP
         jne OpenCheckMode
         or al,al
@@ -2830,6 +2863,7 @@ OpenWord:
         cmp byte ptr cs:[si],0
         jne OpenWord
         ret
+BinaryWord db 'BINARY',0
 AccessWord db 'ACCESS',0
 SharedWord db 'SHARED',0
 

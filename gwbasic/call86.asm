@@ -90,5 +90,41 @@ CALLST:	MOV	WORD PTR TEMP,BX	;save text pointer
 CALLRT:	MOV	BX,WORD PTR TEMP	;get back text pointer
 	RET			;return to newstt
 ;
+        .radix 10
+DSEG segment public 'DATASG'
+        extrn VALTYP:word
+DSEG ends
+        extrn PathArg:near,ReadImage:near,ArrayBounds:near,EOSCHK:near,TMERR:near
+        public LoadAsmStmt
+; LOADASM "filename", entry%, buffer%
+; The destination is an existing integer array. Resolve it after the
+; entry variable has been created, before opening the DOS handle.
+LoadAsmStmt:
+        call PathArg
+        call SYNCHR
+        db ','
+        mov byte ptr SUBFLG,80h
+        call PTRGET
+        call IntegerOnly
+        push dx
+        call SYNCHR
+        db ','
+        call ArrayBounds
+        call IntegerOnly
+        call EOSCHK
+        push bx
+        call ReadImage
+        pop bx
+        pop si
+        mov [si],di
+        mov SAVSEG,ds
+        ret
+IntegerOnly:
+        cmp byte ptr VALTYP,2
+        jne WrongType
+        ret
+WrongType:
+        jmp TMERR
+
 CSEG	ENDS
 	END

@@ -188,6 +188,7 @@ DSEG	SEGMENT PUBLIC 'DATASG'
         extrn DoubleMath:byte
 DSEG	ENDS
         mov DoubleMath,0
+        mov byte ptr cs:[80h],0
 	MOV	BX,CPMMEM	;Load bytes free within segment
 ;For DYNCOM, CPMMEM holds the last segment addr of the system(i.e. CPMMEM=2)
 	EXTRN	SEGOFF:NEAR
@@ -237,7 +238,19 @@ ENDCMD:	MOV	BYTE PTR [BX],LOW 0	;STORE TERMINATOR FOR CHRGET (0)
 	INC	BX		;BUMP POINTER
 ISSLH:	CMP	AL,LOW OFFSET SWTCHR	;OPTION?
 	JZ	SHORT FNDSLH	;YES
-	CALL	CHRGTR		;SKIP OVER CHAR IN FILE NAME
+	inc bx
+        mov al,[bx]
+        cmp al,' '
+        je AfterName
+        cmp al,9
+        jne NameChar
+AfterName:
+        mov byte ptr [bx],0
+        call CHRGTR
+        cmp al,low offset SWTCHR
+        je FNDSLH
+        jmp SaveArgs
+NameChar:
 	OR	AL,AL		;SET CC'S
 	JNZ	SHORT ISSLH	;KEEP LOOKING FOR OPTION
 	JMP	DONCMD		;THATS IT
@@ -286,7 +299,7 @@ MoreArgs:	; More command-line arguments
 CMDFIL:	MOV	SI,TEMP8
 	CMP	BYTE PTR [SI],LOW 0
 	JE	CMDFL1
-	JMP	SNERR		;second file name
+	jmp SaveArgs
 CMDFL1:	DEC	BX		;the byte before the name was consumed
 	MOV	BYTE PTR [BX],LOW 34	;STORE DOUBLE QUOTE
 	MOV	TEMP8,BX	;SAVE POINTER TO START OF FILE NAME
@@ -374,6 +387,16 @@ GETVAL:	CALL	CHRGTR		;skip M,F or S
 DSEG	SEGMENT PUBLIC 'DATASG'
 	EXTRN	TEMP8:WORD	;POINTER TO BASIC LOAD FILE
 DSEG	ENDS
+SaveArgs:
+        ; Reuse the tail area of BIBOOT's private PSP copy.
+        mov di,80h
+CopyArg:
+        mov al,[bx]
+        mov cs:[di],al
+        inc di
+        inc bx
+        or al,al
+        jnz CopyArg
 ERRCMD:
 DONCMD:
 	CALL	MAPCLC		;Calc. (but don't set) the new mem. map

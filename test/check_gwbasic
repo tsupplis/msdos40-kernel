@@ -191,6 +191,26 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(binary, folder / "gwbasic.exe")
         env = dict(os.environ, EMU2_DRIVE_C=tmp)
         emu = os.environ.get("EMU2", "emu2")
+
+        def run_extension(name, *arguments):
+            return subprocess.check_output([emu, "gwbasic.exe", name, *arguments],
+                                           stdin=subprocess.DEVNULL, cwd=folder, env=env, timeout=10)
+
+        for sample in ("addone", "sumarr"):
+            for suffix in (".bin", ".bas"):
+                shutil.copyfile(binary.parent / "examples" / (sample + suffix), folder / (sample + suffix))
+            output = run_extension(sample + ".bas")
+            if output.strip() != b"42":
+                raise SystemExit(f"{sample} CALL returned {output!r}")
+            print(f"PASS LOADASM and CALL with {sample}")
+
+        (folder / "gwext.bas").write_bytes(dos_text(root / "test/gwext.bas"))
+        for source, switches in (("gwext.bas", []), ("saved.bas", ["/I/F:3"])):
+            output = run_extension(source, *switches, "Thierry", "two", "/D")
+            if output.splitlines() != [b"EXTENSIONS OK"]:
+                raise SystemExit(f"Extended language check {switches}: {output!r}")
+        print("PASS command tail, directory, bounds, sleep, binary transfers and loader errors")
+
         (folder / "gwpath.bas").write_bytes(dos_text(root / "test/gwpath.bas"))
         for switches in ([], ["/I/F:3"]):
             output = subprocess.check_output([emu, "gwbasic.exe", "gwpath.bas", *switches],

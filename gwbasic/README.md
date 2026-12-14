@@ -1,4 +1,4 @@
-# Microsoft GW-BASIC Interpreter Source Code
+# Extended GW-BASIC 4.01N
 
 ## Source credits
 
@@ -23,6 +23,61 @@ With the 3.23 reference present, `make check` also exchanges ASCII, tokenized an
 ### GW-BASIC 3.23 compatibility work
 
 The [numbered 3.23 equivalence inventory](EQUIVALENCE.md) records observed matches, known differences, untested behavior, and intentional startup changes.
+
+## Language extensions
+
+The extra keywords have their own tokens. Existing 3.23 token assignments stay unchanged. Use these keywords only in programs intended for Extended GW-BASIC. The [screen table](#screen-modes) covers the VGA extensions.
+
+| Syntax | Behavior |
+|---|---|
+| `COMMAND$` | Returns the text after the program name and interpreter switches. The first ordinary argument starts the text. Case, spaces and subsequent slashes are preserved. DOS can leave trailing spaces when removing redirection. For exact comparisons place redirection before the program name, as in `GWBASIC >OUT.TXT HELLO.BAS Thierry`. With `GWBASIC HELLO.BAS Thierry`, `PRINT COMMAND$` prints `Thierry`. |
+| `DIR$("*.BAS")` | Starts a DOS wildcard search and returns the first matching name, including matching subdirectories. `DIR$` or `DIR$()` returns the next name. An empty string ends the search. A new pattern replaces the previous search. |
+| `LBOUND(A%[,dimension])`, `UBOUND(A%[,dimension])` | Return the first and last legal subscripts of an existing array. The dimension defaults to 1 and counts from the left. With `OPTION BASE 1` and `DIM A%(3,5)`, `LBOUND(A%)` is 1 and `UBOUND(A%,2)` is 5. An invalid dimension raises error 9. |
+| `SLEEP [seconds]` | Waits for a key or the requested number of seconds (0–32767). Zero returns immediately. Omit the argument to wait indefinitely for a key. The key stays available to `INKEY$`. The wait yields to DOS and uses the BIOS wait service where available. |
+
+```basic
+10 F$=DIR$("*.BAS")
+20 IF F$="" THEN END
+30 PRINT F$:F$=DIR$:GOTO 20
+```
+
+### Binary files and SEEK
+
+`OPEN "DATA.BIN" FOR BINARY AS #1` opens a disk file for reading and writing, creating it if missing and preserving existing bytes. Use `PUT #1,position,variable` and `GET #1,position,variable`. An omitted position uses the current cursor. Positions start at 1. `SEEK #1,n` sets the next position and `SEEK(1)` returns it. `LOC(1)` is the zero-based offset, `LOF(1)` is the byte length and `EOF(1)` tests whether the cursor has reached or passed the end.
+
+```basic
+10 OPEN "DATA.BIN" FOR BINARY AS #1
+20 X%=&H1234:A$="A"+CHR$(0)+"B"
+30 PUT #1,1,X%:PUT #1,,A$
+40 SEEK #1,1:B$=SPACE$(3)
+50 GET #1,,Y%:GET #1,,B$
+60 PRINT HEX$(Y%);LEN(B$);SEEK(1)
+70 CLOSE #1
+```
+
+Integers occupy two little-endian bytes. Single and double values use four and eight bytes in Microsoft Binary Format. Strings transfer exactly their current length without a prefix. Allocate the receiving string first. A short read raises error 62 and leaves the variable and logical cursor unchanged. Use `GET` for binary input, including NUL and Ctrl-Z.
+
+### Calling 8086 assembler from BASIC
+
+See [Writing native 8086 extensions](EXTASM.md) for a step-by-step tutorial, stack diagrams, a string example and troubleshooting.
+
+Run `make -C gwbasic examples` at the repository root. Copy each matching `.BAS` and `.BIN` pair from `gwbasic/examples` into the same DOS directory. The SDK builds flat images with MASM, LINK and EXE2BIN. LINK's missing-stack warning is expected because these routines use BASIC's stack.
+
+* [ADDONE.BAS](examples/addone.bas) calls [ADDONE.ASM](examples/addone.asm) with one integer by reference. Run `GWBASIC ADDONE.BAS` to change 41 to 42.
+* [SUMARR.BAS](examples/sumarr.bas) passes the first element of an integer array, a count and a result variable to [SUMARR.ASM](examples/sumarr.asm). Run `GWBASIC SUMARR.BAS` to sum 10, 20, −3 and 15. BASIC prints 42.
+
+```basic
+10 DIM M%(15):X%=41
+20 LOADASM "ADDONE.BIN",P%,M%
+30 CALL P%(X%)
+40 PRINT X%:SYSTEM
+```
+
+`LOADASM filename$,entry%,buffer%` reads a trusted, position-independent raw binary into an existing integer array. It sets `DEF SEG` to BASIC's data segment and writes the offset of the first byte to an integer scalar. Execution starts only on `CALL`. Empty or oversized images raise error 5. A buffer of 16 integers holds 32 bytes. DOS EXE headers and relocations are unsupported.
+
+Create all variables before loading. Adding scalars or erasing arrays can move the buffer. Reload before calling again if it moves. Keep the buffer intact and use the default `DEF SEG`. Machine code runs with full access to BASIC's memory.
+
+BASIC pushes argument offsets from left to right. After `PUSH BP` and `MOV BP,SP`, the last offset is at `[BP+6]`, the preceding offset at `[BP+8]`, and so on. Access the values through DS. Preserve registers and segment state, restore the stack and use `RETF 2` for one argument or `RETF 6` for three. The array example trusts the supplied element count and wraps its sum at 16 bits.
 
 ## Startup and display
 
@@ -61,6 +116,11 @@ An explicit `SCREEN` or `CLS` in the program still operates on the display.
 | `SCREEN 10` | 640 × 350 | 4 monochrome attributes | Monochrome EGA |
 | `SCREEN 11` | 640 × 480 | 2 colors, square pixels | VGA (4.01N extension) |
 | `SCREEN 12` | 640 × 480 | 16 colors, square pixels | VGA (4.01N extension) |
+| `SCREEN 13` | 320 × 200 | 256 colors | VGA (4.01N extension) |
+
+`SCREEN 13` selects BIOS mode 13h with one page and a 40 × 25 text grid. On EGA it raises error 5 and preserves the display. Use `COLOR 213` for the drawing color and `PALETTE 0,value` for the background. Graphics `GET` stores width and height as two words followed by one byte per pixel in row order.
+
+`PALETTE index,r+256*g+65536!*b` sets an entry from 0 to 255. Each channel ranges from 0 to 63. For example, `PALETTE 255,63` makes color 255 red. A value of −1 leaves an entry alone. `PALETTE USING A%(0)` reads 256 integer entries with red and green components and zero blue. Bare `PALETTE` restores the initial colors saved at A000:FA00–FCFF.
 
 `SCREEN 7` through `SCREEN 10` support independent active and visible pages within the adapter's memory. At 640 × 350, a 64 KB EGA has one page and a 256 KB EGA has two. Graphics array `GET` and `PUT` store byte-aligned rows for each bit plane.
 

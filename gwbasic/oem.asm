@@ -139,6 +139,9 @@ SCROLL:	PUSH	BX
 	PUSH	AX
 	cmp CRTMOD,0dh
         jb LegacyScroll
+        mov bp,offset CSEG:ByteScroll
+        cmp CRTMOD,13h
+        je ScrollRect
         push ax
         mov bp,offset CSEG:EgaScroll
         cmp CRTMOD,0dh
@@ -186,7 +189,11 @@ ScrollRect:
 	POP	CX
 	MOV	DL,CS:2[BP]
 	XOR	DH,DH			; DX = how much SI and DI should
-	SUB	DX,AX			; skip after each row
+	cmp bp,offset CSEG:ByteScroll
+        jne ScrollStride
+        shl dx,1
+ScrollStride:
+        SUB	DX,AX			; skip after each row
 	CLD
 	CMP	SI,DI
 	JNB	SCLFWD
@@ -281,6 +288,7 @@ SCLTAB	LABEL	BYTE		; For INT 10H video mode 0:
 	DB	0B8H,0BAH,80D,0,2	; For mode 6
 	DB	0B0H,0,160D,1,0		; For mode 7
 
+ByteScroll DB 0a0h,0,160D,3,3  ; half stride, doubled below for 320 bytes
 EgaScroll DB 0a0h,0,40D,0,3
 EgaWideScroll DB 0a0h,0,80D,0,3
 EgaTallScroll DB 0a0h,0,80D,0,0
@@ -306,6 +314,10 @@ POSOFF:	PUSH	AX
 	XCHG	DH,DL
 	MOV	AL,CS:2[BP]
 	MUL	DH
+        cmp bp,offset CSEG:ByteScroll
+        jne PosStride
+        shl ax,1
+PosStride:
 	MOV	CL,CS:4[BP]
 	SHL	AX,CL
         cmp bp,offset CSEG:EgaTallScroll
@@ -329,6 +341,10 @@ PosRow: XOR DH,DH
         imul14 ax
 PosEnd: SUB AL,CS:2[BP]
 	SBB	AH,0
+        cmp bp,offset CSEG:ByteScroll
+        jne EndStride
+        shl ax,1
+EndStride:
 	ADD	DX,AX
 	MOV	AX,1
 	MOV	CL,CS:3[BP]
@@ -479,6 +495,8 @@ NSETCX: cmp CRTMOD,0dh
         or bx,bx
         jz EgaSpanDone
 EgaSpan:
+        cmp PIXBTS,8D
+        je SpanPixel
         cmp PIXBTS,2
         je SpanPixel
         test byte ptr PIXOFS,7
@@ -1049,7 +1067,9 @@ ClipResult: cmp ax,1
 PUBLIC	GTASPC
 GTASPC:	MOV	BX,00D5H
 	MOV	DX,0133H
-	cmp CRTMOD,0fh
+	cmp CRTMOD,13h
+        je Aspect200
+        cmp CRTMOD,0fh
         jb Aspect200
         cmp CRTMOD,11h
         jb Aspect350
@@ -1544,6 +1564,24 @@ SEGINI:	CALL	SNDSTA			; _Really_ start sound support
 ;
 ; ATRMSK:PIXOFS holds the linear pixel index (up to 307199).
 EgaPixel:
+        cmp CRTMOD,13h
+        jne PlanarPixel
+        push es
+        push bx
+        mov bx,0a000h
+        mov es,bx
+        mov bx,PIXOFS
+        cmp ah,0dh
+        je PackedRead
+        mov es:[bx],al
+        jmp short PackedDone
+PackedRead:
+        mov al,es:[bx]
+PackedDone:
+        pop bx
+        pop es
+        ret
+PlanarPixel:
         cmp PIXBTS,2
         je EgaBiosPixel
         ; VGA monochrome and planar 16-color modes. Some BIOSes ignore BH for pixel I/O.
@@ -1776,6 +1814,8 @@ SpritePhysical:
         cmp ax,EgaHeight
         ja SpriteError
         mov ax,MAXDEL
+        cmp CRTMOD,13h
+        je SpriteBytes
         add ax,7
         mov cl,3
         shr ax,cl
@@ -1783,7 +1823,7 @@ SpritePhysical:
         xor ch,ch
         mov cl,PIXBTS
         mul cx
-        mov EgaRowBytes,ax
+        SpriteBytes: mov EgaRowBytes,ax
         mul MINDEL
         or dx,dx
         jnz SpriteError
@@ -1821,6 +1861,17 @@ SpritePixel:
         mov cl,PIXBTS
         mov dl,1
         call READC
+        cmp CRTMOD,13h
+        jne PlaneSprite
+        cmp byte ptr EgaAction,0ffh
+        jne BytePut
+        mov [si],al
+        jmp short SpriteAdvance
+BytePut: mov ah,al
+        mov al,[si]
+        xor dl,dl
+        jmp short SpriteOp
+PlaneSprite:
         cmp byte ptr EgaAction,0ffh
         jne SpritePut
 SpriteGetPlane:
@@ -1845,7 +1896,7 @@ SpritePlaneClear:
         shl dl,1
         dec cl
         jnz SpritePutPlane
-        cmp byte ptr EgaAction,0
+        SpriteOp: cmp byte ptr EgaAction,0
         jne SpriteAnd
         or al,ah
         jmp short SpriteWrite
@@ -1865,18 +1916,25 @@ SpriteWrite: mov ah,0ch
         call EgaPixel
 SpriteAdvance:
         call RIGHTC
+        cmp CRTMOD,13h
+        je SpriteByte
         ror dh,1
         jnc SpriteSameByte
-        inc si
+        SpriteByte: inc si
 SpriteSameByte:
         dec bx
-        jnz SpritePixel
+        jz SpriteRowEnd
+        jmp SpritePixel
+SpriteRowEnd:
+        cmp CRTMOD,13h
+        je SpriteRowDone
         ; Recover the start of the row and advance by all planes.
         mov ax,MAXDEL
         mov cl,3
         shr ax,cl
         sub si,ax
         add si,EgaRowBytes
+SpriteRowDone:
         pop ax
         mov ATRMSK,al
         pop PIXOFS
@@ -2578,13 +2636,17 @@ CRTOK2:	MOV	CRTMOD,AL
 	MOV	ACTPAG,BH
 	MOV	BX,0007H		; Decide initial text colour to use
 	CMP	AL,03H			; and the number of bits per pixel
-	JBE	CRTOK3
-	CMP	AL,07H
-	JZ	CRTOK3
+	jbe TextDepth
+        cmp al,07h
+        jne GraphicDepth
+TextDepth: jmp CRTOK3
+GraphicDepth:
 	cmp al,0dh
         jb CgaColors
         mov EgaWidth,320D
         mov EgaHeight,200D
+        cmp al,13h
+        je EgaGeometry
         cmp al,0dh
         je EgaGeometry
         mov EgaWidth,640D
@@ -2604,6 +2666,12 @@ EgaGeometry: push ax
         mov EgaLastLo,ax
         mov EgaLastHi,dl
         pop ax
+        mov bx,080fh
+        cmp al,13h
+        jne PlanarDepth
+        call SaveDac
+        jmp short CRTOK3
+PlanarDepth:
         mov bx,0101h
         cmp al,11h
         je CRTOK3
@@ -2631,6 +2699,8 @@ CRTOK3: extrn ResetCoords:near
         MOV	AL,AH			; INT 10H conveniently gives us the
 					; number of character columns
 	MOV	CL,25D
+        cmp CRTMOD,13h
+        je TextRowsReady
         cmp CRTMOD,11h
         jb TextRowsReady
         mov cl,30D
@@ -2795,7 +2865,7 @@ SCRSTT:	MOV	SI,BX
 	XLAT	CS:[BX]
 SCRMO1: cmp al,11D
         jb CheckEgaMode
-        cmp al,12D
+        cmp al,13D
         ja EgaError
         ; Check the active VGA display combination before touching the screen.
         push ax
@@ -2810,7 +2880,7 @@ SCRMO1: cmp al,11D
         je VgaMode
         cmp bl,8D
         jne EgaError
-VgaMode: add al,11h-11D         ; BASIC 11/12 select BIOS 11h/12h
+VgaMode: add al,11h-11D         ; BASIC 11..13 select BIOS 11h..13h
         mov dh,1
         jmp ModePages
 CheckEgaMode: cmp al,7
@@ -2970,7 +3040,7 @@ PAGHKF:	POP	ES
 
 ; Internal data structure: mapping of BIOS video mode numbers to BASIC video
 ; mode numbers (except for mode 07H)
-SMMAP1	DB	0,0,0,0,1,1,2,0,5 dup (0),7,8D,10D,9D,11D,12D
+SMMAP1	DB	0,0,0,0,1,1,2,0,5 dup (0),7,8D,10D,9D,11D,12D,13D
 
 ; Internal data structure: mapping of BASIC video mode numbers to BIOS video
 ; mode numbers, given current screen width (40 or 80 characters) and
@@ -3043,6 +3113,8 @@ CSRDS2:	MOV	AH,01H
 ;	AX, CX
 ;
 EgaCheckAttr:
+        cmp PIXBTS,8D
+        je AllColors
         cmp PIXBTS,1
         jne CheckEgaAttr
         cmp al,2
@@ -3052,6 +3124,8 @@ CheckEgaAttr: cmp PIXBTS,2
         je EgaFour
         cmp al,16D
         cmc
+        ret
+AllColors: clc
         ret
 EgaFour: cmp al,4
         cmc
@@ -3122,6 +3196,8 @@ EgaBackground:
         jb EgaForeground
         cmp byte ptr [bx+3],0
         je EgaForeground
+        cmp CRTMOD,13h          ; Change the background with PALETTE 0.
+        je EgaErrorColor
         mov ah,[bx+4]
         cmp CRTMOD,0fh
         jne EgaColorDisplay
@@ -3164,6 +3240,9 @@ EgaMonoPalette db 0,8h,18h,1,9h,19h,3,0bh,1bh
 ; programmable EGA attribute registers.
         public PaletteSize,PaletteWrite,PaletteReset
 PaletteSize:
+        mov cx,256D
+        cmp CRTMOD,13h
+        je PaletteSizeDone
         push ax
         push bx
         push dx
@@ -3200,6 +3279,11 @@ PaletteInvalid:
 PaletteWrite:
         cmp dx,-1
         je PaletteReturn
+        cmp CRTMOD,13h
+        jne EgaRegister
+        xor ah,ah
+        jmp DacWrite
+EgaRegister:
         push bx
         mov bl,al
         mov bh,dl
@@ -3240,7 +3324,74 @@ PaletteBIOS:
 PaletteReturn:
         ret
 
+; Save the initial DAC in the unused tail of the 64K VGA aperture.
+; The visible bitmap occupies A000:0000..F9FF.
+SaveDac:
+        push ax
+        push cx
+        push dx
+        push di
+        push es
+        mov ax,0a000h
+        mov es,ax
+        mov di,0fa00h
+        mov dx,03c7h
+        xor al,al
+        out dx,al
+        inc dx
+        inc dx
+        mov cx,768D
+        cld
+ReadDac:
+        in al,dx
+        stosb
+        loop ReadDac
+        pop es
+        pop di
+        pop dx
+        pop cx
+        pop ax
+        ret
+        public DacWrite
+DacWrite:
+        test dx,0c0c0h
+        jnz DacError
+        cmp ah,63D
+        ja DacError
+        push cx
+        mov cx,dx
+        mov dx,03c8h
+        out dx,al
+        inc dx
+        mov al,cl
+        out dx,al
+        mov al,ch
+        out dx,al
+        mov al,ah
+        out dx,al
+        pop cx
+        ret
+DacError: jmp FCERR
 PaletteReset:
+        cmp CRTMOD,13h
+        jne ResetEga
+        push ds
+        mov ax,0a000h
+        mov ds,ax
+        mov si,0fa00h
+        mov dx,03c8h
+        xor al,al
+        out dx,al
+        inc dx
+        mov cx,768D
+        cld
+RestoreDac:
+        lodsb
+        out dx,al
+        loop RestoreDac
+        pop ds
+        ret
+ResetEga:
         call PaletteSize
         push bx
         push si
@@ -3386,6 +3537,51 @@ PUBLIC	MAPSUP
 MAPSUP:	MOV	CH,1
 	RET
 
+        .radix 10
+; DOS idle interrupt gives resident software time while waiting. The
+; minute-relative clock wraps at 6000 hundredths, including at midnight.
+        public SleepWait
+; DX = seconds (-1 for a key only), DS:BX points to the break flag.
+SleepWait:
+        mov si,dx
+        call Clock
+        mov di,ax
+WaitLoop:
+        cmp byte ptr [bx],0
+        jne Wake
+        mov ah,1
+        int 16h
+        jnz Wake
+        int 28h
+        ; AT BIOS wait for about 10 ms. Older BIOSes return immediately.
+        mov ax,8600h
+        xor cx,cx
+        mov dx,10000
+        int 15h
+        cmp si,-1
+        je WaitLoop
+        call Clock
+        sub ax,di
+        jnc Elapsed
+        add ax,6000
+Elapsed:
+        cmp ax,100
+        jb WaitLoop
+        add di,100
+        cmp di,6000
+        jb Tick
+        sub di,6000
+Tick:   dec si
+        jnz WaitLoop
+Wake:   ret
+Clock:  mov ah,2ch
+        int 21h
+        mov al,100
+        mul dh
+        xor dh,dh
+        add ax,dx
+        ret
+        .radix 8
 CSEG	ENDS
 
 DSEG	SEGMENT PUBLIC 'DATASG'

@@ -596,6 +596,14 @@ STMDSX:
         R2 DUMMY,SNERR          ; FE A6 is unassigned.
         R2 LOCK,LockStmt
         R2 UNLOCK,UnlockStmt
+        ; Append extension tokens without shifting the 3.23 assignments.
+        R2 SLEEP,SleepStmt
+        R2 COMMAND$,SNERR
+        R2 DIR$,SNERR
+        R2 LBOUND,SNERR
+        R2 UBOUND,SNERR
+        R2 LOADASM,LoadAsmStmt
+        R2 SEEK,SeekStmt
 ;*************************************************************************
 ;*** The DEBUG entry should be the last entry in the FE Dispatch table ***
 ;*************************************************************************
@@ -656,6 +664,7 @@ ATABX:
 BTABX:
 	DB	0
 CTABX:
+        Q COMMAND$
 	Q	CHAIN
 	QF	CVI
 	QF	CVS
@@ -667,6 +676,7 @@ CTABX:
 	Q	CHDIR
 	DB	0
 DTABX:
+        Q DIR$
 	Q	DATE$
 	Q	DRAW
 	DB	0
@@ -693,6 +703,8 @@ KTABX:
 	Q	KILL
 	DB	0
 LTABX:
+        Q LOADASM
+        Q LBOUND
         Q LOCK
 	Q	LSET
 	Q	LCOPY
@@ -724,6 +736,8 @@ RTABX:
 	Q	RMDIR
 	DB	0
 STABX:
+        Q SLEEP
+        Q SEEK
         Q SHELL
 	Q	SYSTEM
 	DB	0
@@ -732,6 +746,7 @@ TTABX:
 	Q	TIMER
 	DB	0
 UTABX:
+        Q UBOUND
         Q UNLOCK
 	DB	0
 VTABX:
@@ -973,7 +988,30 @@ EVALX:	CMP	AL,LOW 376O
 
 EVALNS:	INC	BX
 	MOV	AL,BYTE PTR [BX]
-	cmp al,low offset $ERDEV
+	cmp al,low offset $SEEK
+        jne TestExtension
+        pop cx
+        extrn SeekFunc:near
+        jmp SeekFunc
+TestExtension:
+        cmp al,low offset $COMMAND$
+        jb OldExpr
+        cmp al,low offset $UBOUND
+        ja OldExpr
+        pop cx
+        extrn CommandFunc:near,DirFunc:near,BoundFunc:near
+        cmp al,low offset $COMMAND$
+        jne TestDirectory
+        jmp CommandFunc
+TestDirectory:
+        cmp al,low offset $DIR$
+        jne TestBound
+        jmp DirFunc
+TestBound:
+        ; BoundFunc takes AL = 0 for LBOUND, 1 for UBOUND.
+        sub al,low offset $LBOUND
+        jmp BoundFunc
+OldExpr: cmp al,low offset $ERDEV
         jne CheckPmap
         pop cx
         extrn ErDevFunc:near

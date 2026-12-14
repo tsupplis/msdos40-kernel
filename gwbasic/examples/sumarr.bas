@@ -1,0 +1,5 @@
+10 DIM M%(31),A%(3):N%=4:S%=0
+20 A%(0)=10:A%(1)=20:A%(2)=-3:A%(3)=15
+30 LOADASM "SUMARR.BIN",P%,M%
+40 CALL P%(A%(0),N%,S%)
+50 PRINT S%:SYSTEM

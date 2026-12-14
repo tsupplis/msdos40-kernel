@@ -689,5 +689,81 @@ SLPLNG:	MOV	SI,DX
 	RET	
 
 	PAGE	
+; DX = first array element, CX = first byte beyond the data.
+        public ArrayBounds
+ArrayBounds:
+	MOV	AL,LOW 1	;SEARCH ARRAYS ONLY
+	MOV	BYTE PTR SUBFLG,AL
+	CALL	PTRGET		;GET PTR TO ARRAY
+	JZ	SHORT ArrayFound
+	JMP	FCERR		;NOT THERE - ERROR
+ArrayFound:
+	MOV	BYTE PTR SUBFLG,AL	;CLEAR THIS
+	PUSH	BX		;SAVE TXTPTR
+	MOV	BX,CX		;HL = PTR TO ARRAY
+	XCHG	BX,DX		;HL = LENGTH
+	ADD	BX,DX		;HL = LAST BYTE OF ARRAY
+	PUSH	BX		;SAVE
+	MOV	SI,CX
+	MOV	AL,[SI]		;GET NO. OF DIMS
+	ADD	AL,AL		;DOUBLE SINCE 2 BYTE ENTRIES
+	MOV	BL,AL
+	MOV	BH,LOW 0
+	INC	CX		;SKIP NO. OF DIMS
+	ADD	BX,CX
+	XCHG	BX,DX		;DE = PTR TO FIRST BYTE OF DATA
+	POP	CX		;BC = PTR TO LAST BYTE OF DATA
+	POP	BX		;GET TXTPTR
+	RET
+
+; PTRGET's ERASE lookup returns CX at the rank byte. Dimension sizes
+; follow in reverse order. A dimension expression may move the array.
+        public BoundFunc
+        extrn GETINT:near,MAKINT:near
+BoundFunc:
+        push ax
+        call CHRGTR
+        call SYNCHR
+        db '('
+        mov byte ptr SUBFLG,1
+        call PTRGET
+        mov byte ptr SUBFLG,0
+        jnz BadIndex
+        sub cx,ARYTAB
+        push cx
+        mov dx,1
+        cmp byte ptr [bx],','
+        jne HaveDim
+        call GETINT             ; Keep signed dimensions for the rank check.
+HaveDim:
+        push dx
+        call SYNCHR
+        db ')'
+        pop dx
+        pop si
+        add si,ARYTAB
+        pop ax
+        push bx
+        xor bx,bx
+        mov bl,[si]
+        or dx,dx
+        jz BadIndex
+        sub bx,dx
+        jc BadIndex
+        xor dx,dx
+        mov dl,byte ptr OPTVAL
+        or al,al
+        jz BoundValue
+        shl bx,1
+        add dx,[bx+si+1]
+        dec dx
+BoundValue:
+        mov bx,dx
+        call MAKINT
+        pop bx
+        ret
+BadIndex:
+        jmp BSERR
+
 CSEG	ENDS
 	END

@@ -128,6 +128,7 @@ DSKLOF:
         call ExtendLength
 ReadLength:
 	LEA	DX,DWORD PTR FCB_FS[SI]	;[DX] points to file size
+LengthFac:
         MOV     BX,OFFSET DFACLO-1	;[BX] Target
 	MOV	BYTE PTR 0[BX],LOW 0	;zero overflow byte
 	INC	BX
@@ -238,6 +239,10 @@ DSKOP2:	PUSH	CX		;save user requested Random-Record-Size
         call ClassifyFile
         cmp byte ptr FD_CHAR[si],0
         je OpenDisk
+        cmp byte ptr FILMOD,MD_BIN
+        jne OpenChar
+        jmp DERBFM
+OpenChar:
         mov ax,3d02h            ; Random device file: bidirectional.
         mov cl,byte ptr FILMOD
         cmp cl,MD_RND
@@ -268,6 +273,8 @@ OPNSET:
 	MOV	AL,BYTE PTR FILMOD
 	CMP	AL,LOW OFFSET MD_RND
 	JZ	RNDFIN		;Brif finish random open
+        cmp al,MD_BIN
+        je RNDFIN
 	CMP	AL,LOW OFFSET MD_APP
 	JZ	APPFIN		;Brif finish append open
 	CMP	AL,LOW OFFSET MD_SQI
@@ -1366,7 +1373,7 @@ NOTLC:
 	PUBLIC	PROSAV,CMPFBC
 	EXTRN	SCCPTR:NEAR,GTMPRT:NEAR,BINPSV:NEAR,$EXPCN:NEAR,$LOGP:NEAR
 DSEG	SEGMENT PUBLIC 'DATASG'
-	EXTRN	TXTTAB:WORD,VARTAB:WORD,CURLIN:WORD,PROFLG:WORD,TEMP:WORD
+	EXTRN	TXTTAB:WORD,VARTAB:WORD,TEMP:WORD
 DSEG	ENDS
 
 PROSAV:	CALL	CHRGTR		;skip "P"
@@ -1469,22 +1476,6 @@ CNTZR2:	DEC	CH
 	MOV	CH,LOW OFFSET N2	;Re-initialize counter 2
 	JMP	SHORT DECDBL	;Keep going until done
 
-	PUBLIC	PROCHK,PRODIR
-PRODIR:	PUSH	BX		;Save [H,L]
-	MOV	BX,WORD PTR CURLIN	;Get current line #
-	INC	BX		;Direct? (if BX=0, direct)
-	POP	BX		;Restore [H,L]
-	JZ	PROCHK
-	RET	
-
-PROCHK:	PUSHF			;Save flags
-	MOV	AL,BYTE PTR PROFLG	;Is this a protected file?
-	OR	AL,AL		;Set CC's
-	JNZ	FCERRA		;Yes, give error
-	POPF			;Restore flags
-	RET	
-
-FCERRA:	JMP	FCERR
 	PAGE	
 	SUBTTL  KILL, FILES, NAME commands
 
@@ -1673,19 +1664,34 @@ FilesDigit:
 ; Install the search DTA only for the DOS call. BASIC output and break
 ; handling run with the caller's DTA even if they unwind the BASIC stack.
 FilesFind:
+        mov bx,offset FilesDTA
         push ds
         push es
         push di
         push si
+        push ds
+        jmp short SearchDTAReady
+FilesFindAt:
+        push ds
+        push es
+        push di
+        push si
+        push cs                 ; DIR$ needs independent persistent search state.
+SearchDTAReady:
         mov di,ax
         mov si,dx
+        push bx
         mov ah,2fh
         int 21h
+        pop dx
+        pop ax
         push es
         push bx
-        mov dx,offset FilesDTA
+        push ds
+        mov ds,ax
         mov ah,1ah
         int 21h
+        pop ds
         mov ax,di
         mov dx,si
         int 21h
@@ -2005,6 +2011,331 @@ DSEG	ENDS
 dumy  PROC    FAR
 	RET			;intra-segment return
 dumy  ENDP
+
+; Unbuffered binary files keep a zero-based byte cursor in FD_LOGHI:FD_LOG.
+; Explicit positions are one-based. Seek before each transfer so failed
+; reads can be retried without advancing the logical cursor.
+        public SeekStmt,SeekFunc,BinaryIO,BinaryLoc,BinaryEOF
+        extrn EOSCHK:near,FinalVar:near,GETSPA:near,DERRPE:near
+SeekFile:
+        call ControlFile
+        cmp al,MD_BIN
+        je SeekOK
+        jmp DERBFM
+SeekOK: ret
+
+SeekStmt:
+        call SeekFile
+        push dx
+        call SYNCHR
+        db ','
+        call BytePosition
+        push dx
+        push ax
+        call EOSCHK
+        pop cx
+        pop dx
+        pop ax
+        call FDBPTR             ; Expressions may relocate the file block.
+        jz BinaryClosed
+        mov FD_LOG[si],cx
+        mov FD_LOGHI[si],dx
+        ret
+
+BinaryClosed:
+        jmp DERBFN
+BytePosition:
+        call FRMEVL
+        push bx
+        call FRCDBL
+        mov ch,9fh
+        call PositiveRecord
+        sub ax,1
+        sbb dx,0
+        pop bx
+        ret
+
+SeekFunc:
+        call CHRGTR
+        call SYNCHR
+        db '('
+        call SeekFile
+        push si
+        call SYNCHR
+        db ')'
+        pop si
+        push bx
+        mov ax,1
+        call CursorValue
+        pop bx
+        ret
+BinaryLoc:
+        xor ax,ax
+CursorValue:
+        xor dx,dx
+        add ax,FD_LOG[si]
+        adc dx,FD_LOGHI[si]
+        mov word ptr DATOFS[si],ax
+        mov word ptr DATOFS+2[si],dx
+        lea dx,DATOFS[si]
+        jmp LengthFac
+
+BinaryEOF:
+        mov ax,FD_LOG[si]
+        mov dx,FD_LOGHI[si]
+        sub ax,word ptr FCB_FS[si]
+        sbb dx,word ptr FCB_FS+2[si]
+        sbb bx,bx
+        not bx
+        jmp MAKINT
+
+; GET/PUT #file, [position], variable. Parse completely before I/O.
+BinaryIO:
+        push cx
+        mov al,F_NUM[si]
+        push ax
+        mov ax,FD_LOG[si]
+        mov dx,FD_LOGHI[si]
+        push dx
+        push ax
+        call SYNCHR
+        db ','
+        pop ax
+        pop dx
+        cmp byte ptr [bx],','
+        je HaveOffset
+        call BytePosition
+HaveOffset:
+        push dx
+        push ax
+        call FinalVar
+        mov di,dx
+        pop dx
+        pop cx
+        pop ax
+        call FDBPTR
+        jnz BinaryReady
+        jmp DERBFN
+BinaryReady:
+        push bx
+        push di
+        call HandleSeek
+        mov word ptr FCB_RN[si],ax
+        mov word ptr FCB_RN+2[si],dx
+        pop di
+        pop bx
+        pop ax
+        push bx
+        push ax
+        xor cx,cx
+        mov cl,byte ptr VALTYP
+        mov dx,di
+        cmp cl,3
+        jne Transfer
+        mov cl,[di]
+        mov dx,[di+1]
+Transfer:
+        pop ax
+        jcxz EmptyTransfer
+        test al,1
+        jz ReadBytes
+        mov ah,40h
+        call DeviceIO
+        cmp ax,cx
+        jne BinaryFull
+        call Advance
+        call ExtendLength
+        pop bx
+        ret
+EmptyTransfer:
+        call Advance
+        pop bx
+        ret
+BinaryFull:
+        or ax,ax
+        jz NoBytesWritten
+        mov cx,ax
+        call Advance
+        call ExtendLength
+NoBytesWritten:
+        jmp DERDFL
+ReadBytes:
+        ; Stage reads so EOF never partially overwrites the destination.
+        mov dx,offset ControlReply
+        mov ah,3fh
+        call DeviceIO
+        cmp ax,cx
+        jne PastEnd
+        cmp byte ptr VALTYP,3
+        jne CommitBytes
+        ; String variables may still refer to program literals.
+        push si
+        push di
+        push cx
+        call GETSPA
+        pop cx
+        pop di
+        pop si
+        mov [di+1],dx
+        mov di,dx
+CommitBytes:
+        call Advance
+        mov si,offset ControlReply
+        cld
+        rep movsb
+        pop bx
+        ret
+PastEnd:
+        jmp DERRPE
+Advance:
+        mov ax,word ptr FCB_RN[si]
+        mov dx,word ptr FCB_RN+2[si]
+        add ax,cx
+        adc dx,0
+        mov FD_LOG[si],ax
+        mov FD_LOGHI[si],dx
+        ret
+
+; Keep process-lifetime state outside the 64K BASIC workspace. BIBOOT
+; has already saved the original command tail in the CS copy of the PSP.
+SearchDta db 43 dup (0)
+Searching db 0
+
+        public CommandFunc,DirFunc
+CommandFunc:
+        call CHRGTR
+        push bx
+        mov si,80h
+        jmp short TextResult
+DirFunc:
+        call CHRGTR
+        cmp byte ptr [bx],'('
+        jne DirNext
+        call CHRGTR
+        cmp al,')'
+        je DirContinue
+        call PathArg
+        call SYNCHR
+        db ')'
+        push bx
+        mov cs:Searching,0
+        mov ah,4eh
+        mov cx,10h
+        mov dx,offset DirPath
+        jmp short Search
+DirContinue:
+        call CHRGTR
+DirNext:
+        push bx
+        cmp cs:Searching,0
+        je DirEmpty
+        mov ah,4fh
+Search:
+        mov bx,offset SearchDta
+        call FilesFindAt
+        jnc DirHit
+        mov cs:Searching,0
+        cmp ax,18
+        je DirEmpty
+        cmp ax,2
+        je DirEmpty
+        call SaveDosError
+        mov dl,76
+        jmp ERROR
+DirHit:
+        mov cs:Searching,1
+        mov si,offset SearchDta+30
+TextResult:
+        xor cx,cx
+        push es
+        push cs
+        pop es
+        mov di,si
+        cld
+        dec cx
+        xor al,al
+        repne scasb
+        pop es
+        not cx
+        dec cx
+DirCopy:
+        mov al,cl
+        push si
+        push cx
+        call STRINI
+        pop cx
+        pop si
+        mov di,dx
+        cld
+        push ds
+        push cs
+        pop ds
+        rep movsb
+        pop ds
+        jmp PUTNEW
+DirEmpty:
+        xor cx,cx
+        jmp short DirCopy
+
+        public PathArg,ReadImage
+PathArg:
+        call NAMFIL
+        mov di,offset DirPath
+        cld
+        rep movsb
+        mov byte ptr [di],0
+        ret
+
+; Read the path captured by PathArg into [DX,CX). Return the start in DI.
+ReadImage:
+        mov di,dx
+        sub cx,dx
+        mov si,cx
+        mov dx,offset DirPath
+        mov ax,3d00h
+        int 21h
+        jc Missing
+        mov bx,ax
+        xor cx,cx
+        xor dx,dx
+        mov ax,4202h
+        int 21h
+        jc LoadError
+        or dx,dx
+        jnz TooLarge
+        or ax,ax
+        jz TooLarge
+        cmp ax,si
+        ja TooLarge
+        mov si,ax
+        mov ax,4200h
+        int 21h
+        jc LoadError
+        mov cx,si
+        mov dx,di
+        mov ah,3fh
+        int 21h
+        jc LoadError
+        cmp ax,si
+        jne ShortLoad
+        mov ah,3eh
+        int 21h
+        jc LoadFailed
+        ret
+TooLarge:
+        mov ah,3eh
+        int 21h
+        jmp FCERR
+Missing:
+        call SaveDosError
+        jmp DERFNF
+LoadError:
+        call SaveDosError
+ShortLoad:
+        mov ah,3eh
+        int 21h
+LoadFailed:
+        jmp DERIOE
 
 CSEG	ENDS
 	END

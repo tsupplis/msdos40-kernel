@@ -57,8 +57,11 @@ def check_profile(profile):
         expected = (["BIOS 17", "SPRITE 9 2 1 0", "PLANE 1", "XOR 0", "FILL 1 0", "CIRCLE 1 1",
                      "ERROR 5 140", "ERROR 5 150", "ERROR 5 160", "SCROLL 1 0", "BIOS 18",
                      "PLANES 85 51 15 255", "COLOR FILL 10 14 0", "COLOR CIRCLE 10 10", "PALETTE 33",
-                     "ERROR 5 330", "ERROR 5 340", "COLOR SCROLL 13 0", "MONO 1", "DONE"]
-                    if adapter == "vga" else ["ERROR 5 40", "PRESERVED 1", "ERROR 5 210", "PRESERVED 1", "DONE"])
+                     "ERROR 5 330", "ERROR 5 340", "COLOR SCROLL 13 0", "MONO 1", "BIOS 19 40",
+                     "CORNER 255 -1", "VRAM 255", "PACKED 9 2 234 0", "XOR 0", "PAINT 151 181",
+                     "SCROLL 213", "DAC 1 2 3", "ERROR 5 480", "ERROR 5 490", "DONE"]
+                    if adapter == "vga" else ["ERROR 5 40", "PRESERVED 1", "ERROR 5 210", "PRESERVED 1",
+                                              "ERROR 5 380", "PRESERVED 1", "DONE"])
         if lines != expected:
             raise SystemExit(f"{profile} VGA modes: expected {expected}, observed {lines}")
         print(f"PASS {adapter} {memory}K switches={switches:#04x}" if adapter == "ega" else "PASS VGA", flush=True)

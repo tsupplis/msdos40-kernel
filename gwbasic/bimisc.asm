@@ -337,6 +337,13 @@ SYNCHR:
 SYNCON:	JMP	CHRCON		;REST OF CHRGET
 SYNERR:	JMP	SNERR		;IFE CYB
 
+        public FinalVar
+; Parse a final comma and variable. Return DX and VALTYP as for PTRGET.
+FinalVar:
+        call SYNCHR
+        db ','
+        call PTRGET
+
 ; Check the token at BX (EOSCHK) or immediately after it (EOSCH1).
 ; Return with ZF set at the statement terminator, or raise Syntax error.
         PUBLIC  EOSCHK,EOSCH1

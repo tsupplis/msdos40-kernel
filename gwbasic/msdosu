@@ -60,6 +60,7 @@ ENDM
 	MD_SQI=1D		;sequential input
 	MD_SQO=2D		;sequential output
 	MD_RND=4D		;random
+	MD_BIN=16D              ; unbuffered binary disk file
 	MD_APP=8D		;append
 	ROFFST	F_FCB,FCBSIZ	;File Control Block: used to communicate with OS
 	ROFFST	F_CLOC,2	;for seq files: num sectors read/written   (LOCOFS)

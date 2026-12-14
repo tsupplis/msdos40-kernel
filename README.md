@@ -18,7 +18,7 @@ _**Status Summary v2.0.0**: We already have:_
 - _all common commands are in line with DOS 5.0 with a few DOS 6.22 commands added._
 - _support for up to 8 hard drives._
 - _command line editing and recall._
-- _EGA and VGA graphics modes for the rebuilt GW-BASIC interpreter_
+- _EGA and VGA graphics modes for the Extended GW-BASIC interpreter_
 
 _Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
@@ -34,7 +34,7 @@ We are progressing along the following roles:
 | **Stability** | Apply the documented Microsoft and IBM fixes and regression-test the rebuilt system. Progressive focused review of the whole code base |
 | **Memory** | Surpass DOS 3.3 and approach DOS 5.0, targeting at least 610 Kbytes free. UMB allocation and XMS reporting are available. Strong XMS, EMS, HMA, UMB implementations, Selected kernel services can run in the HMA or UMB and Main DOS to UMB |
 | **Storage** | Support for up to 8 physical disks, Integration of all patches, reliability testing |
-| **Usability** | Stay MS-DOS, smooth the angles. Command-line editing and recall, clearer memory diagnostics, the EDIT screen editor and GW-BASIC on the distribution. The distribution comes in 360K, 720K and 1440K floppy formats |
+| **Usability** | Stay MS-DOS, smooth the angles. Command-line editing and recall, clearer memory diagnostics, the EDIT screen editor and Extended GW-BASIC on the distribution. The distribution comes in 360K, 720K and 1440K floppy formats |
 | **Compatibility** | Match closely or exceed DOS 5.0 commands and functionality. For example some 6.X DOS command have been reimplemented and Y2K has a stronger enforcement (4 digit dates are mandatory). Works well with Windows 3.1 standard/enhanced |
 
 <p align="center">
@@ -43,11 +43,11 @@ We are progressing along the following roles:
 <br><sub>Memory report &nbsp;·&nbsp; Boot configuration menu</sub><br>
 <img src="./images/edit.png" alt="DOS EDIT text editor" width="48%">
 <br><sub>EDIT text editor</sub><br>
-<img src="./images/gwbasic.png" alt="GW-BASIC 4.01N running under DOS" width="48%">
+<img src="./images/gwbasic.png" alt="Extended GW-BASIC 4.01N running under DOS" width="48%">
 <img src="./images/help.png" alt="HELP listing DOS commands and drivers" width="48%">
-<br><sub>GW-BASIC &nbsp;·&nbsp; Command and driver help</sub><br>
-<img src="./images/rose.png" alt="Color wind rose drawn in GW-BASIC SCREEN 12" width="48%">
-<br><sub>GW-Basic new screen 12 (640x480)</sub><br>
+<br><sub>Extended GW-BASIC &nbsp;·&nbsp; Command and driver help</sub><br>
+<img src="./images/rose.png" alt="Color wind rose drawn in Extended GW-BASIC SCREEN 12" width="48%">
+<br><sub>Extended GW-BASIC SCREEN 12 (640x480)</sub><br>
 <img src="./images/windows.png" alt="Windows 3.1 Program Manager showing Standard Mode on a PCE 80286" width="48%">
 <br><sub><a href="#windows-31-compatibility">Windows 3.1 Standard Mode on PCE (80286)</a></sub>
 </p>
@@ -63,7 +63,7 @@ Based on hharte’s [4.01 reconstruction](https://github.com/lotharsm/MS-DOS/tre
 | `common/`, `mapper/`, `messages/` | Shared objects, libraries and messages |
 | `asminc/`, `include/`, `sdk/` | Headers and vintage build tools |
 | [`edit/`](edit/README.md) | Full-screen DOS text editor derived from Kilo |
-| [`gwbasic/`](gwbasic/README.md) | Microsoft GW-BASIC with the MIT-licensed PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia |
+| [`gwbasic/`](gwbasic/README.md) | Extended GW-BASIC based on Microsoft’s interpreter with the MIT-licensed PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia |
 | `media/` | Floppy image rules and startup files |
 
 ## System fixes
@@ -142,7 +142,7 @@ The survey compares the commands shipped here with the command syntax and option
 | `fdisk` | No known gaps | Manage up to eight BIOS hard disks. `/STATUS` reports disk usage and DOS volumes. `/MBR` restores the master boot code on the first fixed disk. It preserves partition entries when the boot signature is present and installs an empty table when it is absent. |  |
 | `find` | No known gaps | `/I` ignores case when matching and preserves the spelling of displayed lines. |  |
 | `format` | Gaps identified | `/Q` quick format. | *won't implement — Recoverable formatting, `/U`, and `/F` for 2.88 MB media.* |
-| `gwbasic` | Project extra | Run a BASIC program or start the interactive editor. |  |
+| `gwbasic` | Project extra | Run a program or start the Extended GW-BASIC editor. |  |
 | `help [command]` | Project extra | With no argument, HELP pages the topic index on the console. Specify a topic for a one-screen reference. |  |
 | `if` | No known gaps | `IF [NOT] DIREXIST path command` tests for a directory. Wildcards match directories only. |  |
 | `keyb` | No known gaps | `/E` selects enhanced keyboard handling when installing on XT or AT. |  |
@@ -154,7 +154,7 @@ The survey compares the commands shipped here with the command syntax and option
 | `more [filename]` | No known gaps | Page a file by name. |  |
 | `printfix` | Missing command |  | Suppress printer status checks for printers that cannot answer them. |
 | `restore` | No known gaps | `/D` lists matching backup paths and preserves destination files. |  |
-| `select` | No same-name DOS 5.0 utility | `SELECT MENU` installs DOS from the distribution or distribution. Both install `HIMEM.SYS` and `UMBS.SYS` for optional configuration. The distribution also installs `GWBASIC.EXE`. |  |
+| `select` | No same-name DOS 5.0 utility | `SELECT MENU` installs DOS from the distribution or distribution. Both install `HIMEM.SYS` and `UMBS.SYS` for optional configuration. The distribution also installs Extended GW-BASIC (`GWBASIC.EXE`). |  |
 | `setver` | Project variant | Accepts 2.00 through 4.00. `SETVER 3.3` reports 3.30 immediately for this session. `/DEF` or reboot restores native reporting. | DOS 5.x/6.x persists per-program rules on disk and reloads them at startup. |
 | `sys` | Gaps identified |  | *won't implement — Transfer `COMMAND.COM`, recognize both IBM and Microsoft system-file names when replacing an installation, and allow the first three contiguous sectors of `IO.SYS` to reside later in the data area. The placement change also requires boot-loader support.* |
 | `tree` | No known gaps | `/L` displays directory names in lowercase. Combine it with `/A` for ASCII branches or `/F` to include files. |  |
@@ -393,5 +393,5 @@ MIT unless a subdirectory specifies otherwise. [license.md](LICENSE.md)
 | emu2 | emu2 runs the original DOS build tools and command tests. Thanks to dmsc for the original emulator and to johnsonjh for the CP/M-86 fork. [emu2](https://github.com/dmsc/emu2) · [emu2-cpm86](https://github.com/johnsonjh/emu2-cpm86) |
 | PCE | Hampa Hug's emulator boots the DOS images for end-to-end regression tests. [PCE project](http://www.hampa.ch/pce/) |
 | EDIT | EDIT derives from Kilo, written by Salvatore Sanfilippo (antirez) in 2016 and distributed under the BSD 2-Clause license. [Kilo source](https://github.com/antirez/kilo) · [License](edit/LICENSE.md) |
-| GW-BASIC | GW-BASIC uses Microsoft's 1983 interpreter and the PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia, distributed under the MIT license. [Microsoft source](https://github.com/microsoft/GW-BASIC) · [Spinellis reconstruction](https://github.com/dspinellis/GW-BASIC) · [TK Chia fork](https://codeberg.org/tkchia/GW-BASIC) · [License](gwbasic/LICENSE.md) |
+| Extended GW-BASIC | This build uses Microsoft's 1983 interpreter and the PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia, distributed under the MIT license. [Microsoft source](https://github.com/microsoft/GW-BASIC) · [Spinellis reconstruction](https://github.com/dspinellis/GW-BASIC) · [TK Chia fork](https://codeberg.org/tkchia/GW-BASIC) · [License](gwbasic/LICENSE.md) |
 | FREESPT | Chartreuse (ChartreuseK) wrote FREESPT, which inspired the kernel's `/FASTFREE` scan for fixed FAT16 drives. [FREESP and FREESPT](https://github.com/ChartreuseK/FREESP) |

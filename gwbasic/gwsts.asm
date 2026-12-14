@@ -2650,14 +2650,62 @@ PaletteArgs:
         push dx
         call SYNCHR
         db ','
+DSEG segment public 'DATASG'
+        extrn CRTMOD:byte
+DSEG ends
+        cmp CRTMOD,13h
+        je DacColor
         call GETIN2
         call EOSCHK
         pop ax
         call PaletteSize        ; CL = number of attributes for this mode.
         cmp al,cl
-        jae BadPalette
-        jmp PaletteWrite
+        jb PaletteOK
+        jmp BadPalette
+PaletteOK: jmp PaletteWrite
 
+; SCREEN 13 takes a 24-bit BASIC value &HBBGGRR (six bits per channel).
+; Convert the high 24 bits of the MBF mantissa without a 16-bit intermediate.
+DacColor:
+        extrn FRCDBL:near,DacWrite:near
+        call FRMEVL
+        call EOSCHK
+        push bx
+        call FRCDBL
+        mov cl,byte ptr FAC
+        xor dx,dx
+        xor ax,ax
+        or cl,cl
+        jz DacReady
+        test byte ptr FAC-1,80h
+        jnz DacSkip
+        cmp cl,98h
+        ja BadDac
+        mov al,byte ptr FAC-1
+        or al,80h
+        mov dx,word ptr FAC-3
+        neg cl
+        add cl,98h
+        jz DacReady
+DacShift:
+        shr al,1
+        rcr dx,1
+        dec cl
+        jnz DacShift
+DacReady:
+        pop bx
+        mov ah,al
+        pop cx
+        mov al,cl
+        jmp DacWrite
+DacSkip:
+        call INTFR2
+        cmp dx,-1
+        jne BadDac
+        pop bx
+        pop ax
+        ret
+BadDac: jmp FCERR
 PaletteArray:
         call CHRGTR
         push bx                 ; Save the name for the bounds lookup after subscripting.
@@ -2780,6 +2828,28 @@ PMAP:
 ADVERR:
 	MOV	DL,LOW OFFSET ERRADV
 	JMP	ERROR
+
+        public SleepStmt
+        extrn SleepWait:near
+SleepStmt:
+        jz WaitKey
+        call GETIN2
+        js InvalidArg
+        call EOSCHK
+        or dx,dx
+        jz SleepDone
+        jmp short StartWait
+WaitKey:
+        mov dx,-1
+StartWait:
+        push bx
+        mov bx,offset MSDCCF
+        call SleepWait
+        pop bx
+SleepDone:
+        ret
+InvalidArg:
+        jmp FCERR
 
 CSEG	ENDS
 	END
