@@ -29,7 +29,7 @@ _It is used as main driver on legacy hardware and dos test environments. It does
 - _add more testing._
 - _add a small set of functionalities based on feedback (please do not hesitate to create issues)._
 
-We are progressing along the following roles:
+We are progressing along the following targets:
 
 | Goal | Details |
 |---|---|
