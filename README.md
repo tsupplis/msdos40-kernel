@@ -63,7 +63,7 @@ Based on hharte’s [4.01 reconstruction](https://github.com/lotharsm/MS-DOS/tre
 | `common/`, `mapper/`, `messages/` | Shared objects, libraries and messages |
 | `asminc/`, `include/`, `sdk/` | Headers and vintage build tools |
 | [`edit/`](edit/README.md) | Full-screen DOS text editor derived from Kilo |
-| [`gwbasic/`](gwbasic/README.md) | Extended GW-BASIC based on Microsoft’s interpreter with the MIT-licensed PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia |
+| [`gwbasic/`](gwbasic/README.md) | Extended GW-BASIC based on Microsoft’s interpreter with the MIT-licensed PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia and many new extensions|
 | `media/` | Floppy image rules and startup files |
 
 ## System fixes
@@ -363,6 +363,17 @@ reservation to 64 KiB and allocates extended-memory blocks above it. Within
 the UMA, `UMBS.SYS` can supply unused mapped RAM for `DOS=UMB` and
 `DEVICEHIGH`. [Native HIMEM driver](kernel/himem/README.md)
 
+## Credits
+
+| Project | Credit |
+|---|---|
+| MS-DOS 4.01 | [Howard M. Harte (hharte)](https://github.com/hharte) wrote the patch that reconstructs MS-DOS 4.01 from [Microsoft’s MS-DOS 4.00 sources](https://github.com/microsoft/MS-DOS). [Reconstructed source](https://github.com/lotharsm/MS-DOS/tree/dos-4.01-reconstructed) · [Patch history](https://felsqualle.com/posts/2024/05/a-minor-update-ms-dos-4-1-is-here/) |
+| Kilo / EDIT | [Salvatore Sanfilippo (antirez)](https://github.com/antirez) wrote [Kilo](https://github.com/antirez/kilo) in 2016. EDIT is based on Kilo and retains its [BSD 2-Clause license](edit/LICENSE.md). |
+| emu2 | emu2 runs the original DOS build tools and command tests. Thanks to dmsc for the original emulator and to johnsonjh for the CP/M-86 fork. [emu2](https://github.com/dmsc/emu2) · [emu2-cpm86](https://github.com/johnsonjh/emu2-cpm86) |
+| PCE | Hampa Hug's emulator boots the DOS images for end-to-end regression tests. [PCE project](http://www.hampa.ch/pce/) |
+| Extended GW-BASIC | This build uses Microsoft's 1983 interpreter and the PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia, distributed under the MIT license. [Microsoft source](https://github.com/microsoft/GW-BASIC) · [Spinellis reconstruction](https://github.com/dspinellis/GW-BASIC) · [TK Chia fork](https://codeberg.org/tkchia/GW-BASIC) · [License](gwbasic/LICENSE.md) |
+| FREESPT | Chartreuse (ChartreuseK) wrote FREESPT, which inspired the kernel's `/FASTFREE` scan for fixed FAT16 drives. [FREESP and FREESPT](https://github.com/ChartreuseK/FREESP) |
+
 ## Companion projects
 
 | Project | Description |
@@ -385,13 +396,3 @@ the UMA, `UMBS.SYS` can supply unused mapped RAM for `DOS=UMB` and
 ## License
 
 MIT unless a subdirectory specifies otherwise. [license.md](LICENSE.md)
-
-## Credits
-
-| Project | Credit |
-|---|---|
-| emu2 | emu2 runs the original DOS build tools and command tests. Thanks to dmsc for the original emulator and to johnsonjh for the CP/M-86 fork. [emu2](https://github.com/dmsc/emu2) · [emu2-cpm86](https://github.com/johnsonjh/emu2-cpm86) |
-| PCE | Hampa Hug's emulator boots the DOS images for end-to-end regression tests. [PCE project](http://www.hampa.ch/pce/) |
-| EDIT | EDIT derives from Kilo, written by Salvatore Sanfilippo (antirez) in 2016 and distributed under the BSD 2-Clause license. [Kilo source](https://github.com/antirez/kilo) · [License](edit/LICENSE.md) |
-| Extended GW-BASIC | This build uses Microsoft's 1983 interpreter and the PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia, distributed under the MIT license. [Microsoft source](https://github.com/microsoft/GW-BASIC) · [Spinellis reconstruction](https://github.com/dspinellis/GW-BASIC) · [TK Chia fork](https://codeberg.org/tkchia/GW-BASIC) · [License](gwbasic/LICENSE.md) |
-| FREESPT | Chartreuse (ChartreuseK) wrote FREESPT, which inspired the kernel's `/FASTFREE` scan for fixed FAT16 drives. [FREESP and FREESPT](https://github.com/ChartreuseK/FREESP) |
