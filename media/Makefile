@@ -18,7 +18,7 @@ COMMAND = $(ROOT)/commands/command/command.com
 
 # External commands (everything under commands/ except command.com and select).
 # Listed explicitly: a wildcard would be empty on a clean tree.
-CMDS = append assign attrib backup chkdsk comp debug diskcomp diskcopy edlin \
+CMDS = append assign attrib backup chkdsk comp confview debug diskcomp diskcopy edlin \
        exe2bin fastopen fc fdisk find format graftabl graphics help \
        join keyb label deltree move loadfix mem mode more nlsfunc print recover replace restore \
        setver share sort subst sys tree xcopy
@@ -59,8 +59,8 @@ byname = $(foreach name,$(1),$(filter %/$(name).com %/$(name).exe,$(CMD_FILES)))
 SYS1 = $(call byname,edit append assign attrib backup chkdsk debug diskcomp diskcopy)
 SYS2 = $(call byname,comp edlin exe2bin fastopen fc fdisk find format graftabl graphics help join keyb label deltree move loadfix mem mode more nlsfunc print recover)
 EXTRA3 = $(SELECT_FILES) $(filter %/graphics.pro %/ansi.sys %/country.sys %/display.sys,$(EXTRA_FILES))
-SYS3 = $(filter-out $(SYS1) $(SYS2),$(CMD_FILES)) $(EXTRA3)
-SYS4 = $(filter-out $(EXTRA3),$(EXTRA_FILES)) $(FULL_FILES)
+SYS3 = $(filter-out $(SYS1) $(SYS2) $(call byname,confview),$(CMD_FILES)) $(EXTRA3)
+SYS4 = $(call byname,confview) $(filter-out $(EXTRA3),$(EXTRA_FILES)) $(FULL_FILES)
 
 BIN1 = $(filter %/cl.exe %/c1.exe %/c2.exe,$(DEV_BIN))
 BIN2 = $(filter %/c3.exe %/cl.err %/c1.err %/c23.err %/masm.exe %/link.exe,$(DEV_BIN))

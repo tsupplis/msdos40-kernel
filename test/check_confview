@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Check CONFVIEW before and after consuming all free XMS on a 486."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+if not shutil.which("qemu-system-i386"):
+    print("SKIP CONFVIEW AT: qemu-system-i386 not found")
+    raise SystemExit(77)
+
+with tempfile.TemporaryDirectory() as temp:
+    folder = Path(temp)
+    image = folder / "boot.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), image)
+    for binary in ("commands/confview/confview.exe", "kernel/himem/himem.sys"):
+        path = root / binary
+        if subprocess.check_output(["mtype", "-i", image, "::" + path.name]) != path.read_bytes():
+            raise SystemExit(f"stale image copy of {binary}")
+    probe = folder / "cvprobe.com"
+    subprocess.run(["nasm", "-f", "bin", root / "test/cvprobe.asm", "-o", probe], check=True)
+    config = folder / "config.sys"
+    config.write_bytes(b"DEVICE=HIMEM.SYS\r\n")
+    batch = folder / "autoexec.bat"
+    commands = ["@echo off", "mode com1:9600,n,8,1", "ctty com1", "confview",
+                "cvprobe", "echo EXHAUSTED", "confview", "cvprobe verify"]
+    batch.write_bytes(("\r\n".join(commands) + "\r\n").encode())
+    subprocess.run(["mcopy", "-o", "-i", image, probe, config, batch, "::"], check=True)
+    serial = folder / "serial"
+    guest = subprocess.run([
+        "qemu-system-i386", "-accel", "tcg", "-cpu", "486", "-m", "8",
+        "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
+        "-serial", f"file:{serial}", "-boot", "a", "-vga", "none",
+        "-device", "VGA,vgamem_mb=4", "-device", "isa-debug-exit,iobase=0xf4,iosize=4",
+        "-drive", f"file={image},format=raw,if=floppy",
+    ], timeout=30)
+    output = serial.read_text(encoding="cp437")
+    if guest.returncode != 33 or output.count("EXHAUSTED") != 1:
+        raise SystemExit(f"CONFVIEW guest probe failed ({guest.returncode})\n{output}")
+    before, after = output.split("EXHAUSTED")
+    for report in (before, after):
+        for field in ("Video RAM Size: 4096K", "Math Coprocessor: Present"):
+            if field not in report:
+                raise SystemExit(f"missing {field}\n{report}")
+        if "Joystick(s)" in report:
+            raise SystemExit(f"unexpected joystick detection\n{report}")
+    if "Mouse:" in before or "Mouse: Driver installed" not in after:
+        raise SystemExit(f"incorrect mouse driver detection\n{output}")
+    memory = r"Extended Memory: (\d+)K +Available: (\d+)K"
+    initial = re.search(memory, before)
+    empty = re.search(memory, after)
+    if not initial or not int(initial[2]) or not empty or empty.groups() != (initial[1], "0"):
+        raise SystemExit(f"incorrect free XMS before or after allocation\n{output}")
+    print("PASS CONFVIEW 486: XMS exhaustion, VGA, coprocessor, mouse and absent joystick")

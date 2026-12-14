@@ -4,7 +4,7 @@
 SUBDIRS = command attrib assign chkdsk debug edlin exe2bin fdisk find fc format help join deltree move loadfix setver more \
           print recover restore sort subst sys share nlsfunc mem backup comp \
           diskcomp diskcopy label mode tree replace xcopy graftabl fastopen append \
-          graphics keyb select
+          graphics keyb select confview
 
 .PHONY: all clean $(SUBDIRS)
 
