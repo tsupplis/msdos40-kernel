@@ -19,7 +19,6 @@ _**Status Summary v2.0.0**: We already have:_
 - _support for up to 8 hard drives._
 - _command line editing and recall._
 - _EGA and VGA graphics modes for the rebuilt GW-BASIC interpreter_
-- _Compatibility with Windows 3.1 in standard and 386 enhanced mode_
 
 _Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
