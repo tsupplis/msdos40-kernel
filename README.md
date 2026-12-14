@@ -19,7 +19,7 @@ _**Status Summary v2.0.0**: We already have:_
 - _support for up to 8 hard drives._
 - _command line editing and recall._
 - _a full screen editor_
-- _GW-BASIC_ with many extensions including assembly extensibility, binary files and EGA/VGA modes_
+- _GW-BASIC with many extensions including assembly extensibility, binary files and EGA/VGA modes_
 - _EGA and VGA graphics modes for the Extended GW-BASIC interpreter_
 
 _Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
