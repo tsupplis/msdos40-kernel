@@ -44,7 +44,8 @@ We are progressing along the following roles:
 <img src="./images/menu.png" alt="DOS boot menu for selecting a system configuration" width="48%">
 <br><sub>Memory report &nbsp;·&nbsp; Boot configuration menu</sub><br>
 <img src="./images/edit.png" alt="DOS EDIT text editor" width="48%">
-<br><sub>EDIT text editor</sub><br>
+<img src="./images/confview.png" alt="CONFVIEW showing the DOS system configuration" width="48%">
+<br><sub>EDIT text editor &nbsp;·&nbsp; CONFVIEW system configuration</sub><br>
 <img src="./images/gwbasic.png" alt="Extended GW-BASIC 4.01N running under DOS" width="48%">
 <img src="./images/help.png" alt="HELP listing DOS commands and drivers" width="48%">
 <br><sub>Extended GW-BASIC &nbsp;·&nbsp; Command and driver help</sub><br>
