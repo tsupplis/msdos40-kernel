@@ -22,7 +22,7 @@ _**Status Summary v2.0.0**: We already have:_
 - _GW-BASIC with many extensions including assembly extensibility, binary files and EGA/VGA modes_
 - _EGA and VGA graphics modes for the Extended GW-BASIC interpreter_
 
-_Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
+_Some delinerate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
 _It used it as main driver on legacy hardware and dos test environments. It does exactly what it was designed for, an reasonable open DOS for old hardware. So the focus is now on_:
 - _improving compatibility with apps, particularly himem.sys and emm386.sys._
