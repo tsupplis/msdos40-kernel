@@ -48,6 +48,10 @@ with tempfile.TemporaryDirectory(dir=work) as temp:
                          count, header_size // 16, 0, 0, 0, 0, 0, 0, 0, 28, 0)
     overlay.write_bytes((header + table).ljust(header_size, b"\0") + payload)
     subprocess.run(["mcopy", "-i", image, overlay, "::SVCOVL.EXE"], check=True)
+    # Data-only overlay cut short by one byte in the final relocation record.
+    short = folder / "short.ovl"
+    short.write_bytes(header + table[:-1])
+    subprocess.run(["mcopy", "-i", image, short, "::SHORT.OVL"], check=True)
     # Both EXEC modes run this MZ child and return its distinctive exit code.
     child = folder / "svcchild.exe"
     code = bytes.fromhex("b8 37 4c cd 21")

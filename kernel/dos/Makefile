@@ -44,7 +44,8 @@ $(MSGDIR)/$(COUNTRY).idx: $(MSGDIR)/$(COUNTRY).msg
 msdos.cl1 msdos.cl3: msdos.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 	$(NOSRVBLD) msdos.skl 'C:\messages\$(COUNTRY).msg' > /dev/null
 
-$(DOS_OBJS): %.obj: %.asm msdos.cl1
+# All DOS objects use these switches through DOSSYM.INC or directly.
+$(DOS_OBJS): %.obj: %.asm msdos.cl1 $(ASMINC)/dbcs.sw $(ASMINC)/version.inc
 	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' -I'C:\common' '$<,$@;'
 
 msdisp.obj: disp.asm
@@ -53,14 +54,14 @@ mscode.obj: ms_code.asm $(ASMINC)/setver.inc
 
 msctrlc.obj: ctrlc.asm editsw.inc
 
-win386.obj: editsw.inc $(ASMINC)/version.inc $(ASMINC)/dbcs.sw
+win386.obj: editsw.inc
 
 # DOSSYM.INC supplies the arena layout to the allocator and EXEC.
 alloc.obj proc.obj: $(ASMINC)/arena.inc
 
 proc.obj: exec.asm
 
-cpmio.obj: strin.asm lineedit.asm editsw.inc
+cpmio.obj: strin.asm kstrin.asm lineedit.asm editsw.inc
 
 # A multi-target pattern rule keeps the SYS and MAP outputs together on GNU Make 3.81.
 %.sys %.map: $(DOS_OBJS) $(COMMON_PREREQS) %.lnk

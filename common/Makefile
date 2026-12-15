@@ -43,6 +43,10 @@ dpb.obj:    dpb.c $(INCLUDE)/dpb.h $(ASMINC)/dpb.inc
 kstring.obj: kstring.c
 string.obj: string.c
 
+# MSDATA omits DOSSYM.INC, which reads the DBCS switch.
+$(ASM_OBJS): $(ASMINC)/version.inc
+const2.obj msdosme.obj mstable.obj nibdos.obj: $(ASMINC)/dbcs.sw
+
 nibdos.obj: nibdos.asm $(KDOS)/mssw.asm $(KDOS)/msconst.asm $(ASMINC)/dossym.inc $(ASMINC)/dosseg.asm $(ASMINC)/mshead.asm
 const2.obj: const2.asm $(ASMINC)/dossym.inc $(ASMINC)/devsym.inc $(ASMINC)/dosseg.asm
 msdata.obj: msdata.asm $(ASMINC)/ms_data.asm $(KDOS)/mssw.asm $(ASMINC)/dosseg.asm $(ASMINC)/dosmac.inc $(KDOS)/msinit.asm $(ASMINC)/devsym.inc $(ASMINC)/vector.inc $(ASMINC)/buffer.inc $(ASMINC)/dirent.inc $(ASMINC)/dpb.inc $(ASMINC)/curdir.inc $(ASMINC)/find.inc $(ASMINC)/pdb.inc $(ASMINC)/sf.inc $(ASMINC)/arena.inc $(ASMINC)/mi.inc

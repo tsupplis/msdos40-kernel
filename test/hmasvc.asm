@@ -303,6 +303,17 @@ vector_wrong:
     mov [overlay_block+2],ax
     push ds
     pop es
+    ; A short relocation table must fail with bad format. Reuse the same
+    ; block for the complete overlay to check recovery and its final batch.
+    mov bx,overlay_block
+    mov dx,short_overlay
+    mov ax,4b03h
+    int 21h
+    jnc fail
+    cmp ax,11
+    jne fail
+    push ds
+    pop es
     mov bx,overlay_block
     mov dx,overlay_name
     mov ax,4b03h
@@ -1240,6 +1251,7 @@ tail db 1,'0',13
 child_name db 'A:\SVCCHILD.EXE',0
 missing_name db 'A:\NOSUCH.EXE',0
 overlay_name db 'A:\SVCOVL.EXE',0
+short_overlay db 'A:\SHORT.OVL',0
 overlay_block dw 0,0
 directory db 'B:\SVCDIR',0
 broot db 'B:\',0

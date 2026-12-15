@@ -56,6 +56,7 @@ fcbpack.asm fcbsizes.inc fcbtable.inc: $(KDOS)/msdos.sys $(KDOS)/msdos.map fcbpa
 
 msinit.obj: readcloc.inc clocksub.inc
 
+sysinit1.obj sysinit2.obj sysconf.obj: $(ASMINC)/version.inc
 sysinit1.obj: fcbsizes.inc
 
 fcbload.obj: fcbsizes.inc fcbtable.inc
