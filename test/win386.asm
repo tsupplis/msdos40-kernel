@@ -82,6 +82,11 @@ org 100h
     call shutdown
     call local_id
     call inactive
+%ifdef LINEEDIT
+    mov dx,recall_pass
+    mov ah,9
+    int 21h
+%endif
     mov ax,4c00h
     int 21h
 
@@ -119,18 +124,9 @@ console_sessions:
     jc fail
     mov [handle],ax
     cld
-    mov ax,40h                  ; queue BIOS keys as in editbuf.asm
-    mov es,ax
     mov si,keys
     mov cx,(keys_end-keys)/2
-    pushf
-    cli
-    mov di,1eh
-    mov [es:1ah],di
-    rep movsw
-    mov [es:1ch],di
-    popf
-
+    call queue_keys
     mov es,[kernel]
     mov bp,1                    ; capture a clean second session
     call instance
@@ -163,6 +159,64 @@ console_sessions:
     mov ah,3eh
     int 21h
     jc fail
+%ifdef LINEEDIT
+    ; Alternate sessions with the same PSP and either matching or distinct
+    ; buffer addresses. Each Up must recover that session's own line.
+    mov dx,line_a
+    call history_sessions
+    mov dx,line_b
+    call history_sessions
+%endif
+    ret
+
+%ifdef LINEEDIT
+history_sessions:
+    mov si,history_keys
+    mov cx,(history_end-history_keys)/2
+    call queue_keys
+    call read_pair              ; type a in the first session, b in the second
+    call read_pair              ; Up in each session
+    ret
+
+read_pair:
+    push dx
+    mov dx,line_a
+    call read_line
+    pop dx
+    cmp al,'a'
+    jne fail
+    call instance
+    call read_line
+    cmp al,'b'
+    jne fail
+    call instance
+    ret
+
+read_line:
+    mov bx,dx
+    mov word [bx+1],0d00h       ; empty template forces recall from history
+    mov ah,0ah
+    int 21h
+    cmp byte [bx+1],1
+    jne fail
+    cmp byte [bx+3],13
+    jne fail
+    mov al,[bx+2]
+    ret
+%endif
+
+queue_keys:
+    push es
+    mov ax,40h
+    mov es,ax
+    pushf
+    cli
+    mov di,1eh
+    mov [es:1ah],di
+    rep movsw
+    mov [es:1ch],di
+    popf
+    pop es
     ret
 
 read_con:
@@ -235,8 +289,15 @@ dpl times 11 dw 0
 console db 'CON',0
 keys dw 1e61h,3062h,2e63h,1c0dh,2d78h,1579h,2c7ah,1c0dh
 keys_end:
+%ifdef LINEEDIT
+recall_pass db 13,10,'RECALL PASS',13,10,'$'
+history_keys dw 1e61h,1c0dh,3062h,1c0dh,4800h,1c0dh,4800h,1c0dh
+history_end:
+line_a db 3,0,13,0,0
+line_b db 3,0,13,0,0
+%endif
 handle dw 0
 ranges dw 0
 buf times 4 db 0
-saved times 512 db 0
+saved times 544 db 0            ; console, strategy, CONTPOS and editor state
 saved_end:

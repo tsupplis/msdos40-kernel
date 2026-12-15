@@ -44,7 +44,17 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                        ("link", "editbuf.obj,editbuf.exe,nul;")):
         run("emu2", root / f"sdk/bin/{tool}.exe", args, env=env)
     run("mcopy", "-i", image, "editbuf.exe", "::EDITBUF.EXE")
-    (folder / "auto.bat").write_bytes(f"@echo off\r\nprompt Q$G\r\n{setup}editbuf\r\nif errorlevel 1 goto done\r\neditbuf\r\nif errorlevel 1 goto done\r\necho REPEAT PASS\r\n:done\r\necho on\r\n".encode())
+    # The serial batch runner redirects standard handles. Exercise history
+    # switching here with both handles still attached to CON.
+    run("nasm", "-f", "bin", "-DLINEEDIT", root / "test/win386.asm", "-o", "win386.com")
+    run("mcopy", "-i", image, "win386.com", "::WIN386.COM")
+    (folder / "auto.bat").write_bytes((
+        f"@echo off\r\nprompt Q$G\r\n{setup}"
+        "win386\r\nif errorlevel 1 goto failed\r\n"
+        "editbuf\r\nif errorlevel 1 goto done\r\neditbuf\r\nif errorlevel 1 goto done\r\n"
+        "echo REPEAT PASS\r\ngoto done\r\n:failed\r\necho EDIT FAIL session recall\r\n"
+        ":done\r\necho on\r\n"
+    ).encode())
     run("mcopy", "-o", "-i", image, "auto.bat", "::AUTOEXEC.BAT")
     write_config(folder)
     with (folder / "pce.log").open("wb") as log:
@@ -89,6 +99,8 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             # The probe prints the next case letter after the last passing case.
             if layout:
                 expect("LAYOUT PASS", anywhere=True)
+            expect("RECALL PASS", anywhere=True)
+            print("PASS per-session command recall", flush=True)
             expect("REPEAT PASS", anywhere=True)
             expect("Q>")
             print("PASS direct 0Ah buffer cases A-M", flush=True)

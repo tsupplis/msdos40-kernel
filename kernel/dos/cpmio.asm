@@ -90,6 +90,7 @@ LookSiz DB 0
 ELSE
 include editsw.inc
 IF LINEEDIT
+        PUBLIC EditActive,EditStateEnd
 EditActive DB 0
         i_need CurrentPDB,WORD
         PUBLIC EditOwner
@@ -98,6 +99,7 @@ EditBuffer DD 0
 EditLength DB 0
 EditHistory DB 254 DUP (?)
 EditRebase DB 0                  ; physical CR/LF broke the logical column
+EditStateEnd LABEL BYTE
 ENDIF
 ENDIF
         PUBLIC  ConsoleIdle

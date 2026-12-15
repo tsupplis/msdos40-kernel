@@ -53,6 +53,8 @@ mscode.obj: ms_code.asm $(ASMINC)/setver.inc
 
 msctrlc.obj: ctrlc.asm editsw.inc
 
+win386.obj: editsw.inc $(ASMINC)/version.inc $(ASMINC)/dbcs.sw
+
 # DOSSYM.INC supplies the arena layout to the allocator and EXEC.
 alloc.obj proc.obj: $(ASMINC)/arena.inc
 

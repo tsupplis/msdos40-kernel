@@ -2,6 +2,9 @@ TITLE   WIN386 - Windows 3.1 enhanced-mode cooperation
 NAME    WIN386
 
 include dosseg.asm
+include version.inc
+include dbcs.sw
+include editsw.inc
 
 CODE    SEGMENT BYTE PUBLIC 'CODE'
         ASSUME  CS:DOSGROUP,DS:NOTHING,ES:NOTHING,SS:NOTHING
@@ -48,6 +51,14 @@ StrategySeg     DW      0
                 DW      OFFSET DOSGROUP:CONTPOS
 ReadSeg         DW      0
                 DW      2
+IF LINEEDIT
+; Two sessions may have identical PSP and input buffer addresses.
+; Keep the saved line, its owner and the live editor flags together.
+        EXTRN   EditActive:BYTE,EditStateEnd:BYTE
+                DW      OFFSET DOSGROUP:EditActive
+EditorSeg       DW      0
+EditorSize      DW      0
+ENDIF
                 DW      0,0,0
 
 ; Entered by jump from the resident INT 2Fh handler with AH=16h.
@@ -80,6 +91,12 @@ WinHooks PROC NEAR
         MOV     BX,OFFSET DOSGROUP:UMB_LINKED
         SUB     BX,OFFSET DOSGROUP:CARPOS
         MOV     CS:[ConsoleSize],BX
+IF LINEEDIT
+        MOV     CS:[EditorSeg],CS
+        MOV     BX,OFFSET DOSGROUP:EditStateEnd
+        SUB     BX,OFFSET DOSGROUP:EditActive
+        MOV     CS:[EditorSize],BX
+ENDIF
         PUSH    CS
         POP     ES
         MOV     BX,OFFSET DOSGROUP:WinInfo
