@@ -1,6 +1,8 @@
 # MS-DOS 4.01 rebuild, distribution and extensions
 
-MS-DOS 4.01 rebuilt on Unix with GNU make and the original tools under `emu2`. The goal is a usable replacement for DOS 3.3 and 5.0. This project will carry on iteratively, also reviewing/fixing the original code to be both robust and dependable. It is a permissive opensource, lightweight, nimble cousin of freedos and opendos keeping close to the microsoft/ibm commercial dos versions. The version tag is 4.01N.
+MS-DOS 4.01 rebuilt on Unix with GNU make and the original tools under `emu2`. The goal is a *usable* replacement for DOS 3.3 and 5.0 suitable as a daily dos driver. 
+
+This project will carry on iteratively, also reviewing/fixing the original code to be both robust and dependable. It is a permissive opensource, lightweight, nimble cousin of freedos and opendos keeping close to the microsoft/ibm commercial dos versions. The version tag is 4.01N.
 
 This version of DOS legitimately focuses mainly on 8088/86, 80286 and to a lesser extetent early 80386 but it should work well with more modern CPUs. It is still early work but is currently tested on:
 - qemu emulator
@@ -19,17 +21,17 @@ _**Status Summary v2.0.0**: We already have:_
 - _support for up to 8 hard drives._
 - _command line editing and recall._
 - _a full screen editor_
-- _GW-BASIC_ with many extensions including assembly extensibility, binary files and EGA/VGA modes_
+- _GW-BASIC with many extensions including assembly extensibility, binary files and EGA/VGA modes_
 - _EGA and VGA graphics modes for the Extended GW-BASIC interpreter_
 
-_Some deliverate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
+_Some deliberate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
-_It used it as main driver on legacy hardware and dos test environments. It does exactly what it was designed for, an reasonable open DOS for old hardware. So the focus is now on_:
+_It is used as main driver on legacy hardware and dos test environments. It does exactly what it was designed for, an reasonable open DOS for old hardware. So the focus is now on_:
 - _improving compatibility with apps, particularly himem.sys and emm386.sys._
 - _add more testing._
 - _add a small set of functionalities based on feedback (please do not hesitate to create issues)._
 
-We are progressing along the following roles:
+We are progressing along the following targets:
 
 | Goal | Details |
 |---|---|
@@ -152,7 +154,7 @@ The survey compares the commands shipped here with the command syntax and option
 | `deltree` | Project extra | Delete files and directory trees, including protected files. Use `/Y` to skip confirmation. |  |
 | `loadfix` | No known gaps | Run a DOS executable above the first 64 KiB and return its exit code. |  |
 | `loadhigh` (`lh`) | No known gaps | Run an external program in upper memory when it fits. |  |
-| `mem` | Gaps identified | Show total, used, and free memory by pool and the largest usable blocks. `/C` (`/CLASSIFY`) groups modules by memory usage. Combine `/P` with `/C` or `/D` (`/DEBUG`) to page console output. Alone, `/P` pages the summary. | `/PROGRAM` lists loaded programs. |
+| `mem` | Gaps identified | Show total, used, and free memory by pool and the largest usable blocks. `/C` (`/CLASSIFY`) groups modules by memory usage. Combine `/P` with `/C` or `/D` (`/DEBUG`) to page console output. Alone, `/P` pages the summary. Does not contain the issues with XMS/EMS of mem in versions >= 5.0 | `/PROGRAM` lists loaded programs. |
 | `move` | Project extra | Move files within or between drives, or rename a directory in its parent. |  |
 | `more [filename]` | No known gaps | Page a file by name. |  |
 | `printfix` | Missing command |  | Suppress printer status checks for printers that cannot answer them. |
