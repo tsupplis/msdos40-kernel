@@ -51,7 +51,10 @@ with tempfile.TemporaryDirectory(dir=work) as name:
                 + payload[cluster_size:2*cluster_size] + payload[3*cluster_size:])
     (tmp / "source.bin").write_bytes(physical)
     with (tmp / "pad.bin").open("wb") as f:
-        f.truncate(4300 * 1024)
+        # Leave the last cluster before the FAT sector boundary free.
+        pad_start = 2 + (len(payload) + cluster_size - 1) // cluster_size
+        boundary = 18
+        f.truncate((boundary * 256 - 1 - pad_start) * cluster_size)
     for file in ("source.bin", "pad.bin"):
         subprocess.run(["mcopy", "-i", volume, tmp / file, "::" + file.upper()], check=True)
     # Keep the directory entry and file size. Change 2 -> 3 -> 4 -> 5
@@ -89,6 +92,37 @@ with tempfile.TemporaryDirectory(dir=work) as name:
                     root / "test/fatcount.asm", "-o", tmp / "fatcount.com"], check=True)
     subprocess.run(["mcopy", "-i", boot, tmp / "fatcount.com", "::FATCOUNT.COM"], check=True)
     batch = tmp / "fat.bat"
+    if not selected or selected == "near":
+        # Cold boot on a private copy. Neither the failed writes nor their
+        # cached FAT reads may influence the free-count or layout tests.
+        first = offset + reserved * 512
+        end = first + 2 * fat_bytes
+        before = raw.read_bytes()
+        entries = struct.unpack_from(f"<{clusters}H", before, first + 4)
+        if entries.index(0) + 2 != boundary * 256 - 1 or entries[256 - 2] != 257:
+            raise RuntimeError("unexpected FAT16 write test layout")
+        subprocess.run(["nasm", "-f", "bin", f"-DFIRST_FAT={17 + reserved}",
+                        f"-DFAT_SECTORS={fat_bytes // 512}", f"-DBOUNDARY={boundary}",
+                        f"-DPOSITION={(256 - pad_start) * cluster_size}",
+                        root / "test/fatwrite.asm", "-o", tmp / "fatwrite.com"], check=True)
+        subprocess.run(["mcopy", "-i", boot, tmp / "fatwrite.com", "::FATWRITE.COM"], check=True)
+        disk = tmp / "errors.pimg"
+        saved = tmp / "errors.img"
+        subprocess.run(["pce-img", "convert", "-q", "-g", "306", "4", "17",
+                        "-O", "pimg", raw, disk], check=True)
+        batch.write_text("fatwrite\nif errorlevel 1 echo FAILED FAT write recovery\n")
+        subprocess.run([root / "test/run_tests", batch],
+                       env=dict(os.environ, IMG=str(boot), PCE_TEST_HD=str(disk)), check=True)
+        subprocess.run(["pce-img", "convert", "-q", "-O", "img", disk, saved], check=True)
+        after = saved.read_bytes()
+        if before[first:end] != after[first:end]:
+            raise RuntimeError("failed write changed the FAT")
+        start = end + roots * 32
+        if before[start:] != after[start:]:
+            raise RuntimeError("failed write changed file data")
+        if subprocess.check_output(["mtype", "-i", f"{saved}@@{offset}", "::EMPTY.BIN"]):
+            raise RuntimeError("failed write extended EMPTY.BIN")
+        print("PASS FAT16 write recovery", flush=True)
     install_probe(root, tmp, boot)
     count_checks = ("fatcount {enabled}\nif errorlevel 1 echo FAILED FAT count retry\n"
                     "dir c:\\pad.bin\ndir c:\\pad.bin\necho x>c:\\count.tmp\n"

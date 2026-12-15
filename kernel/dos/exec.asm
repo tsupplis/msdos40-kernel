@@ -205,6 +205,9 @@ exec_check_2:
 ;File Type Checking
 
 	MOV	exec_fh,AX
+	; Device errors also reach exec_bomb before any blocks are owned.
+	MOV	exec_load_block,0
+	MOV	exec_environ,0
 	MOV	BX,AX
 	XOR	AL,AL
 	invoke DeviceControl
@@ -220,9 +223,6 @@ BadEnv:
 	JMP	exec_bomb
 
 exec_check_environ:
-	MOV	exec_load_block,0
-	MOV	exec_environ,0
-
 	TEST	BYTE PTR exec_func,exec_func_overlay	; overlays... no environment
 	JNZ	exec_read_header
 	LDS	SI,exec_blk		; get block
@@ -230,8 +230,7 @@ exec_check_environ:
 	OR	AX,AX
 	JNZ	exec_scan_env
 	MOV	DS,CurrentPDB
-	MOV	AX,DS:[PDB_environ]
-	MOV	exec_environ,AX
+	MOV	AX,DS:[PDB_environ]	; Borrow until the child copy is allocated
 	OR	AX,AX
 	JZ	exec_read_header
 

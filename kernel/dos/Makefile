@@ -29,7 +29,7 @@ COMMON_PREREQS = $(COMMON)/nibdos.obj $(COMMON)/const2.obj $(COMMON)/msdata.obj 
 
 .PHONY: all clean
 
-all: msdos.sys
+all: msdos.sys msdos.map
 
 # Let common check its assembly includes even when the objects already exist.
 .PHONY: check-common
@@ -44,23 +44,27 @@ $(MSGDIR)/$(COUNTRY).idx: $(MSGDIR)/$(COUNTRY).msg
 msdos.cl1 msdos.cl3: msdos.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 	$(NOSRVBLD) msdos.skl 'C:\messages\$(COUNTRY).msg' > /dev/null
 
+$(DOS_OBJS): %.obj: %.asm msdos.cl1
+	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' -I'C:\common' '$<,$@;'
+
 msdisp.obj: disp.asm
 
 mscode.obj: ms_code.asm $(ASMINC)/setver.inc
 
 msctrlc.obj: ctrlc.asm editsw.inc
 
+# DOSSYM.INC supplies the arena layout to the allocator and EXEC.
+alloc.obj proc.obj: $(ASMINC)/arena.inc
+
 proc.obj: exec.asm
 
 cpmio.obj: strin.asm lineedit.asm editsw.inc
 
-%.obj: %.asm msdos.cl1
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' -I'C:\common' '$<,$@;'
-
-msdos.sys: $(DOS_OBJS) $(COMMON_PREREQS) msdos.lnk
-	$(LINK) @msdos.lnk
-	$(EXE2BIN) msdos.exe msdos.sys
-	rm -f msdos.exe
+# A multi-target pattern rule keeps the SYS and MAP outputs together on GNU Make 3.81.
+%.sys %.map: $(DOS_OBJS) $(COMMON_PREREQS) %.lnk
+	$(LINK) @$*.lnk
+	$(EXE2BIN) $*.exe $*.sys
+	rm -f $*.exe
 
 clean:
 	rm -f *.obj *.sys *.exe *.map *.lst *.cl*

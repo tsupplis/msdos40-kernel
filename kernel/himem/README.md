@@ -28,7 +28,7 @@ DEVICE=C:\DOS\HIMEM.SYS
 | INT 2Fh, AX=4309h | Returns the descriptor table used by `MEM` to count allocated KiB. |
 | Other XMS functions | Return AX=0, BL=80h (unimplemented). |
 
-The assembled image is 2,760 bytes. DOS retains 2,576 bytes (161 paragraphs)
+The assembled image is 3,048 bytes. DOS retains 2,864 bytes (179 paragraphs)
 and discards the initialization code and diagnostics.
 
 A20 control uses the IBM AT-compatible 8042 keyboard controller. The first
@@ -64,6 +64,11 @@ Function 0Bh validates both ranges before writing. It pins the operands
 for the duration of the call and copies up to 4 KiB per BIOS transfer.
 Handle zero selects a segment:offset address. A firmware error stops the
 move and releases both pins. Earlier chunks may already have been copied.
+
+For overlaps less than 32 bytes apart, each chunk travels through a
+256-byte resident buffer so the BIOS always sees disjoint ranges. A
+nested move uses its own 32-byte stack buffer while that buffer is busy.
+Moving 8,196 bytes by one byte takes 66 BIOS calls, down from 514.
 
 ## Integration
 

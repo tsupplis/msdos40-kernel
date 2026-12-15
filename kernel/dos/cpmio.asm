@@ -97,6 +97,7 @@ EditOwner DW 0
 EditBuffer DD 0
 EditLength DB 0
 EditHistory DB 254 DUP (?)
+EditRebase DB 0                  ; physical CR/LF broke the logical column
 ENDIF
 ENDIF
         PUBLIC  ConsoleIdle

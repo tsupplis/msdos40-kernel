@@ -32,10 +32,15 @@ display.sys: $(OBJS) display.lnk zero.dat
 	$(EXE2BIN) display.exe display.sys < zero.dat
 	rm -f display.exe
 
-# code-page files are built by their own Makefiles and copied up
-ega.cpi lcd.cpi: %.cpi:
-	$(MAKE) -C $* $@
-	cp $*/$@ $@
+# Let each font build check its sources before comparing the two CPI timestamps.
+.PHONY: FORCE
+ega/ega.cpi lcd/lcd.cpi: FORCE
+	$(MAKE) -C $(@D) $(@F)
+
+ega.cpi: ega/ega.cpi
+lcd.cpi: lcd/lcd.cpi
+ega.cpi lcd.cpi:
+	cp $< $@
 
 clean:
 	rm -f *.obj *.sys *.cpi *.exe *.map *.lst *.ctl *.cl*

@@ -54,6 +54,7 @@ NEWLIN:
         MOV     DI,OFFSET DOSGROUP:INBUF        ;Build the new line here
         MOV     [INSMODE],CH    ;Insert mode off
 IF LINEEDIT
+        mov     ss:EditRebase,0
         mov     al,ss:EditActive
         mov     [INSMODE],al
 ENDIF
@@ -196,6 +197,7 @@ COPYNEW:
 PHYCRLF:
 IF LINEEDIT
         call    EditFinish
+        mov     ss:EditRebase,1
 ENDIF
         invoke  ConsoleNewLine
         JMP     GETCH

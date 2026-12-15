@@ -33,9 +33,12 @@ printer.sys: $(OBJS) printer.lnk zero.dat
 	$(EXE2BIN) printer.exe printer.sys < zero.dat
 	rm -f printer.exe
 
-5202.cpi:
-	$(MAKE) -C 5202 $@
-	cp 5202/$@ $@
+.PHONY: FORCE
+5202/5202.cpi: FORCE
+	$(MAKE) -C $(@D) $(@F)
+
+5202.cpi: 5202/5202.cpi
+	cp $< $@
 
 clean:
 	rm -f *.obj *.sys 5202.cpi *.exe *.map *.lst *.ctl *.cl*

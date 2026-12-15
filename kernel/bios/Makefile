@@ -4,6 +4,7 @@ ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
+KDOS     ?= $(ROOT)/kernel/dos
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
@@ -26,7 +27,7 @@ all: io.sys
 msbio.cl1: msbio.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 	$(NOSRVBLD) msbio.skl 'C:\messages\$(COUNTRY).msg' > /dev/null
 
-msload.obj: msload.asm msbio.cl1
+msload.obj: msload.asm msload.inc msbio.cl1
 	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
 
 msload.com: msload.obj
@@ -47,11 +48,13 @@ clean:
 	rm -f *.obj *.sys *.com *.bin *.exe *.map *.lst *.cl* fcbpack.asm fcbsizes.inc fcbtable.inc
 
 # The DOS link supplies the final offsets used by SYSINIT.
-$(ROOT)/kernel/dos/msdos.sys:
-	$(MAKE) -C $(ROOT)/kernel/dos
+$(KDOS)/%.sys $(KDOS)/%.map:
+	$(MAKE) -C $(KDOS) $*.sys $*.map
 
-fcbpack.asm fcbsizes.inc fcbtable.inc: $(ROOT)/kernel/dos/msdos.sys fcbpack.py
+fcbpack.asm fcbsizes.inc fcbtable.inc: $(KDOS)/msdos.sys $(KDOS)/msdos.map fcbpack.py
 	python3 fcbpack.py $@
+
+msinit.obj: readcloc.inc clocksub.inc
 
 sysinit1.obj: fcbsizes.inc
 

@@ -206,6 +206,12 @@ EditWidth:
         push    si
         mov     si,offset DOSGROUP:INBUF
         mov     cl,[STARTPOS]
+        call    EditSpan
+        pop     si
+        ret
+
+; Measure ES:[SI,DI) from column CL. Return cells in AX and column in CL.
+EditSpan:
         xor     ax,ax
 WidthLoop:
         cmp     si,di
@@ -238,22 +244,70 @@ WidthChar:
         jmp     short WidthLoop
 WidthDone:
         xor     ch,ch
-        pop     si
         ret
 
-; Seek backwards from DI to BP, keeping the prompt and logical tab stops.
+; Retreat from DI to BP. A single Left normally needs only the byte
+; crossed. CARPOS is an eight-bit logical column, not a physical distance.
 EditRetreat:
         push    cx
-        call    EditWidth
-        push    ax
+        push    si
+        mov     si,di
+        dec     si
+        cmp     si,bp
+        jne     RetreatRange
+        cmp     ss:EditRebase,0
+        jne     RetreatRange
+        mov     ch,es:[si]
+        cmp     ch,c_HT
+        je      RetreatTab
+        inc     si
+        xor     ax,ax
+        xor     cl,cl
+        call    WidthChar               ; same rules as a forward measurement
+        sub     [CARPOS],cl
+        jmp     short RetreatMove
+
+; Tab stops repeat every eight columns. Only the text since the previous
+; tab (or the prompt) determines how many spaces this tab produced.
+RetreatTab:
+        xor     cl,cl
+TabPrefix:
+        cmp     si,offset DOSGROUP:INBUF
+        je      TabAtStart
+        cmp     byte ptr es:[si-1],c_HT
+        je      TabMeasure
+        dec     si
+        jmp     short TabPrefix
+TabAtStart:
+        mov     cl,[STARTPOS]
+TabMeasure:
         mov     di,bp
-        call    EditWidth
+        call    EditSpan
+        and     cl,7
+        mov     ax,8
+        sub     al,cl
+        sub     [CARPOS],al
+        jmp     short RetreatMove
+
+; Home, repaint, or the first retreat after a physical CR/LF. Measure
+; the prefix once, then continue from BP to DI for the distance.
+RetreatRange:
+        mov     ss:EditRebase,0
+        push    di
+        mov     di,bp
+        mov     si,offset DOSGROUP:INBUF
+        mov     cl,[STARTPOS]
+        call    EditSpan
         mov     [CARPOS],cl
-        pop     cx
-        sub     cx,ax
+        pop     di
+        call    EditSpan
+RetreatMove:
+        mov     di,bp
+        mov     cx,ax
         jcxz    RetreatDone
         CallResident OEMBackCells
 RetreatDone:
+        pop     si
         pop     cx
         ret
 

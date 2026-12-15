@@ -338,6 +338,7 @@ check_relocation:
     mov [child_block+4],cs
     mov [child_block+8],cs
     mov [child_block+12],cs
+    call check_exec_cleanup
     mov [saved_sp],sp
     mov ax,4b00h
 run_child:
@@ -419,6 +420,76 @@ legacy_child:
     int 21h
     mov ax,4c00h
     int 21h
+; Failed EXEC must leave the parent environment owned by this PSP.
+; Reserve all remaining blocks, then release them before normal child tests.
+check_exec_cleanup:
+    mov ax,[2ch]
+    or ax,ax
+    jz fail
+    dec ax
+    mov es,ax
+    mov ax,cs
+    cmp [es:1],ax
+    jne fail
+    push cs
+    pop es
+    mov di,blocks
+.reserve:
+    mov bx,0ffffh
+    mov ah,48h
+    int 21h
+    jnc fail
+    cmp ax,8
+    jne fail
+    or bx,bx
+    jz .empty
+    cmp di,blocks_end
+    jae fail
+    mov ah,48h
+    int 21h
+    jc fail
+    stosw
+    jmp short .reserve
+.empty:
+    mov dx,child_name
+    mov bx,child_block
+    mov ax,4b00h
+    int 21h
+    jnc fail
+    cmp ax,8
+    jne fail
+    call .owner
+.release:
+    cmp di,blocks
+    je .device
+    sub di,2
+    mov es,[di]
+    mov ah,49h
+    int 21h
+    jc fail
+    jmp short .release
+.device:
+    push cs
+    pop es
+    mov dx,nul_name
+    mov bx,child_block
+    mov ax,4b00h
+    int 21h
+    jnc fail
+    cmp ax,2
+    jne fail
+.owner:
+    mov ax,[2ch]
+    dec ax
+    mov es,ax
+    mov ax,cs
+    cmp [es:1],ax
+    jne fail
+    push cs
+    pop es
+    ret
+blocks times 32 dw 0
+blocks_end:
 vector_handler:
     iret
 fail:

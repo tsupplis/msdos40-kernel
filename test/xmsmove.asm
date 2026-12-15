@@ -141,7 +141,13 @@ org 100h
         transfer 0
         localbuf src,readback
         localbuf dst,readback+1
+        ; Fail before writing. Retrying must recover the fast path.
+        mov byte [countdown],2
+        transfer 8eh
+        mov word [calls],0
         transfer 0
+        cmp word [calls],66        ; at most two BIOS calls per 256 bytes
+        ja failed
         mov si,pattern
         mov di,readback+1
         mov cx,8196
@@ -149,7 +155,17 @@ org 100h
         jne failed
         localbuf src,readback+1
         localbuf dst,readback
+        ; Re-enter with another close overlap while the outer data is
+        ; staged, just before its first write. Both copies must survive.
+        mov word [inner_packet],64
+        mov word [inner_dst],inner_data+1
+        mov byte [nested],2
+        mov word [calls],0
         transfer 0
+        cmp word [calls],70        ; allow four extra calls for the nested move
+        ja failed
+        eq byte [nested],0
+        eq word [inner_data+1],0a55ah
         mov si,pattern
         mov di,readback
         mov cx,8196
@@ -267,9 +283,11 @@ done:   out 0f4h,al
 firmware:
         cmp ah,87h
         jne .chain
+        inc word [cs:calls]
         cmp byte [cs:nested],0
         je .fault_test
-        mov byte [cs:nested],0
+        dec byte [cs:nested]
+        jnz .chain
         push bp
         mov bp,sp
         test word [bp+6],200h      ; outer caller allowed interrupts
@@ -316,6 +334,7 @@ firmware:
         retf 2
 .chain: jmp far [cs:previous]
 
+calls dw 0
 entry dd 0
 previous dd 0
 packet:
@@ -331,9 +350,11 @@ nested db 0
 inner_packet: dd 2
         dw 0,inner_data
 inner_src_seg dw 0
-        dw 0,inner_result
+        dw 0
+inner_dst dw inner_result
 inner_dst_seg dw 0
 inner_data dw 0a55ah
 inner_result dw 0
+        times 61 db 0
 pattern times 8198 db 0
 readback times 8198 db 0

@@ -21,6 +21,9 @@ scratch     equ buffer_addr-scratch_len
 table_base  equ scratch-48              ; six BIOS segment descriptors
 block_limit equ 4096                    ; interrupt window every 4 KiB
 kib         dw  1024
+shared_len  equ 256
+shared_busy db  0
+shared_buf  db  shared_len dup (?)
 
 move_block proc near
         push    bx
@@ -38,6 +41,7 @@ move_block proc near
         xor     ax,ax
         mov     [bp+source+4],ax
         mov     [bp+target+4],ax
+        mov     [bp+use_buffer],al
         call    claim_pool
         jnc     read_packet
         cmp     bl,90h                  ; conventional moves need no EMB pool
@@ -89,7 +93,6 @@ lower_target:
         sbb     dx,0
 check_distance:
         mov     word ptr [bp+chunk_limit],block_limit
-        mov     byte ptr [bp+use_buffer],0
         cmp     dx,[bp+remaining+2]
         jb      overlap
         ja      disjoint
@@ -109,13 +112,26 @@ overlap:
         and     ax,0fffeh
         cmp     ax,scratch_len
         jae     set_limit
+        ; Claim with interrupts masked. A nested move keeps its own
+        ; stack scratch even if the outer BIOS call enables interrupts.
+        cmp     cs:shared_busy,0
+        jne     private_buffer
+        mov     cs:shared_busy,1
+        mov     byte ptr [bp+use_buffer],2
+        mov     ax,cs
+        mov     dx,offset shared_buf
+        mov     bx,shared_len
+        jmp     short buffer_ready
+private_buffer:
         inc     byte ptr [bp+use_buffer]
         mov     ax,ss
         lea     dx,[bp+scratch]
+        mov     bx,scratch_len
+buffer_ready:
         call    far_address
         mov     [bp+buffer_addr],ax
         mov     [bp+buffer_addr+2],dx
-        mov     ax,scratch_len
+        mov     ax,bx
 set_limit:
         mov     [bp+chunk_limit],ax
 direction:
@@ -179,6 +195,10 @@ move_failed:
         xor     ax,ax
 cleanup:
         cli
+        cmp     byte ptr [bp+use_buffer],2
+        jne     release_source
+        mov     cs:shared_busy,0
+release_source:
         mov     si,[bp+source+4]
         or      si,si
         jz      release_target
