@@ -198,7 +198,11 @@ PAGE
 	TEST    [AllocMethod],ALLOC_HIGH_FIRST OR ALLOC_HIGH_ONLY
 	JZ      ScanStart
 	CMP     [UMB_LINKED],0
-	JE      ScanStart
+	JNE     ScanUpper
+	TEST    [AllocMethod],ALLOC_HIGH_ONLY
+	JZ      ScanStart               ; high-first can use conventional memory
+	JMP     alloc_fail              ; no linked UMBs, alloc_max is zero
+ScanUpper:
 	MOV     AX,[UMB_HEAD]
 ScanStart:
 	CALL    Check_signature         ; ES <- AX, carry set if error

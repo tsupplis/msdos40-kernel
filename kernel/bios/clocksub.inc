@@ -33,7 +33,7 @@ date_error:				    ;
 time_verify:
 assume	ds:code,es:nothing
 	cmp	byte ptr bin_date_time+0,24H
-	ja	time_error
+	jae	time_error
 	cmp	byte ptr bin_date_time+1,59H
 	ja	time_error
 	cmp	byte ptr bin_date_time+2,59H
@@ -57,14 +57,14 @@ bv_loop:			;
 	mov	ah,al		;
 	and	ax,0f00fh	; 10's place in high ah, 1's in al
 	cmp	al,10		; is 1's place in range?
-	ja	bv_error	; jmp out of range
+	jae	bv_error	; jmp out of range
 	shr	ah,1		; swap nibbles
 	shr	ah,1		; ...
 	shr	ah,1		; ...
 	shr	ah,1		; ...
 	and	ah,0fh		; get rid of any erroneous bits
 	cmp	ah,10		; is 10's place in range
-	ja	bv_error	; jmp out of range
+	jae	bv_error	; jmp out of range
 	inc	bx		; next byte
 	dec	cx		;
 	jnz	bv_loop 	;

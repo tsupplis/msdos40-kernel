@@ -58,6 +58,7 @@ parent:
     mov ah,4ah
     int 21h
     jc fail
+    call check_unlinked
     call check_setdpb
     call check_drive_dpb
     call check_psp
@@ -495,6 +496,75 @@ vector_handler:
 fail:
     mov ax,4c01h
     int 21h
+
+; With no UMBs linked, upper-only has no eligible block. Upper-first
+; must still satisfy the same request from conventional memory.
+check_unlinked:
+    mov ax,5800h
+    int 21h
+    jc fail
+    push ax                     ; saved allocation strategy
+    mov ax,5802h
+    int 21h
+    jc fail
+    xor ah,ah
+    push ax                     ; saved link state
+    or al,al
+    jz .ready
+    xor bx,bx
+    mov ax,5803h
+    int 21h
+    jc fail
+.ready:
+    call .probe
+    pop di
+    pop bx
+    pushf
+    mov ax,5801h
+    int 21h
+    jc fail
+    or di,di
+    jz .restored
+    mov bx,di
+    mov ax,5803h
+    int 21h
+    jc fail
+.restored:
+    popf
+    jc fail
+    ret
+.probe:
+    mov bx,40h
+    mov ax,5801h
+    int 21h
+    jc .bad
+    mov bx,64
+    mov ah,48h
+    int 21h
+    jnc .bad
+    cmp ax,8
+    jne .bad
+    or bx,bx
+    jnz .bad
+    mov bx,80h
+    mov ax,5801h
+    int 21h
+    jc .bad
+    mov bx,64
+    mov ah,48h
+    int 21h
+    jc .bad
+    cmp ax,0a000h
+    jae .bad
+    mov es,ax
+    mov ah,49h
+    int 21h
+    push cs
+    pop es
+    ret
+.bad:
+    stc
+    ret
 
 ; 26h copies the caller's PSP and handle table. 55h also makes the child
 ; current and duplicates only inheritable handles. Use an expanded parent JFT.
