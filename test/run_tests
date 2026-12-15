@@ -3,7 +3,9 @@
 #
 #   test/run_tests --list               list the test cases
 #   test/run_tests <case>               run one case, e.g.  test/run_tests c_keyb
-#   test/run_tests --all                run up to three jobs (TEST_JOBS=1 for serial)
+#   test/run_tests --all                PCE and host checks, up to 10 jobs
+#   test/run_tests --all --no-qemu      explicitly select the default
+#   test/run_tests --all --qemu         also run up to 3 QEMU jobs in parallel
 #   test/run_tests path/to/file.bat     run any batch file
 #
 # A case is test/cases/<name>.bat, optionally with <name>.cfg (extra CONFIG.SYS lines).
@@ -16,7 +18,8 @@
 # A:\CR.TXT holds empty lines, to be used as input (< A:\CR.TXT) for "press any key" prompts.
 # Limits: only DOS-handle output is captured; BIOS or direct-screen output and key input
 # bypass CTTY, so interactive programs (select, fdisk menus) cannot be driven this way.
-# PCE is required; QEMU-only checks are skipped when qemu-system-i386 is absent.
+# PCE is required. Requested QEMU jobs skip if qemu-system-i386 is absent.
+# TEST_JOBS=1, 2 or 3 overrides both pools with a single overall limit.
 
 set -e
 cd "$(dirname "$0")/.."
@@ -25,8 +28,14 @@ WORK=${PCE_TEST_WORK:-test/work}
 
 list_cases() { for f in "$CASES"/*.bat; do basename "$f" .bat; done; }
 
+run_jobs() {
+  limit=$1
+  shift
+  printf '%s\n' "$@" | xargs -n 1 -P "$limit" "$PWD/test/run_tests" --regression-job "$suite"
+}
+
 case "${1:-}" in
-  ""|-h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  ""|-h|--help) sed -n '2,/^$/p' test/run_tests | sed 's/^# \{0,1\}//'; exit 0 ;;
   --list) list_cases; exit 0 ;;
   --regression-job)
     suite=$2
@@ -35,7 +44,7 @@ case "${1:-}" in
     mkdir "$PCE_TEST_WORK"
     case "$job" in
       check_gwbasic.ega|check_gwbasic.vga) export PCE_VIDEO=${job#*.}; set -- "$PWD/test/check_gwbasic" --pce ;;
-      check_screenedit|check_himem|check_install|check_memdisk|check_exe2bin|check_chkdsk|check_command|check_confview|check_setver|check_xcopy|check_keyb|check_nlsfunc|check_replace) set -- "$PWD/test/$job" ;;
+      check_screenedit|check_install|check_memdisk|check_exe2bin|check_chkdsk|check_command|check_confview|check_setver|check_xcopy|check_keyb|check_nlsfunc|check_replace) set -- "$PWD/test/$job" ;;
       check_*.*) set -- "$PWD/test/${job%.*}" "${job#*.}" ;;
       *)   set -- "$PWD/test/run_tests" "$job" ;;
     esac
@@ -52,25 +61,52 @@ case "${1:-}" in
     fi
     exit 0 ;;
   --all)
-    jobs=${TEST_JOBS:-3}
-    case "$jobs" in
-      1|2|3) ;;
+    case "$#:${2:-}" in
+      1:|2:--no-qemu) with_qemu=no ;;
+      2:--qemu) with_qemu=yes ;;
+      *) echo "usage: test/run_tests --all [--qemu | --no-qemu]" >&2; exit 2 ;;
+    esac
+    case "${TEST_JOBS:-}" in
+      ""|1|2|3) ;;
       *) echo "TEST_JOBS must be 1, 2 or 3" >&2; exit 2 ;;
     esac
     mkdir -p test/work
     suite=$(mktemp -d "$PWD/test/work/regression.XXXXXX")
-    # Schedule the independent disk layouts first; reboots within one layout
-    # share its disk and must observe the previous boot's writes.
-    set -- check_screenedit check_gwbasic.ega check_gwbasic.vga check_exe2bin check_chkdsk check_command check_confview check_setver check_xcopy check_keyb check_nlsfunc check_replace check_harddisks.fastopen check_install check_himem check_memdisk check_bootmenu.selection check_hma.high check_hma.near check_hma.far check_hma.umb check_hma.upperfallback check_hma.fragmented check_ems.active check_ems.low check_placement.tables check_dir32.near check_dir32.high check_fat16.high check_fat16.near \
-      check_ems.held check_ems.noxms check_ems.rollback check_ems.limcopyfail check_ems.ptfallback check_ems.umb check_ems.umbhigh check_ems.umbnone check_ems.umbprior \
-      check_ems.noems check_ems.noemshigh check_ems.ramhma check_ems.noemshma \
-      check_ems.ramrange check_ems.noemsrange check_ems.raminclude check_ems.emsonlyrange check_ems.framex \
-      check_ems.lim40 check_ems.memems check_ems.exestack check_ems.vcpi check_ems.vcpiram check_ems.novcpi check_ems.loadall check_ems.llfallback \
-      check_ems.winems check_ems.winram check_ems.winnoems check_ems.winpartial check_ems.gemcopyfail \
-      check_fat16.far check_fat16.umb check_harddisks.one check_harddisks.two check_harddisks.four check_harddisks.gap \
-      check_harddisks.extended check_harddisks.logical check_harddisks.limit check_harddisks.chains check_harddisks.primaries check_harddisks.mixed check_harddisks.format check_harddisks.fdisk check_ifs.low check_ifs.high check_edit.high check_edit.near check_edit.far $(list_cases)
+    # Keep reboots of the same disk in one job. HIMEM uses separate XT and AT images.
+    pce_jobs="check_screenedit check_gwbasic.ega check_gwbasic.vga check_exe2bin
+      check_chkdsk check_command check_setver check_xcopy check_keyb check_nlsfunc check_replace
+      check_harddisks.fastopen check_himem.xt check_bootmenu.selection check_placement.tables
+      check_hma.high check_hma.near check_hma.far check_hma.umb check_hma.upperfallback check_hma.fragmented
+      check_dir32.near check_dir32.high check_fat16.high check_fat16.near check_fat16.far check_fat16.umb
+      check_harddisks.one check_harddisks.two check_harddisks.four check_harddisks.gap
+      check_harddisks.extended check_harddisks.logical check_harddisks.limit check_harddisks.chains
+      check_harddisks.primaries check_harddisks.mixed check_harddisks.format check_harddisks.fdisk
+      check_ifs.low check_ifs.high check_edit.high check_edit.near check_edit.far $(list_cases)"
+    qemu_jobs=
+    if [ "$with_qemu" = yes ]; then
+      qemu_jobs="check_install check_himem.at check_memdisk check_confview check_ems.active check_ems.low
+        check_ems.held check_ems.noxms check_ems.rollback check_ems.limcopyfail check_ems.ptfallback
+        check_ems.umb check_ems.umbhigh check_ems.umbnone check_ems.umbprior
+        check_ems.noems check_ems.noemshigh check_ems.ramhma check_ems.noemshma
+        check_ems.ramrange check_ems.noemsrange check_ems.raminclude check_ems.emsonlyrange check_ems.framex
+        check_ems.lim40 check_ems.memems check_ems.exestack check_ems.vcpi check_ems.vcpiram
+        check_ems.novcpi check_ems.loadall check_ems.llfallback
+        check_ems.winems check_ems.winram check_ems.winnoems check_ems.winpartial check_ems.gemcopyfail"
+    else
+      echo "[runner] QEMU disabled. Use --all --qemu to include AT and 386 checks."
+    fi
+
+    # Job names are whitespace-separated. Preserve the explicit TEST_JOBS total cap.
+    set -- $pce_jobs $qemu_jobs
     status=0
-    printf '%s\n' "$@" | xargs -n 1 -P "$jobs" "$PWD/test/run_tests" --regression-job "$suite" || status=1
+    if [ -n "${TEST_JOBS:-}" ] || [ "$with_qemu" = no ]; then
+      run_jobs "${TEST_JOBS:-10}" "$@" || status=1
+    else
+      run_jobs 3 $qemu_jobs &
+      qemu_pid=$!
+      run_jobs 10 $pce_jobs || status=1
+      wait "$qemu_pid" || status=1
+    fi
     for job do
       echo "##### $job"
       if [ -f "$suite/$job/output" ]; then cat "$suite/$job/output"; fi

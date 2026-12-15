@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Boot the native HIMEM on PCE/XT and QEMU/AT."""
+import argparse
 import os
 import shutil
 import subprocess
@@ -8,13 +9,19 @@ from pathlib import Path
 
 from hmaprobe import install_probe
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("machine", choices=("xt", "at"), nargs="?", help="run only PCE (xt) or QEMU (at)")
+machine_filter = parser.parse_args().machine
+
 root = Path(__file__).resolve().parents[1]
 source = Path(os.environ.get("IMG", root / "media/msdos40-1440.img"))
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
-    for machine in ("xt", "at"):
+    for machine in ((machine_filter,) if machine_filter else ("xt", "at")):
         if machine == "at" and not shutil.which("qemu-system-i386"):
             print("SKIP HIMEM AT: qemu-system-i386 not found")
+            if machine_filter:
+                raise SystemExit(77)
             continue
         image = folder / (machine + ".img")
         shutil.copyfile(source, image)

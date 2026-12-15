@@ -89,10 +89,12 @@ Moving 8,196 bytes by one byte takes 66 BIOS calls, down from 514.
   The native driver is independently written under the repository's MIT
   license.
 
-The full regression (`test/run_tests --all`) includes `test/check_himem`.
-Run it directly after building the driver and full floppy for a focused check.
-The suite also runs `test/check_install` to install each release floppy with
-SELECT and verify HELP and HMA placement after booting the hard disk.
+The default regression (`test/run_tests --all`) runs the PCE checks from
+`test/check_himem xt`. Add `--qemu` to include `test/check_himem at` and
+`test/check_install`, which installs each release floppy with SELECT and
+verifies HELP and HMA placement after booting the hard disk.
+
+Run `test/check_himem` directly to check both machines after building the driver and full floppy.
 It boots scratch images on PCE (8086) and QEMU (486), checks discovery,
 compares the PCEHIMEM version and HMA response, and exercises both UMBS
 load orders. The AT tests verify physical wrap independently, exercise
