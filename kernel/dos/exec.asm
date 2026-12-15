@@ -512,6 +512,7 @@ exec_com_size:
 	PUSH	BX
 	invoke	AllocateBlock			; largest piece available as error
 	POP	BX			; get size of block...
+	JC	exec_no_memj
 	MOV	exec_load_block,AX
 	ADD	AX,10h			; increment for header
 	MOV	exec_dma,AX
