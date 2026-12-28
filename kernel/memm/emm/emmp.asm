@@ -149,7 +149,7 @@ extrn	EMM_savDI:word
 
 extrn	CurRegSetn:byte
 extrn	FRS_free:byte
-extrn	CurRegSet:dword
+extrn	CurRegSet:word
 extrn	FRS_array:word
 
 extrn	_regp:word

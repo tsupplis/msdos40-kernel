@@ -4,33 +4,41 @@ ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
 MSGDIR   ?= $(ROOT)/messages
 
+ASMINC   ?= $(ROOT)/asminc
+export EMU2_DRIVE_D = $(abspath $(ASMINC))
+export EMU2_DRIVE_E = $(abspath $(MSGDIR))
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
-MASM     = $(EMU2) $(SDKBIN)/masm.exe
-LINK     = $(EMU2) $(SDKBIN)/link.exe
-EXE2BIN  = $(EMU2) $(SDKBIN)/exe2bin.exe
-BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
+EMU2     ?= emu2
+MASM     ?= $(EMU2) $(SDKBIN)/masm.exe
+LINK     ?= $(EMU2) $(SDKBIN)/link.exe
+EXE2BIN  ?= $(EMU2) $(SDKBIN)/exe2bin.exe
+BUILDMSG ?= $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
+.DELETE_ON_ERROR:
+.NOTPARALLEL:
 .PHONY: all clean
 
 OBJS     = ansi.obj ioctl.obj ansiinit.obj parser.obj
-MSGS     = ansi.ctl
+MSGS     = $(addprefix ansi.,ctl cl1 cl2 cla)
 
 all: ansi.sys
 
-$(MSGS): ansi.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' ansi.skl > /dev/null
+$(MSGS): ansi.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) 'E:\$(COUNTRY)' ansi.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(wildcard *.inc)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+$(OBJS): %.obj: %.asm $(MSGS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
-ansi.sys: $(OBJS) ansi.lnk
+$(OBJS): ansi.inc ansivid.inc \
+        $(addprefix $(ASMINC)/,copyrigh.inc msgdcl.inc msgserv.asm mult.inc parse.asm psdata.inc struc.inc sysmsg.inc vector.inc versiona.inc)
+
+ansi.sys: $(OBJS) ansi.lnk $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) @ansi.lnk
 	$(EXE2BIN) ansi.exe ansi.sys
 	rm -f ansi.exe
 
 clean:
-	rm -f *.obj *.sys *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(OBJS) $(MSGS) ansi.exe ansi.sys ansi.map

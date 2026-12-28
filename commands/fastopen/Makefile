@@ -7,31 +7,39 @@ MSGDIR   ?= $(ROOT)/messages
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 OBJS     = fastopen.obj fastseek.obj fastinit.obj fastp.obj fastsm.obj
-MSGS     = fastopen.ctl fastopen.cla fastopen.cl1 fastopen.cl2
+MSGS     = $(addprefix fastopen.,ctl cl1 cl2 cla)
 
+ASM_INCS = fastsegs.inc \
+           $(addprefix $(ASMINC)/,copyrigh.inc dirent.inc dosmac.inc fastopen.inc \
+           filemode.inc msgdcl.inc msgserv.asm mult.inc parse.asm psdata.inc syscall.inc \
+           sysmsg.inc vector.inc version.inc versiona.inc)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: fastopen.exe
 
-$(MSGS): fastopen.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' fastopen.skl > /dev/null
+$(MSGS): fastopen.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+        $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' fastopen.skl > /dev/null
 
-%.obj: %.asm $(MSGS)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-fastopen.exe: helptest.obj $(OBJS) fastopen.lnk
+fastopen.exe: helptest.obj $(OBJS) fastopen.lnk Makefile $(SDKBIN)/link.exe
 	$(LINK) @fastopen.lnk
 
 clean:
-	rm -f *.obj *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(OBJS) helptest.obj $(MSGS) showhelp.skl showhelp.cl1 fastopen.exe fastopen.map
 
 HELP_TOPIC = FASTOPEN
 HELP_SEG = CSEG_INIT

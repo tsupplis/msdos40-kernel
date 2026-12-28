@@ -89,21 +89,18 @@ Moving 8,196 bytes by one byte takes 66 BIOS calls, down from 514.
   The native driver is independently written under the repository's MIT
   license.
 
-The default regression (`test/run_tests --all`) runs the PCE checks from
-`test/check_himem xt`. Add `--qemu` to include `test/check_himem at` and
-`test/check_install`, which installs each release floppy with SELECT and
-verifies HELP and HMA placement after booting the hard disk.
+Run `make regression` for the XT and AT coverage. The [XT test](../../tests/test_pce_himem)
+checks discovery and the PCEHIMEM version and HMA response. The
+[286 test](../../tests/test_pce_himem_at) checks both UMBS load orders,
+physical A20 wrap, nested holds, busy controller handling, HMA ownership,
+RAMDRIVE conflicts, BIOS block moves and DOS placement. It compares available
+conventional memory on otherwise identical low and high boots.
+The [installation test](../../tests/test_pce_install) runs SELECT on a
+scratch disk and checks HELP and DOS placement after reboot.
 
-Run `test/check_himem` directly to check both machines after building the driver and full floppy.
-It boots scratch images on PCE (8086) and QEMU (486), checks discovery,
-compares the PCEHIMEM version and HMA response, and exercises both UMBS
-load orders. The AT tests verify physical wrap independently, exercise
-nested and mixed holds, and simulate a busy controller before and after
-the gate data write. HMA tests cover exclusive ownership,
-legacy signatures, BIOS block-move state preservation, a 1 MiB fallback
-boot and actual kernel placement. With 4 MiB on the QEMU 486, the test
-COM received 24,256 more conventional bytes with `DOS=HIGH` than with
-the same driver loaded low and DOS in conventional memory.
+The same target runs a [32 MiB machine](../../tests/test_qemu_himem)
+to verify the XMS driver's 24-bit limit. The machine needs more address
+space than a 286 provides.
 
 The one-off 80386 regression passed all 23 AT cases on DOSBox-X 2026.10.01
 with `core=normal`, `cputype=386` and the full release floppy. A guest
@@ -128,7 +125,7 @@ After reservation, HIMEM reports zero through that BIOS call.
 
 | Driver and mode | Observation on the QEMU 486 with 8 MiB |
 | --- | --- |
-| RAMDRIVE /E and VDISK /E | Load an XMS manager first. Each instance allocates its own block. Conventional mode needs no manager. RAMDRIVE /A uses EMS. VDISK /X requires a DOS-reserved EMS page. |
+| RAMDRIVE /E | Load an XMS manager first. Each instance allocates its own block. Conventional mode needs no manager. RAMDRIVE /A uses EMS. |
 | SMARTDRV | An IDE cache uses XMS by default or EMS with /A. The track buffer stays in conventional memory and fits within one physical 64 KiB DMA page. |
 | EMM386 | Load HIMEM first. EMM386 allocates and locks its EMS and monitor backing through XMS, including when a previous client has already claimed the pool. Without an XMS manager EMM386 declines to install. |
 | XMAEM and XMA2EMS | XMAEM sizes its backing memory through INT 15h/88h. XMA2EMS has an XMA adapter path and can reduce the BIOS memory report. The test machine lacked a supported system unit and adapter, so neither installed. |

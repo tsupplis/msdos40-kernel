@@ -2,26 +2,28 @@
 
 ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
-MSGDIR   ?= $(ROOT)/messages
 
+ASMINC   ?= $(ROOT)/asminc
+export EMU2_DRIVE_D = $(abspath $(ASMINC))
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
-MASM     = $(EMU2) $(SDKBIN)/masm.exe
-LINK     = $(EMU2) $(SDKBIN)/link.exe
-EXE2BIN  = $(EMU2) $(SDKBIN)/exe2bin.exe
-BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
+EMU2     ?= emu2
+MASM     ?= $(EMU2) $(SDKBIN)/masm.exe
+LINK     ?= $(EMU2) $(SDKBIN)/link.exe
+EXE2BIN  ?= $(EMU2) $(SDKBIN)/exe2bin.exe
 
-COUNTRY  = usa-ms
-
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: country.sys
 
-mkcntry.obj: mkcntry.asm mkcntry.inc
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+mkcntry.obj: mkcntry.asm Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
-mkcntry.exe: mkcntry.obj
+mkcntry.obj: mkcntry.inc \
+        $(ASMINC)/copyrigh.inc
+
+mkcntry.exe: mkcntry.obj $(SDKBIN)/link.exe
 	$(LINK) 'mkcntry;'
 
 # mkcntry.exe writes country.sys into the current directory
@@ -29,4 +31,4 @@ country.sys: mkcntry.exe
 	$(EMU2) mkcntry.exe
 
 clean:
-	rm -f *.obj *.sys *.exe *.map *.lst
+	rm -f mkcntry.obj mkcntry.exe country.sys

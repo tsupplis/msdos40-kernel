@@ -4,5 +4,5 @@ _MSGRET.OBJ+
 _PARSE.OBJ+helptest.obj
 REPLACE
 NUL
-C:\mapper\mapper.lib+
-C:\sdk\lib\comsubs.lib /STACK:31620;
+E:\mapper.lib+
+F:\comsubs.lib+F:\slibce.lib /STACK:31620;

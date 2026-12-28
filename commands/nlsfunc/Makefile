@@ -7,31 +7,38 @@ MSGDIR   ?= $(ROOT)/messages
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 OBJS     = nlsfunc.obj nlsparm.obj
-MSGS     = nlsfunc.ctl nlsfunc.cla nlsfunc.cl1 nlsfunc.cl2
+MSGS     = $(addprefix nlsfunc.,ctl cl1 cl2 cla)
 
+ASM_INCS = doesmac.inc funcdbcs.inc funcparm.inc msg2nls.inc \
+           $(addprefix $(ASMINC)/,copyrigh.inc devsym.inc doscntry.inc msgserv.asm mult.inc \
+           parse.asm psdata.inc sf.inc struc.inc sysmsg.inc versiona.inc)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: nlsfunc.exe
 
-$(MSGS): nlsfunc.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' nlsfunc.skl > /dev/null
+$(MSGS): nlsfunc.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+        $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' nlsfunc.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-nlsfunc.exe: helptest.obj $(OBJS)
+nlsfunc.exe: helptest.obj $(OBJS) Makefile $(SDKBIN)/link.exe
 	$(LINK) 'nlsfunc.obj+nlsparm.obj+helptest.obj,nlsfunc.exe;'
 
 clean:
-	rm -f *.obj *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(OBJS) helptest.obj $(MSGS) showhelp.skl showhelp.cl1 nlsfunc.exe
 
 HELP_TOPIC = NLSFUNC
 HELP_SEG = NLS_INIT_CODE

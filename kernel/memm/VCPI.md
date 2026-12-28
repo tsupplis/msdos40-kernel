@@ -106,7 +106,7 @@ particular return code from it.
    slot, and executes `IRETD`. Execution resumes at the supplied DOS
    `CS:EIP` with **IF clear**. Re-enable interrupts before calling DOS.
 
-The [guest client](../../test/vcpi.asm) is a runnable example: it supplies
+The [guest client](../../tests/common/vcpi.asm) is a runnable example: it supplies
 its own tables and stack, maps an allocated page, calls the protected-mode
 allocator, returns to DOS, and repeats using the same client TSS.
 
@@ -141,10 +141,10 @@ covering INT 67h.
 | [init.asm](memm/init.asm), [emm.asm](memm/emm.asm) | Parse the options and route `DEh` without changing ordinary LIM dispatch. PIC notifications must reach the monitor before V86 interrupt reflection. |
 | [vcpi.asm](memm/vcpi.asm) | V86 and far-call entry points, shared PTEs, descriptor handoff, subpage ownership and relocated IRQ gates. |
 | [allocmem.asm](memm/allocmem.asm), [emmfunct.c](emm/emmfunct.c) | Acquire the backing and maintain LIM's whole-frame free list. A VCPI-owned frame must never simultaneously appear on that list. |
-| [tabdef.asm](memm/tabdef.asm), [vdmsel.inc](memm/vdmsel.inc) | Monitor descriptors and IDT storage. The low mappings must cover code, data and stack throughout both CR3 changes. |
+| [tabdef.asm](memm/tabdef.asm), [vdmsel.inc](vdmsel.inc) | Monitor descriptors and IDT storage. The low mappings must cover code, data and stack throughout both CR3 changes. |
 
 From the repository root, run `make` to refresh the distribution image,
-then run `test/check_ems` with one of these arguments:
+then run `tests/test_qemu_ems` with one of these arguments:
 
 | Test | What it checks on a QEMU 486 |
 |---|---|

@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Check SORT output byte for byte for redirected DOS handles."""
+from pathlib import Path
+
+from common.dos import run, scratch
+
+root = Path(__file__).resolve().parents[1]
+cases = {
+    "empty": (b"", b""),
+    "noeol": (b"b\r\na", b"a\r\nb\r\n"),
+    "one": (b"x", b"x\r\n"),
+    "blank": (b"b\r\n\r\na\r\n", b"\r\na\r\nb\r\n"),
+    "ctrlz": (b"b\r\na\x1aignored", b"a\r\nb\r\n"),
+}
+# Moving the last record to the front used to require a second copy of it.
+a = b"a" * 31000
+z = b"z" * 31000
+cases["long"] = (z + b"\r\n" + a, a + b"\r\n" + z + b"\r\n")
+
+with scratch() as tmp:
+    folder = Path(tmp)
+    for name, (source, expected) in cases.items():
+        result = run(root / "commands/sort/sort.exe", folder, stdin=source)
+        if result.returncode or result.stdout != expected:
+            raise SystemExit(f"Incorrect SORT output for {name}: status {result.returncode}, "
+                             f"stdout {result.stdout[:80]!r}, stderr {result.stderr[:80]!r}")
+        print("PASS", name)

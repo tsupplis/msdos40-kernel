@@ -7,34 +7,40 @@ MSGDIR   ?= $(ROOT)/messages
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 EXE2BIN  = $(EMU2) $(SDKBIN)/exe2bin.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 OBJS     = assgmain.obj assgparm.obj
-MSGS     = assign.ctl assign.cla assign.cl1 assign.cl2
+MSGS     = $(addprefix assign.,ctl cl1 cl2 cla)
 
+ASM_INCS = assgmsg.inc assgparm.inc \
+           $(addprefix $(ASMINC)/,copyrigh.inc curdir.inc msgdcl.inc msgserv.asm mult.inc \
+           parse.asm pdb.inc psdata.inc sysmsg.inc sysvar.inc version.inc versiona.inc)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: assign.com
 
-$(MSGS): assign.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' assign.skl > /dev/null
+$(MSGS): assign.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' assign.skl > /dev/null
 
-%.obj: %.asm $(MSGS)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-assign.com: helptest.obj $(OBJS)
+assign.com: helptest.obj $(OBJS) Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) 'assgmain.obj+assgparm.obj+helptest.obj,assign.exe;'
 	$(EXE2BIN) assign.exe assign.com
 	rm -f assign.exe
 
 clean:
-	rm -f *.obj *.com *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(OBJS) helptest.obj $(MSGS) showhelp.skl showhelp.cl1 assign.exe assign.com
 
 HELP_TOPIC = ASSIGN
 HELP_SEG = code

@@ -3,5 +3,5 @@ attrib+
 _parse+
 _msgret+helptest.obj
 attrib
-nul;
+nul,F:\slibce.lib;
 

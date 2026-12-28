@@ -16,17 +16,18 @@ DBOF     ?= $(EMU2) $(SDKBIN)/dbof.exe
 
 COUNTRY  = usa-ms
 
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: msboot.bin bootsec.bin $(ASMINC)/boot.inc
 
-boot.cl1: boot.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(NOSRVBLD) boot.skl 'C:\messages\$(COUNTRY).msg' > /dev/null
+boot.cl1: boot.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/nosrvbld.exe
+	EMU2_DRIVE_D='$(abspath $(MSGDIR))' $(NOSRVBLD) boot.skl 'D:\$(COUNTRY).msg' > /dev/null
 
-msboot.obj: msboot.asm boot.cl1
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+msboot.obj: msboot.asm boot.cl1 $(ASMINC)/version.inc $(SDKBIN)/masm.exe Makefile
+	EMU2_DRIVE_D='$(abspath $(ASMINC))' $(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
-msboot.bin: msboot.obj
+msboot.bin: msboot.obj $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) 'msboot.obj,msboot.exe;'
 	$(EXE2BIN) msboot.exe msboot.bin
 	rm -f msboot.exe
@@ -34,12 +35,12 @@ msboot.bin: msboot.obj
 bootsec.bin: msboot.bin
 	dd if=msboot.bin of=bootsec.bin bs=1 skip=31744 count=512 2>/dev/null
 
-boot.inc: msboot.bin
+boot.inc: msboot.bin $(SDKBIN)/dbof.exe
 	$(DBOF) msboot.bin boot.inc 7c00 200
 
 $(ASMINC)/boot.inc: boot.inc
 	cp boot.inc $(ASMINC)/boot.inc
 
 clean:
-	rm -f *.obj *.bin *.exe *.inc *.cl1 *.map *.lst
+	rm -f msboot.obj msboot.bin bootsec.bin msboot.exe boot.inc boot.cl1 msboot.map msboot.lst
 	rm -f $(ASMINC)/boot.inc

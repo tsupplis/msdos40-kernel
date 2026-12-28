@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Check DEBUG commands and mapping more than 256 pages under EMM386."""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from common.guest import command, scratch
+
+root = Path(__file__).resolve().parents[1]
+with scratch() as work:
+    folder = Path(work)
+    boot = folder / "boot.img"
+    disk = folder / "full.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    subprocess.run(["mcopy", "-o", "-i", boot, root / "commands/debug/debug.com",
+                    "::DEBUG.COM"], check=True)
+    subprocess.run(["mformat", "-C", "-f", "1440", "-c", "1", "-i", disk, "::"], check=True)
+
+    def put(image, name, data):
+        source = folder / name
+        source.write_bytes(data)
+        subprocess.run(["mcopy", "-o", "-i", image, source, "::"], check=True)
+
+    put(boot, "done.com", bytes.fromhex("ba f4 00 b8 10 00 ef f4"))
+    put(boot, "config.sys", b"DEVICE=HIMEM.SYS\r\nDEVICE=EMM386.SYS 6144 ON\r\n")
+    put(boot, "ems.scr", b"xa 101\r\nxs\r\nxm 100 0 1\r\nxd 1\r\nxs\r\nq\r\n")
+    put(boot, "autoexec.bat", b"@echo off\r\nmode com1:9600,n,8,1\r\nctty com1\r\ndebug <ems.scr\r\ndone\r\n")
+    serial = folder / "serial.log"
+    guest = subprocess.run(command(boot, disk, memory=16, serial=f"file:{serial}", debug_exit=True), timeout=45)
+    output = serial.read_bytes()
+    assert guest.returncode == 33, output
+    assert b"Logical page 0100 mapped to physical page 00" in output, output
+    assert b"0101 pages allocated" in output and b"deallocated" in output, output
+    counts = re.findall(rb"([0-9A-F]+) of a total +([0-9A-F]+) EMS handles", output)
+    assert len(counts) == 2 and counts[0][1] == counts[1][1] and int(counts[0][0], 16) == int(counts[1][0], 16) + 1, output
+print("PASS DEBUG mapping with EMM386")

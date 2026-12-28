@@ -3,18 +3,19 @@ ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
-MASM     = $(EMU2) $(SDKBIN)/masm.exe
-LINK     = $(EMU2) $(SDKBIN)/link.exe
-EXE2BIN  = $(EMU2) $(SDKBIN)/exe2bin.exe
+EMU2     ?= emu2
+MASM     ?= $(EMU2) $(SDKBIN)/masm.exe
+LINK     ?= $(EMU2) $(SDKBIN)/link.exe
+EXE2BIN  ?= $(EMU2) $(SDKBIN)/exe2bin.exe
 
+.DELETE_ON_ERROR:
 .PHONY: all clean
 all: umbs.sys
 
-umbs.obj: umbs.asm
-	@echo | $(MASM) -Mx -t '$<,$@;'
+umbs.obj: umbs.asm Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t '$<,$@;' </dev/null
 
-umbs.sys: umbs.obj
+umbs.sys: umbs.obj $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) 'umbs.obj,umbs.exe,nul;'
 	$(EXE2BIN) umbs.exe umbs.sys
 

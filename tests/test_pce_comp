@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""COMP's localized parse diagnostic uses the DOS message service absent in emu2."""
+import os
+from pathlib import Path
+import subprocess
+
+from common.pcecfg import command_image, scratch
+
+root = Path(__file__).resolve().parents[1]
+with scratch() as tmp:
+    boot = Path(tmp) / "source.img"
+    command_image(boot, "comp")
+    batch = Path(tmp) / "comp.bat"
+    batch.write_text("echo x>b:\\x\necho y>b:\\y\ncomp /N=oops b:\\x b:\\y\n")
+    output = subprocess.check_output([root / "tests/common/run_pce", batch], env=dict(os.environ, IMG=str(boot)))
+    if b"Parameter format not correct" not in output:
+        raise SystemExit(f"COMP /N=oops: {output!r}")
+    print("PASS COMP parse diagnostic")

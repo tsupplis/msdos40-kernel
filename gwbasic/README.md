@@ -14,11 +14,11 @@ The interpreter sources follow TK Chia's `tkchia/devel` at [1432e385](https://co
 
 When an assembler symbol conflicts with a MASM reserved word, prefix the symbol with `GW_`: `CALL GW_PUSHF` calls the BASIC routine, while `PUSHF` is still the processor instruction. Keep BASIC keywords unchanged; for example, `R2 NAME,GW_NAME` pairs the `NAME` token with its renamed handler.
 
-Run `make gwbasic` at the repository root. On the full DOS floppy, type `GWBASIC` for the editor or `GWBASIC DEMO.BAS` to run a file. Type `SYSTEM` to return to DOS. On the host, run `emu2 gwbasic/gwbasic.exe`. Run `make -C gwbasic check` for the emu2 regressions.
+Run `make gwbasic` at the repository root. On the full DOS floppy, type `GWBASIC` for the editor or `GWBASIC DEMO.BAS` to run a file. Type `SYSTEM` to return to DOS. On the host, run `emu2 gwbasic/gwbasic.exe`. Run `make -C gwbasic test` for the emu2 regressions.
 
 The shared language regressions adapt cases from `cpm86-msbasic/tests`. They check arithmetic, strings, arrays, error recovery, DOS files and program editing. If `gwbasic/gwbasic.ref` is present, the emu2 check runs the same cases with the reference interpreter in a separate directory. The PCE suite runs them against the executable on the full DOS floppy.
 
-With the 3.23 reference present, `make check` also exchanges ASCII, tokenized and protected programs, sequential data, random records and BSAVE blocks in both directions. The check covers the shared language subset. The suite checks matching physical file lengths. The directory commands and `TIMER` keyword use the 3.23 token values. Their implementation draws on TK Chia's GWBASICA updates.
+With the 3.23 reference present, `make -C gwbasic test` also exchanges ASCII, tokenized and protected programs, sequential data, random records and BSAVE blocks in both directions. The check covers the shared language subset. The suite checks matching physical file lengths. The directory commands and `TIMER` keyword use the 3.23 token values. Their implementation draws on TK Chia's GWBASICA updates.
 
 ### GW-BASIC 3.23 compatibility work
 

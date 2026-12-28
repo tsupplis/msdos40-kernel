@@ -3,13 +3,15 @@
 ROOT     ?= $(CURDIR)/..
 SDKBIN   ?= $(ROOT)/sdk/bin
 
+ASMINC   ?= $(ROOT)/asminc
+export EMU2_DRIVE_D = $(abspath $(ASMINC))
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
-MASM     = $(EMU2) $(SDKBIN)/masm.exe
-LIB      = $(EMU2) $(SDKBIN)/lib.exe
+EMU2     ?= emu2
+MASM     ?= $(EMU2) $(SDKBIN)/masm.exe
+LIB      ?= $(EMU2) $(SDKBIN)/lib.exe
 
-AFLAGS   = -Mx -t -I. -I'C:\asminc'
+AFLAGS   = -Mx -t -I. -I'D:\'
 
 OBJS = chdir.obj getver.obj f_first.obj set_tod.obj \
        write.obj beep.obj mkdir.obj exit.obj delete.obj getcntry.obj \
@@ -23,20 +25,21 @@ OBJS = chdir.obj getver.obj f_first.obj set_tod.obj \
        qfileinf.obj scurpos.obj scrollup.obj wchstra.obj scntry.obj \
        setfsinf.obj gmachmod.obj
 
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: mapper.lib
 
-%.obj: %.asm macros.inc
-	@echo | $(MASM) $(AFLAGS) '$<,$@;'
+$(OBJS): %.obj: %.asm macros.inc $(SDKBIN)/masm.exe Makefile
+	$(MASM) $(AFLAGS) '$<,$@;' </dev/null
 
 f_first.obj f_close.obj f_next.obj: find.inc
-charin.obj: kbd.inc
-qfsinfo.obj: error.inc
+charin.obj flushbuf.obj kbdgstat.obj kbdsstat.obj: kbd.inc
+qfsinfo.obj setfsinf.obj: error.inc
 sighand.obj: msc.inc
 getmsg.obj: messages.inc
 
-mapper.lib: $(OBJS)
+mapper.lib: $(OBJS) $(SDKBIN)/lib.exe
 	rm -f mapper.lib mapper.bak mapper.lst mapper.lbr
 	@printf "mapper.lib\r\ny\r\n" > mapper.lbr
 	@for obj in $(OBJS); do \
@@ -51,4 +54,4 @@ mapper.lib: $(OBJS)
 	rm -f mapper.lbr
 
 clean:
-	rm -f *.obj *.lib *.bak *.lst *.map mapper.lbr
+	rm -f $(OBJS) mapper.lib mapper.bak mapper.lst mapper.map mapper.lbr

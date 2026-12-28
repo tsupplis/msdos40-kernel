@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Run individual GW-BASIC inventory probes in isolated PCE sessions."""
+import concurrent.futures
+import os
+from pathlib import Path
+import shutil
+import sys
+import time
+
+from common.pcecfg import scratch
+
+from common.console import console
+
+from common.gwaudit import (audit, audit_parser, cases, command_inputs, direct, editor, editor_cases,
+                            group_results, grouped, prepare_group, put, read, share_cases, streams, switches)
+
+
+def editor_result(guest, case, deadline):
+    guest.expect("READY\nOk", anywhere=True)
+    special = {"ret": "Return", "space": "Space", "ctrl-ret": "+Ctrl Return -Ctrl",
+               "shift-tab": "+Shift Tab -Shift", "ctrl-b": "+Ctrl b -Ctrl", "ctrl-g": "+Ctrl g -Ctrl"}
+    for part in editor[case].split("|"):
+        if part in special or part in ("left", "right", "up", "down", "insert", "delete",
+                                       "backspace", "esc", "tab", "home", "end"):
+            guest.key(special.get(part, part))
+        else:
+            for c in part:
+                guest.key("+Shift " + c.lower() + " -Shift" if c.isupper() else ("Space" if c == " " else c))
+    data = guest.capture(deadline, cycles=2000000, cursor=True)[:3840:2].decode("cp437")
+    rows = "\n".join(data[i:i+80].rstrip() for i in range(0, len(data), 80)).rstrip()
+    return {"screen": rows, "cursor": list((guest.folder / "cursor.bin").read_bytes())}
+
+
+def prepare_case(n, version, drive, folder):
+    body = cases[n].split("~")
+    program = ['10 OPEN "RESULT.TXT" FOR OUTPUT AS #1:ON ERROR GOTO 10000']
+    program.extend(f"{100+i*10} {line}" for i, line in enumerate(body))
+    program.extend(['9800 PRINT #1,"DONE":CLOSE:SYSTEM',
+                    '10000 PRINT #1,"ERROR";ERR;ERL:CLOSE:SYSTEM'])
+    if n in editor:
+        program = ['10 KEY OFF:CLS:PRINT "READY":END']
+    put(drive, folder, "CASE.BAS", "\n".join(program) + "\n")
+    control = direct.get(n, {70: 'A,17', 72: 'ABC', 81: 'one, two', 120: '203',
+                             151: 'CONT', 146: 'EXIT'}.get(n, ''))
+    put(drive, folder, "IN.TXT", control + "\nSYSTEM\n")
+    exe = version
+    invocation = exe if n in direct else exe + " CASE.BAS"
+    if n in switches and switches[n]:
+        invocation += " " + switches[n]
+    if n in direct or n in streams or n in (39, 84, 146, 151, 236):
+        invocation += " <IN.TXT"
+    if n in direct or n in streams or n in switches:
+        invocation += " >>CAPTURE.OUT" if n == 279 else " >CAPTURE.OUT"
+    if n in editor:
+        invocation = version + " CASE.BAS"
+    if n == 279:
+        put(drive, folder, "CAPTURE.OUT", "PREFIX\n")
+    put(drive, folder, "RUN.BAT", f"@echo off\nb:\n{invocation}\necho FINISHED > DONE.TXT\necho AUDIT-DONE\n")
+
+
+def run_batch(ids, version, template, data):
+    with scratch() as tmp:
+        folder = Path(tmp)
+        boot = folder / "boot.img"
+        drive = folder / "b.img"
+        shared = [n for n in ids if n in grouped]
+        results = {}
+        for case in ([None] if shared else []) + [n for n in ids if n not in grouped]:
+            shutil.copyfile(template, boot)
+            shutil.copyfile(data, drive)
+            if case is None:
+                prepare_group(shared, folder, drive)
+                put(drive, folder, "RUN.BAT", f"@echo off\nb:\n{version} P0.BAS\necho FINISHED > DONE.TXT\necho AUDIT-DONE\n")
+            else:
+                prepare_case(case, version, drive, folder)
+            put(boot, folder, "AUTOEXEC.BAT", "@echo off\necho AUDIT READY\nb:\\run.bat\n")
+            with console(folder) as guest:
+                deadline = time.monotonic() + 90
+                if case in editor:
+                    results[case] = editor_result(guest, case, deadline)
+                else:
+                    guest.expect("AUDIT-DONE", anywhere=True)
+            if case not in editor and (read(drive, "DONE.TXT") or "").strip() != "FINISHED":
+                raise RuntimeError(f"{version}: probe {case or shared} did not return to DOS")
+            if case is None:
+                results.update(zip(shared, group_results(shared, drive, "GROUP.OUT")))
+                continue
+            if case not in editor:
+                results[case] = {name: value for name in
+                                 ("RESULT.TXT", "VALUE.OUT", "CLEAR.OUT", "LIST.OUT", "CAPTURE.OUT")
+                                 if (value := read(drive, name)) is not None}
+            output = (folder / "par1.out").read_bytes()
+            if output or case == 393:
+                results[case]["LPT"] = output.hex()
+        return [results[n] for n in ids]
+
+
+def main():
+    parser = audit_parser(__doc__)
+    parser.add_argument("--jobs", default=1, type=int, help="concurrent DOS guests (maximum two)")
+    args = parser.parse_args()
+    available = cases.keys() - editor_cases - share_cases - command_inputs.keys() - {45, 46, 231, 232}
+    ids = args.ids or sorted(available)
+    if set(ids) - available:
+        parser.error("select an ID supported by individual probes")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+
+    def run(ids, folder, template, data):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(args.jobs, 2)) as pool:
+            return tuple(pool.map(lambda version: run_batch(ids, version, template, data),
+                                  ("ref", "exe")))
+
+    return audit(parser, args, ids, "PCE", run, adapter=os.environ.get("PCE_VIDEO", "vga"))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2,8 +2,8 @@ gshare+
 gshare2+
 sharesr+
 sharelnk+
-C:\common\nibdos.obj+
-C:\common\const2.obj+
-C:\common\msdata.obj+
-C:\common\msdosme.obj+helptest.obj
+D:\nibdos.obj+
+D:\const2.obj+
+D:\msdata.obj+
+D:\msdosme.obj+helptest.obj
 share,share.map /m;

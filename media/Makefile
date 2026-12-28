@@ -1,5 +1,6 @@
 .DELETE_ON_ERROR:
 ROOT ?= $(CURDIR)/..
+MFORMAT ?= mformat
 
 # Volume label "MSDOS.401": DOS keeps the dot in a label, mtools cannot write that
 # form, so the 11 bytes are patched in place. Two copies exist: the root directory
@@ -17,14 +18,16 @@ MSDOS   = $(ROOT)/kernel/dos/msdos.sys
 COMMAND = $(ROOT)/commands/command/command.com
 
 # External commands (everything under commands/ except command.com and select).
-# Listed explicitly: a wildcard would be empty on a clean tree.
-CMDS = append assign attrib backup chkdsk comp confview debug diskcomp diskcopy edlin \
-       exe2bin fastopen fc fdisk find format graftabl graphics help \
-       join keyb label deltree move loadfix mem mode more nlsfunc print recover replace restore \
-       setver share sort subst sys tree xcopy
-CMD_FILES = $(ROOT)/edit/edit.exe $(foreach c,$(CMDS),$(firstword $(wildcard $(ROOT)/commands/$(c)/$(c).com $(ROOT)/commands/$(c)/$(c).exe) $(ROOT)/commands/$(c)/$(c).exe))
+# Preserve disk order and use only the declared format of each deliverable.
+CMDS = append.exe assign.com attrib.exe backup.com chkdsk.com comp.com confview.exe \
+       debug.com diskcomp.com diskcopy.com edlin.com exe2bin.exe fastopen.exe fc.exe \
+       fdisk.exe find.exe format.com graftabl.com graphics.com help.com join.exe \
+       keyb.com label.com deltree.exe move.exe loadfix.com mem.exe mode.com more.com \
+       nlsfunc.exe print.com recover.com replace.exe restore.com setver.com share.exe \
+       sort.exe subst.exe sys.com tree.com xcopy.exe
+CMD_FILES = $(ROOT)/edit/edit.exe $(foreach c,$(CMDS),$(ROOT)/commands/$(basename $(c))/$(c))
 
-# Rest of the cpy.bat list. kernel/vdisk/vdisk.sys is built but not distributed.
+# Rest of the cpy.bat list.
 SELECT_FILES = $(addprefix $(ROOT)/commands/select/,select.exe select.com select.dat select.prt select.hlp)
 EXTRA_FILES  = $(ROOT)/commands/graphics/graphics.pro $(SELECT_FILES) \
                $(ROOT)/kernel/ansi/ansi.sys \
@@ -46,12 +49,17 @@ EXTRA_FILES  = $(ROOT)/commands/graphics/graphics.pro $(SELECT_FILES) \
 
 FULL_FILES = $(ROOT)/gwbasic/gwbasic.exe
 
-SDK = $(ROOT)/sdk
+SDK ?= $(ROOT)/sdk
 DEV_BIN = $(addprefix $(SDK)/bin/,cl.exe c1.exe c2.exe c3.exe cl.err c1.err c23.err \
           masm.exe link.exe lib.exe nmake.exe tools.ini) \
           $(ROOT)/commands/debug/debug.com $(ROOT)/commands/exe2bin/exe2bin.exe $(ROOT)/edit/edit.exe $(FULL_FILES)
 DEV_LIB = $(addprefix $(SDK)/lib/,slibce.lib slibfp.lib em.lib)
-DEV_HEADERS = $(wildcard $(SDK)/include/*.h $(SDK)/include/sys/*.h)
+# A missing SDK header must fail the build, even with an existing image.
+DEV_HEADERS = $(addprefix $(SDK)/include/,assert.h bios.h conio.h ctype.h direct.h \
+              dos.h errno.h fcntl.h float.h graph.h io.h limits.h malloc.h math.h \
+              memory.h process.h search.h setjmp.h share.h signal.h stdarg.h stddef.h \
+              stdio.h stdlib.h string.h time.h varargs.h sys/locking.h sys/stat.h \
+              sys/timeb.h sys/types.h sys/utime.h)
 DEV_EXAMPLES = $(addprefix $(SDK)/examples/,c/Makefile c/hello.c asm/Makefile asm/hello.asm)
 
 # The four 360 KB file groups also define the two 720 KB volumes.
@@ -75,10 +83,6 @@ LICENSE_FILES = $(ROOT)/LICENSE.md $(ROOT)/kernel/himem/LICENSE.md $(ROOT)/edit/
 copy_licenses = mcopy -t -i $@.tmp $(ROOT)/LICENSE.md ::MSDOS.LIC; \
                 mcopy -t -i $@.tmp $(ROOT)/kernel/himem/LICENSE.md ::HIMEM.LIC; \
                 mcopy -t -i $@.tmp $(ROOT)/edit/LICENSE.md ::EDIT.LIC
-
-# Names expected on the finished full image (used by "make check")
-EXPECTED = MSDOS.LIC HIMEM.LIC EDIT.LIC DOSHELP.HLP IO.SYS MSDOS.SYS COMMAND.COM CONFIG.SYS AUTOEXEC.BAT \
-           $(shell echo $(notdir $(CMD_FILES) $(EXTRA_FILES) $(FULL_FILES)) | tr 'a-z' 'A-Z')
 
 .PHONY: all clean check dist force-images
 
@@ -124,7 +128,7 @@ msdos40-360-1.img: ROOT_SECTOR := 5
 
 $(SYSTEM):
 	rm -f $@.tmp
-	mformat -f $(SIZE) -C $(if $(BOOT),-B $(BOOTSEC)) -i $@.tmp ::
+	$(MFORMAT) -f $(SIZE) -C $(if $(BOOT),-B $(BOOTSEC)) -i $@.tmp ::
 	@if test "$(BOOT)" = yes; then set -e; \
 	  mcopy -i $@.tmp $(IO_SYS) ::IO.SYS; mattrib -i $@.tmp +s +h +r ::IO.SYS; \
 	  mcopy -i $@.tmp $(MSDOS) ::MSDOS.SYS; mattrib -i $@.tmp +s +h +r ::MSDOS.SYS; \
@@ -145,21 +149,8 @@ $(SYSTEM):
 	rm -f $@.txt
 	mv $@.tmp $@
 
-# Every expected file must be on the full image, with an upper-case 8.3 name
-check: msdos40-1440.img
-	@mdir -b -i msdos40-1440.img -a :: | tr 'a-z' 'A-Z' | sed 's/^:*\///' > .listing.tmp; \
-	missing=0; \
-	for n in $(EXPECTED); do \
-	  grep -qx "$$n" .listing.tmp || { echo "missing on image: $$n"; missing=1; }; \
-	done; \
-	lower=`mdir -b -i msdos40-1440.img -a :: | grep '[a-z]' | wc -l`; \
-	rm -f .listing.tmp; \
-	[ $$lower -eq 0 ] || { echo "lower-case names on image: $$lower"; missing=1; }; \
-	[ $$missing -eq 0 ] && echo "check: all expected files present on msdos40-1440.img"; \
-	exit $$missing
-
 clean:
-	rm -f *.img $(DIST_ZIPS) $(addsuffix .tmp,$(DIST_ZIPS)) .listing.tmp crlf.tmp *.img.tmp *.img.txt
+	rm -f $(IMAGES) $(DIST_ZIPS) $(addsuffix .tmp,$(IMAGES) $(DIST_ZIPS)) $(addsuffix .txt,$(SYSTEM))
 
 DEV4 = $(DEV_LIB) $(DEV_HEADERS) $(DEV_EXAMPLES)
 $(eval $(call volume,msdos40_dev-1440.img,1440,$(DEV_BIN) $(DEV4)))
@@ -174,7 +165,7 @@ $(DEV_FIRST): $(LICENSE_FILES) $(SDK)/env.bat
 
 $(DEVELOPER):
 	rm -f $@.tmp
-	mformat -C -f $(SIZE) -v MSDOS40DEV -i $@.tmp ::
+	$(MFORMAT) -C -f $(SIZE) -v MSDOS40DEV -i $@.tmp ::
 	@if test "$(SETUP)" = yes; then set -e; \
 	  $(copy_licenses); \
 	  mcopy -t -i $@.tmp $(SDK)/env.bat ::ENV.BAT; \
@@ -187,3 +178,58 @@ $(DEVELOPER):
 	  n=$$(basename "$$f" | tr a-z A-Z); mcopy -i $@.tmp "$$f" ::$$dir/$$n; \
 	done
 	mv $@.tmp $@
+
+# Test inputs are independent of the lists and transformations used above.
+IMAGE_CHECKS = $(addprefix check-,$(IMAGES))
+.PHONY: $(IMAGE_CHECKS)
+check: $(IMAGE_CHECKS)
+
+$(IMAGE_CHECKS): check-%: % tests/files.txt
+	@echo "Checking $<"
+	@set -e; mkdir -p tests/work; work=$$(mktemp -d tests/work/check.XXXXXX); \
+	trap 'rm -rf "$$work"' EXIT; \
+	case $< in msdos40_dev-*) edition=dev;; *) edition=sys;; esac; \
+	case $< in \
+	  *-1440.img)  size=1440; groups=1234;; \
+	  *-720-1.img) size=720; groups=12;; \
+	  *-720-2.img) size=720; groups=34;; \
+	  *-360-*.img) size=360; groups=$(lastword $(subst -, ,$(basename $<)));; \
+	esac; \
+	test "$$(wc -c < $<)" -eq $$((size * 1024)) || { echo "$< has the wrong size"; exit 1; }; \
+	awk -v ed=$$edition -v groups=$$groups \
+	  '$$1 == ed && index(groups, $$2) { print $$3, $$4, $$5 }' tests/files.txt > "$$work/files"; \
+	mdir -b -s -a -i $< :: > "$$work/listing"; \
+	awk 'NR == FNR { expected["::/" $$1] = 1; next } \
+	     /\/$$/ { next } \
+	     !($$0 in expected) { print "$< unexpected:", $$0; bad=1 } \
+	     { delete expected[$$0] } \
+	     END { for (file in expected) { print "$< missing:", file; bad=1 } exit bad }' \
+	  "$$work/files" "$$work/listing"; \
+	while read -r name file format; do \
+	  case $$file in \
+	    media/*) src=$${file#media/};; sdk/*) src=$(SDK)/$${file#sdk/};; *) src=$(ROOT)/$$file;; \
+	  esac; \
+	  if test -n "$$format"; then \
+	    awk '{ sub(/\r$$/,""); print $$0 "\r" }' "$$src" > "$$work/text"; \
+	    if test "$$format" = DOS; then printf '\032' >> "$$work/text"; fi; \
+	    src=$$work/text; \
+	  fi; \
+	  mcopy -i $< "::$$name" - > "$$work/actual"; \
+	  cmp "$$src" "$$work/actual" || { echo "$< $$name differs from $$file"; exit 1; }; \
+	done < "$$work/files"
+
+# mformat rewrites the BPB and serial number. Compare the jump, OEM ID, boot
+# code and signature, both labels, and the first two protected root entries.
+check:
+	@set -e; work=$$(mktemp -d tests/work/boot.XXXXXX); trap 'rm -rf "$$work"' EXIT; \
+	{ dd if=$(BOOTSEC) bs=1 count=11; printf '%-11s' MSDOS.401; dd if=$(BOOTSEC) bs=1 skip=54; \
+	  for name in 'IO      SYS' 'MSDOS   SYS'; do \
+	    printf '%s\047' "$$name"; dd if=/dev/zero bs=10 count=1; \
+	  done; printf '%-11s\010' MSDOS.401; } > "$$work/expected" 2>/dev/null; \
+	for disk in msdos40-1440.img:19 msdos40-720-1.img:7 msdos40-360-1.img:5; do \
+	  image=$${disk%:*}; root=$$(($${disk#*:} * 512)); \
+	  { dd if=$$image bs=1 count=11; dd if=$$image bs=1 skip=43 count=469; \
+	    for slot in 0 1; do dd if=$$image bs=1 skip=$$((root + slot * 32)) count=22; done; \
+	    dd if=$$image bs=1 skip=$$((root + 64)) count=12; } > "$$work/actual" 2>/dev/null; \
+	  cmp "$$work/expected" "$$work/actual" || { echo "$$image boot sector or root entries differ"; exit 1; }; \
+	done

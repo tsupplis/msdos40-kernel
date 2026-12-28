@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Verify executable placement, raw arguments, PATH search and child exit status."""
+from pathlib import Path
+import os
+import struct
+import subprocess
+
+from common.pcecfg import command_image, scratch, work_dir
+
+root = Path(__file__).resolve().parents[1]
+work = work_dir()
+with scratch(work) as tmp:
+    folder = Path(tmp)
+    image = folder / "source.img"
+    command_image(image, "loadfix", overlay="LOADFIX.COM")
+    probe = folder / "lfprobe.com"
+    subprocess.run(["nasm", "-f", "bin", root / "tests/common/lfprobe.asm", "-o", probe], check=True)
+    for source, name in [(probe, "lfprobe.com"), (root / "pce/pcehimem.sys", "himem.sys")]:
+        subprocess.run(["mcopy", "-o", "-i", image, source, "::" + name], check=True)
+    # A real one-page MZ executable that exits with ERRORLEVEL 19.
+    exe = folder / "mzprobe.exe"
+    header = struct.pack("<14H", 0x5a4d, 37, 1, 0, 2, 16, 16, 0, 0x100,
+                         0, 0, 0, 0x1c, 0)
+    exe.write_bytes(header.ljust(32, bytes(1)) + bytes.fromhex("b8134ccd21"))
+    subprocess.run(["mcopy", "-o", "-i", image, exe, "::mzprobe.exe"], check=True)
+    batch = folder / "check.bat"
+    batch.write_text(r"""lfprobe CONTROL
+echo.
+md b:\bin
+copy a:\lfprobe.com b:\bin\probe.com
+path b:\bin
+loadfix probe first  "two words"
+if errorlevel 38 echo FAILED
+if not errorlevel 37 echo FAILED
+echo.
+loadfix b:\bin\probe.com
+if not errorlevel 37 echo FAILED
+echo.
+copy a:\lfprobe.com b:\bin\sample.bat
+loadfix b:\bin\sample.bat
+if errorlevel 2 echo FAILED
+if not errorlevel 1 echo FAILED
+loadfix mzprobe
+if errorlevel 20 echo FAILED
+if not errorlevel 19 echo FAILED
+loadfix b:\absent
+if not errorlevel 1 echo FAILED
+lfprobe AFTER
+echo.
+""")
+    # With the shell high, ordinary children start below 64 KiB. Check the
+    # control both before and after LOADFIX reserves that address range.
+    batch.with_suffix(".cfg").write_text("dos=high,umb\ndevice=himem.sys\n"
+                                         "shellhigh=command.com /p /e:160\n")
+    output = subprocess.check_output([root / "tests/run_tests", batch],
+                                     env=dict(os.environ, IMG=str(image))).decode("cp437")
+    assert "FAILED" not in output and "Program not found" in output, output
+    assert 'PSP HIGH first  "two words"' in output and "PSP HIGH\n" in output, output
+    assert "PSP LOW CONTROL" in output and "PSP LOW AFTER" in output, output
+    print("PASS LOADFIX shell high", flush=True)

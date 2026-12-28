@@ -5,13 +5,15 @@
 #   make <dir>        build one top-level directory (e.g. make kernel)
 #   make clean        clean every directory
 #   make dist         package system and developer floppies, GWBASIC and EDIT
-#   make check        build everything, then verify the full image content
+#   make check        verify the build, tools, generators and disks without Python
+#   make test         run fast host and emu2 smoke tests
+#   make regression   verify the build and run changed functional tests
 #   make run          build and boot the floppy image in PCE
-#   make tools-check  smoke-test the vintage tools under emu2
 
 SUBDIRS = messages boot common mapper kernel commands edit gwbasic media
 
-.PHONY: all clean foundation run msdos dist check tools-check $(SUBDIRS)
+.PHONY: all clean foundation run msdos dist check check-build check-tools tools-check $(SUBDIRS)
+.PHONY: test regression
 
 all: $(SUBDIRS)
 
@@ -21,14 +23,14 @@ $(SUBDIRS):
 	$(MAKE) -C $@
 
 # Ordering between directories (also correct under make -j)
-boot:     messages
-common:   messages boot
-kernel:   messages boot common mapper
-commands: messages common mapper
+boot common: messages
+kernel:   messages common
+commands: messages boot common mapper
 media:    boot kernel commands edit gwbasic
 
 # clean: one clean-<dir> target per directory
-CLEAN_SUBDIRS = $(addprefix clean-,$(SUBDIRS))
+CLEAN_SUBDIRS = $(addprefix clean-,$(SUBDIRS) sdk)
+.PHONY: $(CLEAN_SUBDIRS)
 
 clean: $(CLEAN_SUBDIRS)
 
@@ -39,18 +41,90 @@ $(CLEAN_SUBDIRS): clean-%:
 dist: boot kernel commands edit gwbasic
 	$(MAKE) -C media dist
 
-check: all
-	$(MAKE) -C gwbasic check
-	$(MAKE) -C media check
-ifneq ($(wildcard gwbasic/gwbasic.ref),)
-	./test/check_gwaudit --quick --check
-	./test/check_gwaudit --editor --check
-	./test/check_gwaudit --share --check
-	./test/check_gwega
-endif
+# Only dispatchers may descend into other components. Check both the source
+# of the rules and the expanded production recipes, including packaging.
+LEAVES = boot/Makefile common/Makefile common/*.mk mapper/Makefile messages/Makefile \
+         edit/Makefile gwbasic/Makefile media/Makefile commands/*/Makefile \
+         $(filter-out kernel/display/Makefile kernel/printer/Makefile kernel/memm/Makefile,\
+           $(wildcard kernel/*/Makefile kernel/*/*/Makefile))
 
-tools-check:
-	$(MAKE) -C sdk tools-check
+check-build: all
+	@awk '/^[[:space:]]*#/ { next } \
+	    /[$$][(]MAKE[)]|[[:space:]](g?make)[[:space:]]+-C/ || \
+	    (FILENAME == "common/Makefile" && /kernel\/dos/) || \
+	    (FILENAME == "kernel/memm/emm/Makefile" && /\.\.\/memm\//) \
+	    { print FILENAME ":" FNR ": invalid component dependency", $$0; bad=1 } \
+	    END { exit bad }' $(LEAVES)
+	@# A prerequisite need not appear in a recipe. Include the files Make
+	@# visits for production goals, excluding unrelated test and clean rules.
+	@plan=$$(LC_ALL=C $(MAKE) -Bn --debug=v all dist 2>&1) || { echo "$$plan"; exit 1; }; \
+	printf '%s\n' "$$plan" | awk '/Circular .* dropped|(^|[ \/])python[0-9.]* |\.py([^[:alnum:]_]|$$)|(^|[^[:alnum:]_.-])tests?\// \
+	    { print "Invalid production dependency:", $$0; exit 1 }'
+	@# Each output must be current, then go stale with just the indicated input.
+	@set -e; for probe in \
+	    "boot $(CURDIR)/asminc/version.inc msboot.obj" \
+	    "common msdos.cl3 msdosme.obj" \
+	    "mapper kbd.inc kbdgstat.obj" \
+	    "kernel/dos $(CURDIR)/asminc/dossym.inc alloc.obj" \
+	    "kernel/bios stkinit.inc sysinit1.obj" \
+	    "kernel/memm/emm ../page.inc emmp.obj" \
+	    "commands/command comequ.asm command1.obj" \
+	    "commands/sys $(CURDIR)/asminc/boot.inc sys1.obj" \
+	    "commands/backup $(CURDIR)/sdk/lib/comsubs.lib backup.com"; do \
+	  set -- $$probe; \
+	  $(MAKE) -q -C "$$1" ROOT="$(CURDIR)" "$$3" || { echo "Stale output $$1/$$3"; exit 1; }; \
+	  status=0; $(MAKE) -q -C "$$1" ROOT="$(CURDIR)" -W "$$2" "$$3" || status=$$?; \
+	  test "$$status" = 1 || { echo "Missing dependency $$1/$$3 on $$2"; exit 1; }; \
+	done
+	@# An implicit rule can disappear if its input is absent. Existing
+	@# outputs must still report the missing path. Never remove real inputs.
+	@set -e; for probe in "kernel/dos msdos.sys COMMON" "kernel/bios fcbsizes.inc KDOS" \
+	    "common msdos.cl1 MSGDIR" "mapper kbdgstat.obj SDKBIN" \
+	    "gwbasic math.obj SDK" "kernel/himem a20.obj SDKBIN"; do \
+	  set -- $$probe; status=0; \
+	  log=$$($(MAKE) -q -C "$$1" "$$3"=missing-input "$$2" 2>&1) || status=$$?; \
+	  case "$$status:$$log" in 2:*missing-input/*) ;; \
+	    *) echo "$$1/$$2 did not reject missing $$3 inputs: $$log"; exit 1;; \
+	  esac; \
+	done
+
+check: check-build check-tools
+	$(MAKE) -C messages check
+	$(MAKE) -C kernel/bios check
+	$(MAKE) -C media check
+
+check-tools:
+	$(MAKE) -C sdk check
+
+# Preserve the old spelling for existing callers.
+tools-check: check-tools
+
+test:
+	$(MAKE) -C messages test
+	$(MAKE) -C commands sort comp exe2bin
+	./tests/test_emu2_sort
+	./tests/test_emu2_comp
+	./tests/test_emu2_exe2bin
+
+# The component owns the test recipes and builds its fixtures before hashing.
+# Record success only after the complete component test target returns.
+define component_test
+	$(MAKE) -C $(1) test-build
+	@set -e; stamp=tests/work/passed/$(1); mkdir -p tests/work/passed; \
+	row=$$(python3 tests/common/inputs.py $(1)); key=$${row#* }; \
+	if test "$$key" = reuse; then \
+	  echo "[runner] REUSE $(1)"; \
+	else \
+	  rm -f "$$stamp"; $(MAKE) -C $(1) test; \
+	  if test "$$key" != -; then echo "$$key" > "$$stamp"; fi; \
+	fi
+endef
+
+regression: check
+	$(MAKE) -C messages test
+	$(call component_test,edit)
+	$(call component_test,gwbasic)
+	TEST_REUSE=1 ./tests/run_tests --all --qemu
 
 run msdos: all
 	./msdos

@@ -13,5 +13,5 @@ rtfile	   +
 rtfile1    +
 _parse	   +
 _msgret+helptest.obj
-restore.exe,,C:\mapper\mapper + C:\sdk\lib\comsubs;
+restore.exe,,E:\mapper + F:\comsubs + F:\slibce;
 

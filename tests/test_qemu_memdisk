@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Exercise EMM386-backed memory disks."""
+from pathlib import Path
+import subprocess
+
+from common.guest import command, scratch
+
+from common.memdisk import boot, ems, hold, image, native, prepare, put, ram, root, smart
+
+cases = [
+    ("SMARTDRV multi-track EMS", [native, ems, smart + " /A"], "e chs", True),
+    ("SMARTDRV EMS", [native, ems, hold, smart + " /A"], "e", True),
+    ("SMARTDRV EMS resize packet lengths", [native, ems, "device=smartdrv.sys 256 /A"], "s", True),
+    ("RAMDRIVE EMS", [native, ems, ram + " /A"], "p", False),
+    ("RAMDRIVE EMS absolute I/O", [native, ems, "device=ramdrive.sys 173 /A"], "ramio", False),
+    ("RAMDRIVE EMS page-frame I/O and partial transfer counts", [native, ems, ram + " /A"], "ramframe", False),
+    ("RAMDRIVE failed EMS format", [native, ems, "device=ramfail.sys", ram + " /A"], "a", False),
+]
+
+
+def run(folder, bootdisk, disk, geometry, data):
+    for name in ("ramframe.com", "ramfail.sys"):
+        put(bootdisk, folder / name)
+    guest = command(bootdisk, debug_exit=True)
+    if disk:
+        chs = "cyls=32,heads=16,secs=63,bios-chs-trans=none"
+        if geometry == (7, 255, 17):
+            chs += ",lcyls=7,lheads=255,lsecs=17"
+        guest += ["-drive", f"file={disk},format=raw,if=none,id=hard",
+                  "-device", "ide-hd,drive=hard," + chs]
+    if data:
+        guest += ["-drive", f"file={data},format=raw,if=floppy,index=1"]
+    status = subprocess.run(guest, timeout=20).returncode
+    if status != 33:
+        raise RuntimeError(f"Memory disk probe failed: {status}")
+
+
+with scratch() as tmp:
+    folder = Path(tmp)
+    if subprocess.check_output(["mtype", "-i", image, "::EMM386.SYS"]) != (
+            root / "kernel/memm/memm/emm386.sys").read_bytes():
+        raise SystemExit(f"{image}: stale emm386.sys")
+    prepare(folder, [Path(__file__).parent / "common" / name for name in ("ramframe.com", "ramfail.sys")])
+    for args in cases:
+        print("Testing", args[0], flush=True)
+        boot(folder, run, *args)

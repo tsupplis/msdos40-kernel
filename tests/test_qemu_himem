@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""A real 32 MiB address space must still respect the XMS driver's 24-bit limit."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+from common.guest import command, scratch
+
+root = Path(__file__).resolve().parents[1]
+with scratch() as tmp:
+    folder = Path(tmp)
+    boot = folder / "boot.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    if subprocess.check_output(["mtype", "-i", boot, "::HIMEM.SYS"]) != (root / "kernel/himem/himem.sys").read_bytes():
+        raise SystemExit("Stale HIMEM.SYS on boot image")
+    probe = folder / "xmsemb.com"
+    subprocess.run(["nasm", "-f", "bin", root / "tests/common/xmsemb.asm", "-o", probe], check=True)
+    config, batch = folder / "config.sys", folder / "autoexec.bat"
+    config.write_bytes(b"FILES=20\r\nDEVICE=HIMEM.SYS\r\n")
+    batch.write_bytes(b"@echo off\r\nxmsemb c\r\n")
+    subprocess.run(["mcopy", "-o", "-i", boot, config, batch, probe, "::"], check=True)
+    guest = subprocess.run(command(boot, memory=32, debug_exit=True, snapshot=True), timeout=30)
+    if guest.returncode != 33:
+        raise SystemExit(f"Unexpected XMS address limit status {guest.returncode}")
+    print("PASS 24-bit XMS address ceiling on a 32 MiB machine")

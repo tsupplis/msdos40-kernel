@@ -40,4 +40,4 @@ initdeb+
 mapdma
 emm386.exe
 emm386.map/m
-C:\kernel\memm\emm\emmlib.lib
+D:\emmlib.lib

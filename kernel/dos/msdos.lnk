@@ -1,11 +1,11 @@
-C:\common\nibdos.obj +
-C:\common\const2.obj +
-C:\common\msdata.obj +
-C:\common\mstable.obj +
+D:\nibdos.obj +
+D:\const2.obj +
+D:\msdata.obj +
+D:\mstable.obj +
 msdisp.obj +
 mscode.obj +
 win386.obj +
-C:\common\msdosme.obj +
+D:\msdosme.obj +
 misc.obj +
 getset.obj +
 parse.obj +

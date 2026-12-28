@@ -9,17 +9,21 @@ SDKBIN   ?= $(ROOT)/sdk/bin
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
-MASM     = $(EMU2) $(SDKBIN)/masm.exe
-LINK     = $(EMU2) $(SDKBIN)/link.exe
-CL       = $(EMU2) $(SDKBIN)/cl.exe
+EMU2     ?= emu2
+MASM     ?= $(EMU2) $(SDKBIN)/masm.exe
+LINK     ?= $(EMU2) $(SDKBIN)/link.exe
+CL       ?= $(EMU2) $(abspath $(SDKBIN))/cl.exe
 
 # HIFLAG = -DNOHIMEM turns high memory allocation off (as upstream)
 HIFLAG   = -DNOHIMEM
 AFLAGS   = -Mx -t -DI386 -DNoBugMode $(HIFLAG)
-AINC     = -I. -I'C:\kernel\memm\emm'
+EMMDIR   ?= ../emm
+export EMU2_DRIVE_D = $(abspath $(EMMDIR))
+AINC     = -I. -I.. -I'D:\'
 
-.PHONY: all clean emmlib
+.DELETE_ON_ERROR:
+.NOTPARALLEL:
+.PHONY: all clean
 
 AOBJS    = memm386.obj elimfunc.obj emm.obj vcpi.obj emmmes.obj emminit.obj memmonf.obj \
            init.obj m_state.obj rom_srch.obj ppage.obj allocmem.obj umb.obj inittab.obj \
@@ -30,30 +34,37 @@ AOBJS    = memm386.obj elimfunc.obj emm.obj vcpi.obj emmmes.obj emminit.obj memm
            initdeb.obj
 OBJS     = $(AOBJS) mapdma.obj
 
-INCS     = $(wildcard *.inc *.equ) ../emm/emmdef.inc
+INCS     = ascii_sm.equ disp.inc dma.inc driver.equ elim.inc emm386.inc instr386.inc \
+           kbd.inc loadall.inc mach_id.inc memm_msg.inc pic_def.equ romstruc.equ \
+           romxbios.equ $(EMMDIR)/emmdef.inc \
+           ../vdmseg.inc ../vdmsel.inc ../page.inc ../desc.inc ../vm386.inc ../oemdep.inc
 
-all: emm386.sys
+all: emm386.sys emm386.map
 
-# EMMLIB.LIB is built by the sibling directory
-../emm/emmlib.lib:
-	$(MAKE) -C ../emm
-
-$(AOBJS): %.obj: %.asm $(INCS)
-	@echo | $(MASM) $(AFLAGS) $(AINC) '$<,$@;' || { rm -f $@; exit 1; }
+$(AOBJS): %.obj: %.asm $(INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) $(AFLAGS) $(AINC) '$<,$@;' </dev/null
 
 init.obj memm386.obj: driver.str
 
 # The driver uses only the tokenizer, never the COM utility's UI.
 memmonf.obj: AFLAGS += -DTOKEN_ONLY
-memmonf.obj: Makefile
 
-mapdma.obj: mapdma.c ../emm/emm.h
-	$(CL) /ASw /G2 /Oat /Gs /Ze /Zl /Fc /c /Fo$@ $< -- PATH='C:\sdk\bin' || { rm -f $@; exit 1; }
+# Preserve the relative include in the original /Fc listing even with an
+# external EMMDIR. Only the published header is visible beside this source.
+mapdma.obj: mapdma.c $(EMMDIR)/emm.h Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+	mkdir -p build/src build/emm
+	cp $< build/src/
+	cp $(EMMDIR)/emm.h build/emm/
+	cd build/src && EMU2_DRIVE_E='$(abspath $(SDKBIN))' $(CL) /ASw /G2 /Oat /Gs /Ze /Zl /Fc /c /Fo$@ $< -- PATH='E:\'
+	mv build/src/mapdma.cod build/src/$@ .
+	rm -f build/src/mapdma.c build/emm/emm.h
 
-emm386.sys: $(OBJS) ../emm/emmlib.lib emm386.lnk
+# The EMS tests use the monitor addresses from the matching link map.
+emm386.sys emm386.map: $(OBJS) $(EMMDIR)/emmlib.lib emm386.lnk $(SDKBIN)/link.exe
 	$(LINK) /NOI @emm386.lnk
 	rm -f emm386.sys
 	mv emm386.exe emm386.sys
 
 clean:
-	rm -f *.obj *.sys *.exe *.map *.lst *.bak
+	rm -f $(OBJS) mapdma.cod emm386.sys emm386.exe emm386.map emm386.lst emm386.bak
+	rm -f build/src/mapdma.c build/emm/emm.h build/src/mapdma.cod build/src/mapdma.obj

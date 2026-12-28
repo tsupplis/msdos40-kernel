@@ -34,4 +34,4 @@ the active override or the native build banner, 4.01N.
 SETVER.COM uses a private INT 2Fh service to update the resident kernel word
 `SessionVersion`. INT 21h/AH=30h returns an active override before consulting
 the filename rule. Zero selects native reporting.
-[Service interface](../asminc/setver.inc) · [Version query](dos/getset.asm) · [Regression test](../test/check_setver)
+[Service interface](../asminc/setver.inc) · [Version query](dos/getset.asm) · [Regression test](../tests/test_pce_setver)

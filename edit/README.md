@@ -53,7 +53,12 @@ fragmentation and space needed for the next edit.
 | emu2 file-test input | Largest complete load | First refused |
 | --- | ---: | ---: |
 | 78 bytes + CRLF per line | 450,480 bytes | 450,560 bytes |
-| 1,022 bytes + CRLF per line | 575,488 bytes | 576,512 bytes |
+| 1,022 bytes + CRLF per line | 581,632 bytes | 582,656 bytes |
+
+These are measurements of the file-test executable, which omits the keyboard
+loop and links separate diagnostic objects for allocation and file failures.
+The tests exercise wrapping through cursor movement and verify undo history
+by undoing edits through the same interface as the keyboard loop.
 
 The production executable passed an interactive edit, find and save on a
 144,025-byte file under DOS 4.01N in PCE with 640 KiB.
@@ -61,9 +66,9 @@ The production executable passed an interactive edit, find and save on a
 | Check (from repository root) | Coverage |
 | --- | --- |
 | `make -C edit test` | File loading, allocation failures, streaming saves, replacement and rollback |
-| `test/check_cmdhelp` | Command help against the shared viewer |
-| `test/check_edit` | Command-line editing in PCE |
-| `test/check_screenedit` | Full-floppy boot, BIOS keyboard and display, saved bytes on a scratch FAT floppy |
+| `tests/test_emu2_cmdhelp` | Command help against the shared viewer |
+| `tests/test_pce_edit` | Command-line editing in PCE |
+| `tests/test_pce_screenedit` | Full-floppy boot, BIOS keyboard and display, saved bytes on a scratch FAT floppy |
 
 The PCE checks use `pce-ibmpc` from PATH. Set `PCE_HEADLESS` to a headless
 executable if the default build requires a desktop session.
@@ -81,7 +86,7 @@ Keep DOS startup, help, file handling, BIOS console and platform settings local.
 - **File transactions.** `openDocument` switches row tables after a complete load.
   Open fingerprints bytes before newline conversion. Save fingerprints the
   temporary copy and checks the renamed original before commit. Tests inject
-  rename failures and inspect recovery files. [docfile.c](docfile.c), [fsave.c](fsave.c), [test-save.py](test-save.py)
+  rename failures and inspect recovery files. [docfile.c](docfile.c), [fsave.c](fsave.c), [test_emu2_save.py](tests/test_emu2_save.py)
 - **Keyboard and display.** For XT selection bugs, inspect the scan code, ASCII
   byte and shift flags in `editorReadKey`. For wrap bugs, trace byte offsets
   through `editorRefreshScreen` (one tab spans up to eight cells). For stale

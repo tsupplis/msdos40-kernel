@@ -1,0 +1,143 @@
+# Edition, 360 KB volume, exact DOS path, input relative to root, text encoding.
+# The 720 KB sets pair volumes 1+2 and 3+4. The 1440 KB disks contain all four.
+# Binary is the default. DOS text ends in Ctrl-Z, CRLF text has no terminator.
+sys 1 IO.SYS kernel/bios/io.sys
+sys 1 MSDOS.SYS kernel/dos/msdos.sys
+sys 1 COMMAND.COM commands/command/command.com
+sys 1 MSDOS.LIC LICENSE.md DOS
+sys 1 HIMEM.LIC kernel/himem/LICENSE.md DOS
+sys 1 EDIT.LIC edit/LICENSE.md DOS
+sys 1 DOSHELP.HLP doshelp/doshelp.hlp DOS
+sys 1 CONFIG.SYS media/config.sys DOS
+sys 1 AUTOEXEC.BAT media/autoexec.bat DOS
+sys 1 EDIT.EXE edit/edit.exe
+sys 1 APPEND.EXE commands/append/append.exe
+sys 1 ASSIGN.COM commands/assign/assign.com
+sys 1 ATTRIB.EXE commands/attrib/attrib.exe
+sys 1 BACKUP.COM commands/backup/backup.com
+sys 1 CHKDSK.COM commands/chkdsk/chkdsk.com
+sys 1 DEBUG.COM commands/debug/debug.com
+sys 1 DISKCOMP.COM commands/diskcomp/diskcomp.com
+sys 1 DISKCOPY.COM commands/diskcopy/diskcopy.com
+
+sys 2 COMP.COM commands/comp/comp.com
+sys 2 EDLIN.COM commands/edlin/edlin.com
+sys 2 EXE2BIN.EXE commands/exe2bin/exe2bin.exe
+sys 2 FASTOPEN.EXE commands/fastopen/fastopen.exe
+sys 2 FC.EXE commands/fc/fc.exe
+sys 2 FDISK.EXE commands/fdisk/fdisk.exe
+sys 2 FIND.EXE commands/find/find.exe
+sys 2 FORMAT.COM commands/format/format.com
+sys 2 GRAFTABL.COM commands/graftabl/graftabl.com
+sys 2 GRAPHICS.COM commands/graphics/graphics.com
+sys 2 HELP.COM commands/help/help.com
+sys 2 JOIN.EXE commands/join/join.exe
+sys 2 KEYB.COM commands/keyb/keyb.com
+sys 2 LABEL.COM commands/label/label.com
+sys 2 DELTREE.EXE commands/deltree/deltree.exe
+sys 2 MOVE.EXE commands/move/move.exe
+sys 2 LOADFIX.COM commands/loadfix/loadfix.com
+sys 2 MEM.EXE commands/mem/mem.exe
+sys 2 MODE.COM commands/mode/mode.com
+sys 2 MORE.COM commands/more/more.com
+sys 2 NLSFUNC.EXE commands/nlsfunc/nlsfunc.exe
+sys 2 PRINT.COM commands/print/print.com
+sys 2 RECOVER.COM commands/recover/recover.com
+
+sys 3 REPLACE.EXE commands/replace/replace.exe
+sys 3 RESTORE.COM commands/restore/restore.com
+sys 3 SETVER.COM commands/setver/setver.com
+sys 3 SHARE.EXE commands/share/share.exe
+sys 3 SORT.EXE commands/sort/sort.exe
+sys 3 SUBST.EXE commands/subst/subst.exe
+sys 3 SYS.COM commands/sys/sys.com
+sys 3 TREE.COM commands/tree/tree.com
+sys 3 XCOPY.EXE commands/xcopy/xcopy.exe
+sys 3 SELECT.EXE commands/select/select.exe
+sys 3 SELECT.COM commands/select/select.com
+sys 3 SELECT.DAT commands/select/select.dat
+sys 3 SELECT.PRT commands/select/select.prt CRLF
+sys 3 SELECT.HLP commands/select/select.hlp
+sys 3 GRAPHICS.PRO commands/graphics/graphics.pro CRLF
+sys 3 ANSI.SYS kernel/ansi/ansi.sys
+sys 3 COUNTRY.SYS kernel/country/country.sys
+sys 3 DISPLAY.SYS kernel/display/display.sys
+
+sys 4 CONFVIEW.EXE commands/confview/confview.exe
+sys 4 EGA.CPI kernel/display/ega/ega.cpi
+sys 4 LCD.CPI kernel/display/lcd/lcd.cpi
+sys 4 KEYBOARD.SYS kernel/keyboard/keyboard.sys
+sys 4 PRINTER.SYS kernel/printer/printer.sys
+sys 4 4201.CPI kernel/printer/4201/4201.cpi
+sys 4 4208.CPI kernel/printer/4208/4208.cpi
+sys 4 5202.CPI kernel/printer/5202/5202.cpi
+sys 4 SMARTDRV.SYS kernel/smartdrv/smartdrv.sys
+sys 4 RAMDRIVE.SYS kernel/ramdrive/ramdrive.sys
+sys 4 DRIVER.SYS kernel/driver/driver.sys
+sys 4 EMM386.SYS kernel/memm/memm/emm386.sys
+sys 4 HIMEM.SYS kernel/himem/himem.sys
+sys 4 UMBS.SYS kernel/umbs/umbs.sys
+sys 4 GWBASIC.EXE gwbasic/gwbasic.exe
+
+dev 1 MSDOS.LIC LICENSE.md DOS
+dev 1 HIMEM.LIC kernel/himem/LICENSE.md DOS
+dev 1 EDIT.LIC edit/LICENSE.md DOS
+dev 1 ENV.BAT sdk/env.bat DOS
+dev 1 BIN/CL.EXE sdk/bin/cl.exe
+dev 1 BIN/C1.EXE sdk/bin/c1.exe
+dev 1 BIN/C2.EXE sdk/bin/c2.exe
+
+dev 2 BIN/C3.EXE sdk/bin/c3.exe
+dev 2 BIN/CL.ERR sdk/bin/cl.err
+dev 2 BIN/C1.ERR sdk/bin/c1.err
+dev 2 BIN/C23.ERR sdk/bin/c23.err
+dev 2 BIN/MASM.EXE sdk/bin/masm.exe
+dev 2 BIN/LINK.EXE sdk/bin/link.exe
+
+dev 3 BIN/LIB.EXE sdk/bin/lib.exe
+dev 3 BIN/NMAKE.EXE sdk/bin/nmake.exe
+dev 3 BIN/TOOLS.INI sdk/bin/tools.ini
+dev 3 BIN/DEBUG.COM commands/debug/debug.com
+dev 3 BIN/EXE2BIN.EXE commands/exe2bin/exe2bin.exe
+dev 3 BIN/EDIT.EXE edit/edit.exe
+dev 3 BIN/GWBASIC.EXE gwbasic/gwbasic.exe
+
+dev 4 LIB/SLIBCE.LIB sdk/lib/slibce.lib
+dev 4 LIB/SLIBFP.LIB sdk/lib/slibfp.lib
+dev 4 LIB/EM.LIB sdk/lib/em.lib
+dev 4 INCLUDE/ASSERT.H sdk/include/assert.h
+dev 4 INCLUDE/BIOS.H sdk/include/bios.h
+dev 4 INCLUDE/CONIO.H sdk/include/conio.h
+dev 4 INCLUDE/CTYPE.H sdk/include/ctype.h
+dev 4 INCLUDE/DIRECT.H sdk/include/direct.h
+dev 4 INCLUDE/DOS.H sdk/include/dos.h
+dev 4 INCLUDE/ERRNO.H sdk/include/errno.h
+dev 4 INCLUDE/FCNTL.H sdk/include/fcntl.h
+dev 4 INCLUDE/FLOAT.H sdk/include/float.h
+dev 4 INCLUDE/GRAPH.H sdk/include/graph.h
+dev 4 INCLUDE/IO.H sdk/include/io.h
+dev 4 INCLUDE/LIMITS.H sdk/include/limits.h
+dev 4 INCLUDE/MALLOC.H sdk/include/malloc.h
+dev 4 INCLUDE/MATH.H sdk/include/math.h
+dev 4 INCLUDE/MEMORY.H sdk/include/memory.h
+dev 4 INCLUDE/PROCESS.H sdk/include/process.h
+dev 4 INCLUDE/SEARCH.H sdk/include/search.h
+dev 4 INCLUDE/SETJMP.H sdk/include/setjmp.h
+dev 4 INCLUDE/SHARE.H sdk/include/share.h
+dev 4 INCLUDE/SIGNAL.H sdk/include/signal.h
+dev 4 INCLUDE/STDARG.H sdk/include/stdarg.h
+dev 4 INCLUDE/STDDEF.H sdk/include/stddef.h
+dev 4 INCLUDE/STDIO.H sdk/include/stdio.h
+dev 4 INCLUDE/STDLIB.H sdk/include/stdlib.h
+dev 4 INCLUDE/STRING.H sdk/include/string.h
+dev 4 INCLUDE/TIME.H sdk/include/time.h
+dev 4 INCLUDE/VARARGS.H sdk/include/varargs.h
+dev 4 INCLUDE/SYS/LOCKING.H sdk/include/sys/locking.h
+dev 4 INCLUDE/SYS/STAT.H sdk/include/sys/stat.h
+dev 4 INCLUDE/SYS/TIMEB.H sdk/include/sys/timeb.h
+dev 4 INCLUDE/SYS/TYPES.H sdk/include/sys/types.h
+dev 4 INCLUDE/SYS/UTIME.H sdk/include/sys/utime.h
+dev 4 EXAMPLES/C/MAKEFILE sdk/examples/c/Makefile
+dev 4 EXAMPLES/C/HELLO.C sdk/examples/c/hello.c
+dev 4 EXAMPLES/ASM/MAKEFILE sdk/examples/asm/Makefile
+dev 4 EXAMPLES/ASM/HELLO.ASM sdk/examples/asm/hello.asm

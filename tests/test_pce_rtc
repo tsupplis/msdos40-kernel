@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Verify the DOS clock at boot and DOS and FAT dates across three midnights."""
+from datetime import date
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+
+from common.hmaprobe import install_asm_probe
+from common.pcecfg import EXIT_PCE, run_guest, scratch, work_dir
+
+root = Path(__file__).resolve().parents[1]
+work = work_dir()
+with scratch(work) as temp:
+    folder = Path(temp)
+    boot = folder / "boot.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    install_asm_probe(root, folder, boot, root / "tests/common/y2krtc.asm")
+    # Stop PCE through its guest exit hook so the native FDC image is flushed.
+    stop = folder / "exitpce.com"
+    stop.write_bytes(EXIT_PCE)
+    batch = folder / "autoexec.bat"
+    batch.write_bytes(b"@echo off\r\nmode com1:9600,n,8,1\r\nctty com1\r\necho RTC READY\r\ny2krtc\r\necho ENDTEST\r\nexitpce\r\n")
+    subprocess.run(["mcopy", "-o", "-i", boot, batch, stop, "::"], check=True)
+    out = run_guest(folder, at_kib=1024, speed=0).splitlines()
+    if not all(marker in out for marker in (b"RTC READY", b"RTC DONE", b"ENDTEST")):
+        raise RuntimeError(f"Incomplete clock probe: {out!r}")
+    raw = boot.read_bytes()
+    word = lambda i: struct.unpack_from("<H", raw, i)[0]
+    start = (word(14) + raw[16]*word(22))*word(11)
+    dates = {raw[i:i+11]: word(i+24) for i in range(start,start+word(17)*32,32)}
+    expected = [date(2000, 1, 2), date(2000, 1, 1), date(2000, 2, 29), date(2000, 3, 1)]
+    # INT 21h/2Ah returns a binary year in CX and month/day in DH/DL.
+    readings = [line for line in out if line.startswith(b"D") and len(line) == 9]
+    want = [f"D{d.year:04X}{d.month:02X}{d.day:02X}".encode() for d in expected]
+    if readings != want:
+        raise SystemExit(f"DOS date readings {readings!r}, expected {want!r}")
+    for name, d in zip((b"JAN", b"FEB", b"MAR"), expected[1:]):
+        value = dates.get(name.ljust(8) + b"RTC")
+        if value != ((d.year - 1980) << 9 | d.month << 5 | d.day):
+            raise SystemExit(f"Wrong FAT date for {name!r}: {value!r}, expected {d}")
+    print("PASS DOS boot date and DOS/FAT rollover at New Year, leap day and March 1")

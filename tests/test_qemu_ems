@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""Exercise EMM386 installation, EMS data and XMS ownership on a QEMU 486."""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import time
+
+from common.inputs import variants
+from common.guest import command as guest_command, scratch
+
+parser = argparse.ArgumentParser(description=__doc__)
+# The HIMEM-only mode remains available for manual diagnosis.
+parser.add_argument("mode", choices=variants(Path(__file__).name) + ["himem"],
+                    nargs="?", default="active")
+case = parser.parse_args().mode
+win_noems = case in ("winnoems", "winpartial")
+windows = win_noems or case in ("winems", "winram")
+vcpi_test = case in ("vcpi", "vcpiram", "novcpi")
+switches = "/x /l" if case == "low" else "/x"
+copy_failure = case in ("limcopyfail", "gemcopyfail")
+refusal = copy_failure or case in ("noxms", "rollback", "umbnone", "umbprior", "framex")
+range_test = case in ("ramrange", "noemsrange")
+hma = case in ("ramhma", "noemshma")
+noems = case in ("noems", "noemshigh", "noemshma", "noemsrange")
+high = case in ("umbhigh", "noemshigh") or hma
+umb = case in ("umb", "raminclude", "vcpiram") or high or noems or range_test
+root = Path(__file__).resolve().parents[1]
+with scratch() as work:
+    folder = Path(work)
+    boot = folder / "boot.img"
+    data = folder / "data.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), boot)
+    binaries = [root / "kernel/dos/msdos.sys", root / "kernel/bios/io.sys",
+                root / "kernel/memm/memm/emm386.sys"]
+    drivers = []
+    if case in ("memems", "noems", "exestack"):
+        binaries.append(root / "commands/mem/mem.exe")
+    if case != "noxms":
+        binaries.append(root / "kernel/himem/himem.sys")
+        drivers.append("device=himem.sys")
+    if case == "umbprior":
+        binaries.append(root / "kernel/umbs/umbs.sys")
+        # A small off-screen part of the text buffer; don't advertise an
+        # unbacked address as RAM just to install the test's prior provider.
+        drivers.append("device=umbs.sys B8F0-B900")
+    for binary in binaries:
+        if subprocess.check_output(["mtype", "-i", boot, "::" + binary.name]) != binary.read_bytes():
+            raise SystemExit(f"EMS test image differs from {binary}")
+    mode = re.search(r"0000:([0-9A-F]+) +BUF_EMS_MODE\b",
+                     (root / "kernel/dos/msdos.map").read_text())[1]
+    subprocess.run(["nasm", "-f", "bin", "-DBufEmsMode=0x" + mode, root / "tests/common/emsread.asm",
+                    "-o", folder / "emsread.com"], check=True)
+    xms_flags = ["-DNO_PROVIDER"] if case == "noxms" else []
+    if case == "emsonlyrange":
+        xms_flags.append("-DCHECK_RANGES")
+    if case == "umbprior":
+        xms_flags.append("-DPRIOR_UMB")
+    subprocess.run(["nasm", *xms_flags, "-f", "bin", root / "tests/common/emshandl.asm",
+                    "-o", folder / "emshandl.com"], check=True)
+    payload = bytes((i ^ (i >> 9)) & 255 for i in range(98304))
+    (folder / "payload.bin").write_bytes(payload)
+    subprocess.run(["mformat", "-C", "-f", "1440", "-i", data, "::"], check=True)
+    subprocess.run(["mcopy", "-i", data, folder / "payload.bin", "::PAYLOAD.BIN"], check=True)
+    held_check = []
+    if copy_failure or case in ("held", "rollback", "ptfallback", "llfallback"):
+        flags = ["-DCHECK_DATA"]
+        if case == "held":
+            flags.append("-DCHECK_OUTS")
+        if copy_failure or case == "rollback":
+            flags.append("-DFAIL_INSTALL")
+        if copy_failure:
+            flags.append("-DFAIL_XMS_COPY")
+        if case in ("ptfallback", "llfallback"):
+            move_gdt = re.search(r"\b[0-9A-F]+:([0-9A-F]+) +gdt_mb\b",
+                                 (root / "kernel/memm/memm/emm386.map").read_text())[1]
+            flags.append("-DTABLE_MOVE_GDT=0x" + move_gdt)
+        for src, out in (("xmshold", "xmshold.sys"), ("emsheld", "emsheld.com")):
+            subprocess.run(["nasm", *flags, "-f", "bin", root / "tests/common" / f"{src}.asm",
+                            "-o", folder / out], check=True)
+            subprocess.run(["mcopy", "-o", "-i", boot, folder / out, "::"], check=True)
+        drivers.append("device=xmshold.sys")
+        held_check = ["emsheld", "if errorlevel 2 goto outsbad", "if errorlevel 1 goto heldbad",
+                      "echo XMS DATA OK"]
+    if case in ("loadall", "llfallback"):
+        from common.loadall import check_loadall
+        check_loadall(root, folder, boot, drivers, case == "llfallback")
+        raise SystemExit(0)
+    umb_check = []
+    if umb:
+        flags = ["-DDOS_UMB"] if high else []
+        if case == "raminclude":
+            flags.append("-DEXPECT_FRAME=0xd000")
+        if noems:
+            flags.append("-DNOEMS")
+            flags.append("-DBufEmsMode=0x" + mode)
+        probe = "emsrange" if range_test else "emsumb"
+        subprocess.run(["nasm", *flags, "-f", "bin", root / f"tests/common/{probe}.asm",
+                        "-o", folder / f"{probe}.com"], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, folder / f"{probe}.com", "::"], check=True)
+        umb_check = ["loadhigh emsumb" if high else probe,
+                     "if errorlevel 1 goto umbbad"]
+    # Five 16 KiB windows remain: four for the frame, one for RAM.
+    options = " RAM X:C000-CBFF" if umb or case in ("umbprior", "umbnone") else " ON"
+    if case == "umbnone":
+        options += " X:DC00-DFFF"  # exclude only the spare window
+    if case == "raminclude":
+        options += " I=CCF1-CCF1"  # without I, the first available frame starts at CC00
+    if noems:
+        options = " NOEMS X:C000-CBFF"
+        if high:
+            options += " X:D400-EFFF"  # no four consecutive windows for an EMS frame
+    if range_test:
+        ranges = ("I=CCF1-CD20", "X=CD70-CD99")
+        if noems:
+            ranges = ranges[::-1]
+        options = (" NOEMS X=D000-DFFF" if noems else " RAM") + " " + " ".join(ranges)
+        options += " X:C400-CBFF I=B800-C3FF I=F000-FFFF X=CC00-CC00F"
+    if windows:
+        drivers.insert(0, "dos=high")
+        options = {"winems": "", "winram": " RAM X:C000-CBFF",
+                   "winnoems": " NOEMS X:C000-CBFF", "winpartial": " NOEMS X:C000-CDFF"}[case]
+    if case == "gemcopyfail":
+        options = " NOEMS"  # GEMMIS is the only XMS move in this mode
+    if case == "framex":
+        options = " RAM M4 X:D101-D102"  # one excluded page inside the forced frame
+    if case == "novcpi":
+        options = " RAM VCPI NOVCPI"
+    if case == "vcpiram":
+        options += " NOVCPI VCPI"
+    if case == "noems":
+        options += " VCPI"  # must not take over a previous INT 67h vector
+    if case == "emsonlyrange":
+        options = " X:4000-9FFF I=CC00-CDFF X=CD70-CD99"
+    if high or case == "noems":
+        flags = ["-DWATCH_EMS"] if case == "noems" else []
+        subprocess.run(["nasm", *flags, "-f", "bin", root / "tests/common/xmshold.asm",
+                        "-o", folder / "xmshold.sys"], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, folder / "xmshold.sys", "::"], check=True)
+    if case == "noems":
+        drivers.append("device=xmshold.sys")
+    size = "" if noems and high else " 1024"
+    if case == "exestack":
+        subprocess.run(["mren", "-i", boot, "::EMM386.SYS", "EMM386.EXE"], check=True)
+    else:
+        drivers.append("device=emm386.sys" + size + options)
+    if case == "noems":
+        drivers.append("device=emm386.sys 1024")  # must not start a second monitor
+    if high:
+        drivers.insert(0, "dos=high,umb" if hma else "dos=umb")
+        drivers.append("devicehigh=xmshold.sys")
+        probe = folder / "hmaowner.com"
+        subprocess.run(["nasm", "-f", "bin", root / "tests/common/hmaowner.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        umb_check += ["hmaowner h" if hma else "hmaowner l", "if errorlevel 1 goto hmabad"]
+    if hma:
+        from common.hmaprobe import install_probe
+        install_probe(root, folder, boot)
+        umb_check.insert(0, "hmaio h!")
+    if windows:
+        drivers.append("buffers=20")  # /X keeps an EMS handle alive
+    elif not refusal and not (noems and high) and case != "exestack":
+        drivers.append(f"buffers=64 {switches}")
+    (folder / "config.sys").write_bytes(("\r\n".join(drivers) + "\r\n").encode())
+    batch = ["@echo off", "ctty com1", *held_check, "emshandl", "if errorlevel 4 goto ioctlbad",
+             "if errorlevel 3 goto providerbad",
+             "if errorlevel 2 goto absent",
+             "if errorlevel 1 goto handlebad"]
+    if case == "exestack":
+        batch = ["@echo off", "ctty com1", "emm386.exe 1024", "mem /c >b:\\class.txt",
+                 "if errorlevel 1 goto membad"]
+    if windows:
+        probe = folder / "emswin.com"
+        flags = [] if case == "winems" else ["-DUMB"]
+        if win_noems:
+            flags.append("-DNOEMS")
+            batch = ["@echo off", "ctty com1"]
+        if case == "winpartial":
+            flags.append("-DPARTIAL")
+        subprocess.run(["nasm", *flags, "-f", "bin", root / "tests/common/emswin.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        batch += ["emswin", "if errorlevel 1 goto winbad", "emshandl"]
+        if win_noems:
+            batch += ["if errorlevel 3 goto handlebad", "if not errorlevel 2 goto handlebad"]
+        else:
+            batch += ["if errorlevel 1 goto handlebad"]
+    if case in ("lim40", "exestack"):
+        probe = folder / "lim40.com"
+        subprocess.run(["nasm", "-f", "bin", root / "tests/common/lim40.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        batch += ["lim40", "if errorlevel 1 goto limbad"]
+    if vcpi_test:
+        flags = ["-DDISABLED"] if case == "novcpi" else []
+        probe = folder / "vcpi.com"
+        subprocess.run(["nasm", *flags, "-f", "bin", root / "tests/common/vcpi.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        batch += ["vcpi", "if errorlevel 1 goto vcpibad"]
+    if case == "memems":
+        probe = folder / "memems.com"
+        subprocess.run(["nasm", "-f", "bin", root / "tests/common/memems.asm", "-o", probe], check=True)
+        subprocess.run(["mcopy", "-o", "-i", boot, probe, "::"], check=True)
+        for state, command in (("before", None), ("held", "a"), ("after", "r")):
+            batch += [f"echo MEM sample: {state}"]
+            if command:
+                batch += [f"memems {command}", "if errorlevel 1 goto membad"]
+            batch += [f"memems s >b:\\{state}.bin", "if errorlevel 1 goto membad",
+                      f"mem >b:\\{state}.txt", "if errorlevel 1 goto membad"]
+            if state == "held":
+                batch += ["mem /c >b:\\class.txt", "if errorlevel 1 goto membad",
+                          "mem /debug >b:\\detail.txt", "if errorlevel 1 goto membad"]
+    if case == "noems":
+        umb_check += ["mem /c >b:\\absent.txt", "if errorlevel 1 goto membad"]
+    if windows or case == "exestack":
+        batch += ["echo EMS PASS"]
+    elif noems:
+        batch += ["echo FAILED: NOEMS published EMS", "goto end", ":absent", *umb_check,
+                  "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad", "echo EMS PASS"]
+    elif refusal:
+        batch += ["echo FAILED: unexpected EMS device", "goto end", ":absent", "echo EMS PASS"]
+    else:
+        batch += [*umb_check, "emsread", "if errorlevel 1 goto bad",
+                  "copy b:\\payload.bin b:\\result.bin", "if errorlevel 1 goto bad",
+                  *held_check, "echo EMS PASS", "goto end", ":absent", "echo FAILED: EMS absent"]
+    batch += ["goto end", ":winbad", "echo FAILED: Windows EMM handoff", "goto end",
+              ":ioctlbad", "echo FAILED: unsupported EMM device IOCTL", "goto end",
+              ":providerbad", "echo FAILED: unexpected XMS provider status", "goto end",
+              ":limbad", "echo FAILED: LIM 4.0 API", "goto end",
+              ":vcpibad", "echo FAILED: VCPI API", "goto end",
+              ":membad", "echo FAILED: MEM report or EMS allocation", "goto end",
+              ":handlebad", "echo FAILED: EMS page or handle check", "goto end",
+              ":heldbad", "echo FAILED: XMS ownership or data", "goto end",
+              ":outsbad", "echo FAILED: trapped OUTS register state", "goto end",
+              ":hmabad", "echo FAILED: HMA ownership", "goto end",
+              ":umbbad", "echo FAILED: UMB service or high placement", "goto end",
+              ":bad", "echo FAILED: EMS cache or disk I/O", ":end"]
+    (folder / "autoexec.bat").write_bytes(("\r\n".join(batch) + "\r\n").encode())
+    subprocess.run(["mcopy", "-o", "-i", boot, folder / "config.sys", folder / "autoexec.bat",
+                    folder / "emshandl.com", folder / "emsread.com", "::"], check=True)
+    serial = folder / "serial"
+    args = guest_command(boot, data, serial=f"file:{serial}", no_network=True)
+    with subprocess.Popen(args) as guest:
+        try:
+            deadline = time.monotonic() + 45
+            output = b""
+            while time.monotonic() < deadline and guest.poll() is None:
+                output = serial.read_bytes() if serial.exists() else b""
+                if b"EMS PASS\r\n" in output:
+                    break
+                if re.search(rb"FAILED:[^\r\n]*\r\n", output):
+                    raise SystemExit(output.decode("ascii", errors="replace").strip())
+                time.sleep(0.1)
+            else:
+                raise SystemExit(f"EMS guest did not complete; serial: {output[-512:]!r}")
+        finally:
+            guest.terminate()
+    if case in ("held", "ptfallback") and output.count(b"XMS DATA OK\r\n") != 2:
+        raise SystemExit("Missing held-block checks before or after EMS use")
+    if case == "held":
+        if output.count(b"OUTS index OK\r\n") != 2:
+            raise SystemExit("Missing trapped OUTS register checks")
+        print("Trapped OUTSB/OUTSW: source index, direction and REP counts OK")
+    if case == "ptfallback":
+        print("Page-table BIOS move declined; low-memory fallback and held data OK")
+    if case in ("lim40", "exestack"):
+        if b"LIM 4.0 API OK\r\n" not in output:
+            raise SystemExit(f"LIM probe did not complete; serial: {output!r}")
+        print("LIM 4.0 API OK")
+    if vcpi_test:
+        if b"VCPI guest OK\r\n" not in output:
+            raise SystemExit(f"VCPI guest did not complete; serial: {output!r}")
+        print("VCPI disabled; LIM active" if case == "novcpi" else "VCPI protected-mode round trips OK")
+    if case in ("memems", "noems", "exestack"):
+        def result_file(name):
+            return subprocess.check_output(["mtype", "-i", data, "::" + name])
+
+        def check_resident(report, limit):
+            row = re.search(r"^EMM386\s+[\d,]+ \([^)]*\)\s+([\d,]+) \(", report, re.M)
+            if not row or int(row[1].replace(",", "")) > limit:
+                raise SystemExit(f"MEM /C: expected EMM386 at or below {limit} conventional bytes; "
+                                 f"got {row[1] if row else 'no row'}")
+            print(f"EMM386 conventional: {row[1]} bytes")
+
+        if case == "exestack":
+            # DOS also charges the TSR its PSP and environment.
+            check_resident(result_file("class.txt").decode("cp437"), 23856 + 320)
+        elif case == "noems":
+            summary = result_file("absent.txt")
+            check_resident(summary.decode("cp437"), 23184)
+            if b"Memory Type" not in summary or b"Expanded (EMS)" in summary:
+                raise SystemExit(f"Unexpected MEM report in NOEMS: {summary!r}")
+            print("MEM: no EMS pool in NOEMS mode")
+        else:
+            samples = []
+            for state in ("before", "held", "after"):
+                free, total = struct.unpack("<HH", result_file(state + ".bin"))
+                summary = result_file(state + ".txt").decode("cp437").splitlines()
+                if state == "held":
+                    samples_held_rows = [line for line in summary if "Expanded (EMS)" in line]
+                for label, pages in (("Total", total), ("Free", free)):
+                    expected = f"{pages * 16:,}K ({pages * 16384:,} bytes)"
+                    rows = [line.split(")", 1)[1].strip() for line in summary
+                            if line.startswith(f"{label} Expanded (EMS)")]
+                    if rows != [expected]:
+                        raise SystemExit(f"MEM {state}: expected {label} {expected}; got {rows!r}")
+                samples.append((total, free))
+                print(f"MEM {state}: total {total * 16}K, free {free * 16}K, "
+                      f"used {(total - free) * 16}K (calculated)")
+            total, free = samples[0]
+            if samples != [(total, free), (total, free - 3), (total, free)]:
+                raise SystemExit(f"Unexpected EMS page counts: {samples}")
+            for command, name in (("MEM", "held.txt"), ("MEM /C", "class.txt"),
+                                  ("MEM /DEBUG", "detail.txt")):
+                report = result_file(name).decode("cp437").replace("\r\n", "\n")
+                if not all(row in report.splitlines() for row in samples_held_rows):
+                    raise SystemExit(f"{command}: EMS totals differ from MEM")
+                if command == "MEM /C":
+                    check_resident(report, 23856)
+                print(f"\nA:\\>{command}\n{report}")
+            detail = report
+            named = [line for line in detail.splitlines() if "MEMPROBE" in line]
+            if len(named) != 1 or not re.fullmatch(r"\s*[0-9A-Fa-f]+\s+MEMPROBE\s+00[Cc]000\s*", named[0]):
+                raise SystemExit(f"MEM /DEBUG: expected named 48 KiB allocation; got {named!r}")
+            print("MEM /DEBUG:", named[0].strip())
+    if hma:
+        if b"LAYOUT PASS\r\n" not in output:
+            raise SystemExit(f"DOS HMA residency not confirmed; serial: {output!r}")
+        print("DOS kernel HMA residency OK")
+    if high:
+        if b"HMA ownership OK\r\n" not in output:
+            raise SystemExit("Missing guest HMA ownership check")
+        print("DOS retained the HMA" if hma else "Client claimed and released the free HMA")
+    if umb:
+        marker = ("I/X page ranges OK" if range_test else "DEVICEHIGH and LOADHIGH segments OK" if high
+                  else "NOEMS 80 KiB UMB OK" if noems
+                  else "XMS UMB grants and EMS isolation OK")
+        if marker.encode() + b"\r\n" not in output:
+            raise SystemExit(f"Guest did not confirm: {marker}")
+        print(marker)
+    if windows:
+        if b"Windows handoff OK\r\n" not in output:
+            raise SystemExit(f"Missing Windows handoff result: {output!r}")
+        print(f"PASS {case}: Windows handoff and restored DOS memory services")
+    elif case == "exestack":
+        print("PASS EMM386 EXE returned to DOS; resident LIM services active")
+    elif refusal:
+        print(f"PASS EMM386 refused installation ({case}); DOS booted")
+    elif subprocess.check_output(["mtype", "-i", data, "::RESULT.BIN"]) != payload:
+        raise SystemExit("EMS copy differs after shutdown")
+    elif noems:
+        print(f"PASS {case}: no EMS device, frame-free upper memory and persisted copy")
+    else:
+        print(f"PASS {case}: EMS page isolation, named handle lifecycle, active cache, retry and persisted copy")

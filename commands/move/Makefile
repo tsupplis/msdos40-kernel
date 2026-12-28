@@ -2,44 +2,58 @@
 
 ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
+SDKINC   ?= $(ROOT)/sdk/include
+SDKLIB   ?= $(ROOT)/sdk/lib
+INCLUDE  ?= $(ROOT)/include
+ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
 export EMU2_DRIVE_C ?= $(ROOT)
+export EMU2_DRIVE_F = $(abspath $(SDKLIB))
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 CL       = $(EMU2) $(SDKBIN)/cl.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 ASM_OBJS = _msgret.obj
-MSGS     = move.ctl
+MSGS     = $(addprefix move.,ctl cl1 cl2 cla)
 
+ASM_INCS = $(addprefix $(ASMINC)/,copyrigh.inc msgdcl.inc msgserv.asm sysmsg.inc \
+           versiona.inc)
+C_INCS   = $(addprefix $(INCLUDE)/,msgret.h showhelp.h) \
+           $(addprefix $(SDKINC)/,direct.h dos.h fcntl.h io.h stddef.h stdlib.h string.h)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: move.exe
 
-$(MSGDIR)/$(COUNTRY).idx: $(MSGDIR)/$(COUNTRY).msg
-	$(MAKE) -C $(MSGDIR)
+$(MSGS): move.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' move.skl > /dev/null
 
-$(MSGS): move.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' move.skl > /dev/null
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+move.obj: move.c $(MSGS) $(C_INCS) Makefile \
+        $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
+	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
 
-move.obj: move.c $(ROOT)/include/showhelp.h $(MSGS)
-	$(CL) -c -AS -Os -Zp -I. -I'C:\include' -Fo$@ $< -- INCLUDE='C:\sdk\include' PATH='C:\sdk\bin'
-
-move.exe: showhelp.obj move.obj $(ASM_OBJS) move.lnk
-	$(LINK) @move.lnk -- LIB='C:\sdk\lib'
+move.exe: showhelp.obj move.obj $(ASM_OBJS) move.lnk $(SDKLIB)/slibce.lib \
+        $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe
+	$(LINK) @move.lnk -- LIB='F:\'
 
 clean:
-	rm -f *.obj *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(ASM_OBJS) move.obj showhelp.obj $(MSGS) showhelp.skl showhelp.cl1 move.exe
 
 include $(ROOT)/common/showhelp.mk
 
-showhelp.obj: $(ROOT)/common/showhelp.asm $(ROOT)/common/showhelp.inc showhelp.cl1
-	@echo | $(MASM) -Mx -t -I. -I'C:\common' 'C:\common\showhelp.asm,showhelp.obj;'
+showhelp.obj: $(ROOT)/common/showhelp.asm $(ROOT)/common/showhelp.inc showhelp.cl1 Makefile \
+        $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ROOT)/common)' \
+	    '$(call dospath,$(ROOT)/common)\showhelp.asm,showhelp.obj;' </dev/null

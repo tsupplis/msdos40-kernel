@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Boot native HIMEM on a PCE 286."""
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+
+root = Path(__file__).resolve().parents[1]
+from common.pcecfg import build_result, run_guest, scratch
+from common.hmaprobe import install_probe, prepare_himem
+
+native = "DEVICE=HIMEM.SYS"
+umb = "DEVICE=UMBS.SYS D000-D100"
+high = ["DOS=HIGH", native]
+# Each pair of drivers and commands is one cold boot. Probes that install
+# hooks, simulate legacy users or leave a gate enabled finish their guest.
+boots = {
+    "discovery": [
+        ([], [("control", "xmsdisc", 0)]),
+        (["DEVICE=UMBS.SYS D200-D210 9FFF-A000"], [("reject conventional UMB range", "xmsdisc", 0)]),
+        (["DEVICE=UMBS.SYS D200-D220 D210-D230"], [("reject overlapping UMB ranges", "xmsdisc", 0)]),
+        ([umb, native], [("existing provider", "xmsdisc", 2)]),
+        ([native, umb], [("UMB chaining", "xmsdisc", 3)]),
+    ],
+    "layout": [
+        ([native], [("low", "xmshma l", 0)]),
+        (high, [("high", "xmshma h", 0),
+                ("blocks with DOS high", "xmsemb h", 0),
+                ("XMS moves with DOS high", "xmsmove", 0)]),
+    ],
+    "blocks": [
+        ([native, umb], [("XMS moves through UMBS", "xmsmove", 0)]),
+        ([native], [("KBC busy after data write", "postbusy", 0),
+                    ("KBC late after D1h", "latekbc", 0),
+                    ("busy KBC", "busykbc", 0),
+                    ("A20", "a20", 0)]),
+        ([native], [("XMS block moves", "xmsmove", 0)]),
+        ([native], [("extended blocks", "xmsemb n", 0)]),
+        ([native], [("32 KiB extended", "xmsemb s", 0)]),
+        (high, [("no memory", "xmshma m", 0), ("empty block pool", "xmsemb z", 0)]),
+    ],
+    "legacy": [
+        # The block probe takes and releases the first HMA grant. The
+        # delayed RAMDRIVE check needs a reserved pool with no previous grant.
+        ([native], [("native", "xmsdisc", 1),
+                    ("RAMDRIVE after pool reservation", "xmshma p", 0)]),
+        ([native], [("RAMDRIVE", "xmshma r", 0)]),
+    ],
+}
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("group", nargs="?", choices=boots)
+selected = parser.parse_args().group
+
+with scratch() as tmp:
+    folder = Path(tmp)
+    build_result(folder, batch=True)
+    image, source = prepare_himem(root, folder, "-DPCE_AT", "-I", str(folder) + "/")
+    # The layout probe resolves addresses from the host linker maps.
+    for system in (root / "kernel/bios/io.sys", root / "kernel/dos/msdos.sys"):
+        if subprocess.check_output(["mtype", "-i", image, "::" + system.name]) != system.read_bytes():
+            raise SystemExit(f"{source} contains a different {system.name}")
+    install_probe(root, folder, image)
+    for name in ("xmshma", "xmsemb", "xmsmove"):
+        binary = folder / (name + ".com")
+        src = root / "tests/common" / f"{name}.asm"
+        subprocess.run(["nasm", "-DPCE", "-I", str(folder) + "/", "-f", "bin", src, "-o", binary], check=True)
+        subprocess.run(["mcopy", "-o", "-i", image, binary, "::"], check=True)
+    sizes = {}
+    batch = folder / "autoexec.bat"
+    for filename, flags in (("a20", []), ("busykbc", ["-DBUSY_KBC"]),
+                            ("postbusy", ["-DPOST_BUSY"]), ("latekbc", ["-DLATE_KBC"])):
+        binary = folder / (filename + ".com")
+        subprocess.run(["nasm", *flags, "-I", str(folder) + "/", "-f", "bin", root / "tests/common/xmsa20.asm",
+                        "-o", binary], check=True)
+        subprocess.run(["mcopy", "-o", "-i", image, binary, "::"], check=True)
+    plans = boots[selected] if selected else [plan for group in boots.values() for plan in group]
+    for drivers, probes in plans:
+        first = probes[0][0]
+        steps = ["@echo off", "mode com1:9600,n,8,1"]
+        if first == "high":
+            steps.extend(["hmaio h! > layout.txt", 'find "LAYOUT PASS" < layout.txt > nul',
+                          "if errorlevel 1 xmshma x"])
+        for i, (_, command, _) in enumerate(probes):
+            steps.append(command + (" +" if i + 1 < len(probes) else ""))
+        batch.write_bytes(("\r\n".join(steps) + "\r\n").encode())
+        subprocess.run(["mcopy", "-o", "-i", image, batch, "::AUTOEXEC.BAT"], check=True)
+        config = folder / "config.sys"
+        config.write_bytes(("\r\n".join(["FILES=20", *drivers]) + "\r\n").encode())
+        subprocess.run(["mcopy", "-o", "-i", image, config, "::CONFIG.SYS"], check=True)
+        shutil.copyfile(image, folder / "boot.img")
+        extended = 0 if first == "no memory" else 3072
+        result = run_guest(folder, at_kib=extended, speed=0)
+        if first in ("low", "high"):
+            sizes[first] = int.from_bytes(result[:2], "little") * 16
+            result = result[2:]
+        for i, (name, _, expected) in enumerate(probes):
+            if result[i:i+1] != bytes([0x10 + expected]):
+                raise SystemExit(f"AT {name}: unexpected guest status {result.hex()}")
+            print(f"PASS AT {name}", flush=True)
+        if len(result) != len(probes):
+            raise SystemExit(f"AT {first}: excess status bytes {result.hex()}")
+    if sizes:
+        gain = sizes["high"] - sizes["low"]
+        if gain <= 0:
+            raise SystemExit(f"DOS=HIGH did not free conventional memory: {sizes}")
+        print(f"Conventional memory gain: {gain} bytes", flush=True)

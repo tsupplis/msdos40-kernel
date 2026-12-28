@@ -7,34 +7,39 @@ MSGDIR   ?= $(ROOT)/messages
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 OBJS     = xcopy.obj xcopypar.obj xcpyinit.obj
-MSGS     = xcopy.ctl xcopy.cl1 xcopy.cl2 xcopy.cla
+MSGS     = $(addprefix xcopy.,ctl cl1 cl2 cla)
 
+ASM_INCS = dos.equ xcopy.equ xinitmsg.equ xmainmsg.equ \
+           $(addprefix $(ASMINC)/,copyrigh.inc helparg.inc msgdcl.inc msgserv.asm parse.asm \
+           psdata.inc sysmsg.inc versiona.inc)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: xcopy.exe
 
-$(MSGS): xcopy.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' xcopy.skl > /dev/null
+$(MSGS): xcopy.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' xcopy.skl > /dev/null
 
-%.obj: %.asm $(MSGS)
-	@echo | $(MASM) -Mx -t -I. -I'C:\common' -I'C:\asminc' '$<,$@;'
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ROOT)/common)' -I'$(call dospath,$(ASMINC))' \
+	    '$<,$@;' </dev/null
 
-xcopy.exe: $(OBJS) xcopy.lnk
+xcopy.exe: $(OBJS) xcopy.lnk Makefile $(SDKBIN)/link.exe
 	$(LINK) @xcopy.lnk
 
-xcopypar.obj: $(ROOT)/asminc/parse.asm
-
 clean:
-	rm -f *.obj *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(OBJS) $(MSGS) showhelp.skl showhelp.cl1 xcopy.exe
 
 include $(ROOT)/common/showhelp.mk
-xcopy.obj: showhelp.cl1 $(ASMINC)/helparg.inc
+xcopy.obj: showhelp.cl1
 xcopy.obj: $(ROOT)/common/showhelp.inc

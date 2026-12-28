@@ -1,0 +1,6 @@
+REM Command: DEBUG (dump 16 bytes of AUTOEXEC.BAT, quit)
+REM @expect ^[0-9A-F]+:0100 +40 45 43 48 4F 20 4F 46-46 0D 0A 4D 4F 44 45 20 +@ECHO OFF[.][.]MODE
+REM @expect ^-Q$
+ECHO D 100 10F> A:\D.SCR
+ECHO Q>> A:\D.SCR
+DEBUG A:\AUTOEXEC.BAT < A:\D.SCR

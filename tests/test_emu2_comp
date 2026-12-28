@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Check COMP output using the built utility and a disposable drive."""
+from pathlib import Path
+
+from common.dos import run, scratch
+
+root = Path(__file__).resolve().parents[1]
+with scratch() as tmp:
+    folder = Path(tmp)
+    # LF at the 4 KiB small-buffer boundary. The second fixture crosses the
+    # 60 KiB large-buffer boundary where the two files exchange buffer roles.
+    prefix = b"x" * 4094 + b"\r\n" + b"z" * (61440 - 4096)
+    for name, data in {"LEFT": prefix + b"A\r\n!", "RIGHT": prefix + b"b\r\n!",
+                       "X": b"Aa\r\nz", "Y": b"AA\r\n!tail", "Z": b"AA\r\n!",
+                       "SAME": b"Aa\r\nz"}.items():
+        path = folder / name
+        path.write_bytes(data)
+
+    cases = [
+        ("", ["COMP: Required parameters missing."]),
+        ("B:\\X", ["COMP: Required parameters missing."]),
+        ("B:\\X B:\\SAME", ["Files compare OK"]),
+        ("B:\\X B:\\Z", ["OFFSET 1", "File 1 = 61", "File 2 = 41", "OFFSET 4"]),
+        ("/D B:\\X B:\\Z", ["File 1 = 97", "File 2 = 65"]),
+        ("B:\\X /A B:\\Z /L", ["LINE 1", "File 1 = a", "LINE 2", "File 2 = !"]),
+        ("/C /L B:\\X B:\\Z", ["LINE 2", "File 1 = 7A"]),
+        ("/C /N=1 B:\\X B:\\Y", ["Files compare OK"]),
+        ("/N=2 /C B:\\X B:\\Y", ["OFFSET 4", "Files are different sizes"]),
+        ("/N=1 B:\\LEFT B:\\RIGHT", ["Files compare OK"]),
+        ("/L /D B:\\LEFT B:\\RIGHT", ["LINE 2", "File 1 = 65", "File 2 = 98"]),
+    ]
+    for args, expected in cases:
+        result = run(root / "commands/comp/comp.com", folder, *args.split())
+        block = (result.stdout + result.stderr).decode("cp437")
+        if (any(s not in block for s in expected)
+                or ("Files compare OK" in block) != ("Files compare OK" in expected)
+                or (args.startswith("/C /L") and "LINE 1" in block)):
+            raise SystemExit(f"FAIL {args}\n{block}")
+    print(f"PASS {len(cases)} COMP cases")

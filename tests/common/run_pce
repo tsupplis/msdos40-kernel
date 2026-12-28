@@ -1,0 +1,119 @@
+#!/bin/sh
+# Boot a batch case on a scratch floppy and capture COM1. See tests/run_tests --help.
+set -e
+cd "$(dirname "$0")/../.."
+CASES=tests/cases
+WORK=${PCE_TEST_WORK:-tests/work}
+
+if [ -f "$1" ]; then BAT=$1
+elif [ -f "$CASES/$1.bat" ]; then BAT=$CASES/$1.bat
+else echo "no such test case: $1 (try: tests/run_tests --list)" >&2; exit 2
+fi
+CFG=${BAT%.bat}.cfg
+IMG=${IMG:-media/msdos40-1440.img}
+
+SECS=${SECS:-$(sed -n 's/^REM @seconds \([0-9][0-9]*\).*/\1/p' "$BAT" | head -1)}
+SECS=${SECS:-40}
+
+mkdir -p "$WORK"
+rm -f "$WORK"/ser1.out "$WORK"/pce.log
+cp "$IMG" "$WORK"/boot.img
+
+if [ "$(basename "$BAT")" = d_ansi.bat ]; then
+  nasm -f bin tests/common/ansicurs.asm -o "$WORK/ansicurs.com"
+  mcopy -D o -i "$WORK/boot.img" "$WORK/ansicurs.com" ::ANSICURS.COM
+fi
+if [ "$(basename "$BAT")" = d_driver.bat ]; then
+  nasm -f bin tests/common/drvparms.asm -o "$WORK/drvparms.com"
+  mcopy -D o -i "$WORK/boot.img" "$WORK/drvparms.com" ::DRVPARMS.COM
+fi
+if [ "$(basename "$BAT")" = c_win386.bat ]; then
+  nasm -f bin tests/common/win386.asm -o "$WORK/win386.com"
+  mcopy -D o -i "$WORK/boot.img" "$WORK/win386.com" ::WIN386.COM
+fi
+if [ "$(basename "$BAT")" = c_pceems.bat ]; then
+  mcopy -o -i "$WORK/boot.img" pce/pcehimem.sys pce/pceemm.sys ::
+fi
+
+# drive B:
+if [ -n "${PCE_TEST_FLOPPY_B:-}" ]; then
+  cp "$PCE_TEST_FLOPPY_B" "$WORK/b.img"
+elif grep -q '^REM @blank-b' "$BAT"; then
+  dd if=/dev/zero of="$WORK"/b.img bs=1474560 count=1 2>/dev/null
+else
+  rm -f "$WORK"/b.img
+  mformat -C -f 1440 -v TESTB -i "$WORK"/b.img ::
+fi
+
+# Keep host-side patterns out of COMMAND.COM's redirection and pipe parser.
+{ printf '@ECHO OFF\r\nMODE COM1:9600,N,8,1\r\nCTTY COM1\r\n'
+  LC_ALL=C tr -d '\r' < "$BAT" | sed '/^REM @expect /d;s/$/\r/'
+  printf 'ECHO ENDTEST\r\nCTTY CON\r\n'; } > "$WORK"/autoexec.tmp
+mcopy -D o -i "$WORK"/boot.img "$WORK"/autoexec.tmp ::AUTOEXEC.BAT
+
+printf '\r\n\r\n\r\n\r\n' > "$WORK"/cr.tmp
+mcopy -D o -i "$WORK"/boot.img "$WORK"/cr.tmp ::CR.TXT
+
+# CONFIG.SYS = the usual three lines + the case's .cfg, if any
+{ printf 'BUFFERS=20\r\nFILES=20\r\nLASTDRIVE=E\r\n'
+  if [ -f "$CFG" ]; then LC_ALL=C tr -d '\r' < "$CFG" | sed 's/$/\r/'; fi; } > "$WORK"/config.tmp
+mcopy -D o -i "$WORK"/boot.img "$WORK"/config.tmp ::CONFIG.SYS
+
+# Additional arguments attach scratch hard disks in BIOS order.
+shift
+python3 tests/common/pcecfg.py "$WORK" ${PCE_TEST_HD:+"$PCE_TEST_HD"} "$@"
+
+"${PCE_HEADLESS:-pce-ibmpc}" -c "$WORK"/pce.cfg -t null -g "${PCE_VIDEO:-vga}" -r > "$WORK"/pce.log 2>&1 &
+pid=$!
+marker=$(printf 'ENDTEST\r')
+completed() { grep -Fxq "$marker" "$WORK/ser1.out" 2>/dev/null; }
+i=0
+while [ "$i" -lt "$((SECS * 10))" ] && kill -0 "$pid" 2>/dev/null; do
+  sleep 0.1; i=$((i+1))
+  completed && break
+done
+kill "$pid" 2>/dev/null || true
+# Allow up to a second for shutdown. Most guests exit immediately.
+i=0
+while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 10 ]; do
+  sleep 0.1; i=$((i+1))
+done
+kill -9 "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+
+if [ -f "$WORK/ser1.out" ]; then LC_ALL=C tr -d '\r' < "$WORK/ser1.out"; fi
+if ! completed; then
+  echo "[runner] ENDTEST not seen within ${SECS}s (hang or crash?)" >&2
+  exit 1
+fi
+
+# Match each @expect expression on a separate line of DOS output, in order.
+# Registered cases must check results. Generated batches can have their own
+# caller checking returned bytes or files on the scratch disks.
+LC_ALL=C awk -v cases="$CASES/" '
+  # DEBUG echoes its input with CR CR LF.
+  { sub(/\r+$/, "") }
+  FILENAME == ARGV[1] {
+    if (/^REM @expect *$/) {
+      print FILENAME ":" FNR ": empty @expect"
+      failed = 1
+    } else if (sub(/^REM @expect /, "")) {
+      expected[++count] = $0
+      line[count] = FNR
+    } else if (toupper($0) !~ /^ *REM / && toupper($0) ~ /(^| )ECHO FAILED( |$)/) assertions++
+    next
+  }
+  /^FAILED([[:space:]]|$)/ { failed = 1 }
+  matched < count && $0 ~ expected[matched + 1] { matched++ }
+  END {
+    if (index(ARGV[1], cases) == 1 && !count && !assertions) {
+      print ARGV[1] ": no result checks"
+      exit 1
+    }
+    if (matched < count) {
+      print ARGV[1] ":" line[matched + 1] ": missing DOS output matching " expected[matched + 1]
+      exit 1
+    }
+    if (failed) exit 1
+  }
+' "$BAT" "$WORK/ser1.out" >&2

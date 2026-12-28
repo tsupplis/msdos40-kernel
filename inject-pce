@@ -1,10 +1,12 @@
 #!/bin/sh
+set -eu
 
-if [ ! -f "$1" ];then
-    echo "ERR: Usage fix_pce image"
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+    echo "Usage: $0 image" >&2
     exit 1
 fi
-mcopy -i "$1" -o `dirname $0`/pce/pcehimem.sys ::PCEHIMEM.SYS
-mcopy -i "$1" -o `dirname $0`/pce/pceemm.sys ::PCEEMM.SYS
-mcopy -i "$1" -o `dirname $0`/pce/pcemchk.com ::PCEMCHK.COM
-mcopy -i "$1" -o `dirname $0`/pceconfig.sys ::CONFIG.SYS
+root=$(dirname "$0")
+mcopy -i "$1" -o "$root/pce/pcehimem.sys" ::PCEHIMEM.SYS
+mcopy -i "$1" -o "$root/pce/pceemm.sys" ::PCEEMM.SYS
+mcopy -i "$1" -o "$root/pce/pcemchk.com" ::PCEMCHK.COM
+mcopy -i "$1" -o "$root/pceconfig.sys" ::CONFIG.SYS

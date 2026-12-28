@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Exercise conventional and XMS memory disks."""
+import argparse
+from pathlib import Path
+
+from common.pcecfg import build_result, run_guest, scratch
+
+from common.memdisk import boot, hold, native, prepare, ram, smart, umb
+
+cases = {
+    "cache": [
+        ("Multi-track BIOS control", [], "n chs", True),
+        ("SMARTDRV multi-track XMS", [native, smart], "x chs", True),
+        ("Direction flag BIOS control", [native, hold], "b", True),
+        ("SMARTDRV with DOS high", ["dos=high", native, hold, smart], "x", True),
+    ],
+    "refusal": [
+        ("SMARTDRV cache size multiply overflow", [native, hold, "device=smartdrv.sys 65664"], "n", True, 0),
+        ("SMARTDRV cache size digit addition overflow", [native, hold, "device=smartdrv.sys 65536128"], "n", True, 0),
+        ("SMARTDRV without XMS", [smart], "n", True),
+        ("SMARTDRV with only UMBs", [umb, smart], "n", True),
+        ("SMARTDRV /A without EMS", [native, smart + " /A"], "n", True),
+        ("SMARTDRV without IDE", [native, hold, smart], "n", False, 0),
+    ],
+    "ramdrive": [
+        ("RAMDRIVE XMS", ["dos=high", native, hold, ram + " /E"], "p", False, 1),
+        ("RAMDRIVE conventional", [ram], "p", False),
+        ("RAMDRIVE conventional FAT boundary and absolute I/O", ["device=ramdrive.sys 173"], "ramio", False),
+        ("RAMDRIVE XMS absolute I/O", [native, "device=ramdrive.sys 173 /E"], "ramio", False),
+        ("RAMDRIVE oversized sectors before XMS allocation", [native, hold, ram + " 1024 /E"], "r", False, 0),
+        ("RAMDRIVE overflowing size, sector size and directory count", ["device=ramdrive.sys 65600", ram + " 66048", ram + " 512 65568"], "r", False),
+        ("RAMDRIVE /E without XMS", [ram + " /E"], "r", False),
+    ],
+}
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("group", nargs="?", choices=cases)
+selected = parser.parse_args().group
+
+
+def run(folder, bootdisk, disk, geometry, data):
+    disks = [disk] if disk else []
+    status = run_guest(folder, *disks, at_kib=7168, speed=0, geometry=geometry)
+    if status != b"\x10":
+        raise RuntimeError(f"Memory disk probe failed: {status.hex()}")
+
+
+with scratch() as tmp:
+    folder = Path(tmp)
+    build_result(folder)
+    prepare(folder, (), "-DPCE", "-I", str(folder) + "/")
+    for group in [selected] if selected else cases:
+        for args in cases[group]:
+            print("Testing", args[0], flush=True)
+            boot(folder, run, *args)

@@ -72,8 +72,11 @@ __pycache__/
 private/
 vm_*
 
-# headless test scratch files (test/run_tests and test/cases/ are kept)
-test/work/
+# Headless test scratch files. Keep old local runs ignored.
+/test/work/
+/tests/work/
+/edit/tests/work/
+/gwbasic/tests/work/
 
 /disks.zip
 /disks.zip.tmp

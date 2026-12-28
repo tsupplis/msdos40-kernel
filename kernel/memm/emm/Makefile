@@ -5,43 +5,45 @@ SDKBIN   ?= $(ROOT)/sdk/bin
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
-MASM     = $(EMU2) $(SDKBIN)/masm.exe
-CL       = $(EMU2) $(SDKBIN)/cl.exe
-LIB      = $(EMU2) $(SDKBIN)/lib.exe
+EMU2     ?= emu2
+MASM     ?= $(EMU2) $(SDKBIN)/masm.exe
+CL       ?= $(EMU2) $(SDKBIN)/cl.exe
+LIB      ?= $(EMU2) $(SDKBIN)/lib.exe
 
 # high memory allocation switched off, as in the original makefile
 HIFLAG   = /DNOHIMEM
-AFLAGS   = /Mx /t /DI386 /i'C:\kernel\memm\memm' $(HIFLAG)
+AFLAGS   = /Mx /t /DI386 /i.. $(HIFLAG)
 CFLAGS   = /ASw /G2 /Oat /Gs /Ze /Zl /Fc /c
 
+.DELETE_ON_ERROR:
 .PHONY: all clean
+.NOTPARALLEL:
 
 COBJS    = emmfunct.obj emm40.obj
 AOBJS    = emmp.obj emmsup.obj emmdisp.obj emmdata.obj emminc.obj
 OBJS     = $(COBJS) $(AOBJS)
 
-AINC     = ../memm/vdmseg.inc ../memm/vdmsel.inc emmdef.inc
+AINC     = ../vdmseg.inc ../vdmsel.inc emmdef.inc
 
 all: emmlib.lib
 
-$(COBJS): %.obj: %.c emm.h
-	$(CL) $(CFLAGS) /Fo$@ $< -- PATH='C:\sdk\bin' || { rm -f $@; exit 1; }
+$(COBJS): %.obj: %.c emm.h Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+	EMU2_DRIVE_D='$(abspath $(SDKBIN))' $(CL) $(CFLAGS) /Fo$@ $< -- PATH='D:\'
 
-$(AOBJS): %.obj: %.asm $(AINC)
-	@echo | $(MASM) $(AFLAGS) '$<,$@;' || { rm -f $@; exit 1; }
+$(AOBJS): %.obj: %.asm $(AINC) Makefile $(SDKBIN)/masm.exe
+	$(MASM) $(AFLAGS) '$<,$@;' </dev/null
 
-emmdata.obj emmsup.obj emmp.obj emminc.obj: ../memm/page.inc
-emmsup.obj emmp.obj emminc.obj: ../memm/desc.inc
-emmp.obj: ../memm/vm386.inc
-emminc.obj: ../memm/oemdep.inc
+emmdata.obj emmsup.obj emmp.obj emminc.obj: ../page.inc
+emmsup.obj emmp.obj emminc.obj: ../desc.inc
+emmp.obj: ../vm386.inc
+emminc.obj: ../oemdep.inc
 
 # the original librarian line adds emminc.obj to nothing (it is only assembled)
-emmlib.lib: $(OBJS)
+emmlib.lib: $(OBJS) $(SDKBIN)/lib.exe
 	rm -f emmlib.lib emmlib.lbr
 	printf 'emmlib.lib\r\ny\r\n+emmfunct.obj &\r\n+emm40.obj &\r\n+emmp.obj &\r\n+emmsup.obj &\r\n+emmdisp.obj &\r\n+emmdata.obj\r\nemmlib.lst;\r\n' > emmlib.lbr
-	$(LIB) @emmlib.lbr > /dev/null || { rm -f $@; exit 1; }
+	$(LIB) @emmlib.lbr > /dev/null
 	rm -f emmlib.lbr
 
 clean:
-	rm -f *.obj *.lib *.lst *.lbr *.bak
+	rm -f $(OBJS) $(COBJS:.obj=.cod) emmlib.lib emmlib.lst emmlib.lbr emmlib.bak

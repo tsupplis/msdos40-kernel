@@ -39,9 +39,9 @@ MASM assembles `proc.asm` and its included `exec.asm` into one object. In MISC, 
 | Child launch | `StartChild` in `proc.asm` takes the child entry in DS:SI, stack in AX:DI, PSP in DX and initial AX in BX. It changes SS:SP in resident code after the callback has released A20 and transfers directly to the child. |
 | Legacy TSR | `Stay_resident` receives INT 27h on the caller's stack and converts DX from bytes to paragraphs before transferring to the DOS dispatcher. |
 | Termination | Keep and exit branch directly to `FinishProcess`. The final callback enters resident `reset_environment` in MSCTRLC, which restores the parent stack and returns to its termination address. |
-| Boot | The linked `DOSCODE` bytes come from `MSDOS.SYS`. SYSINIT copies them into temporary conventional workspace before DOS initialization reuses that part of the loaded kernel. Boot places the code and reclaims the workspace. A UMB allocation is permanent and uses the far gateway with the body at offset 100h. At build time `fcbpack.py` reads the MSDOS.SYS link map and module entry lists to emit the conventional vectors, far dispatch table and placement constants for IO.SYS. SYSINIT uses them for temporary boot placement and final binding. All placements execute the same linked bytes. |
+| Boot | The linked `DOSCODE` bytes come from `MSDOS.SYS`. SYSINIT copies them into temporary conventional workspace before DOS initialization reuses that part of the loaded kernel. Boot places the code and reclaims the workspace. A UMB allocation is permanent and uses the far gateway with the body at offset 100h. At build time `fcbpack.exe` reads the MSDOS.SYS link map and module entry lists to emit the conventional vectors, far dispatch table and placement constants for IO.SYS. SYSINIT uses them for temporary boot placement and final binding. All placements execute the same linked bytes. |
 
-`test/check_hma` runs the same kernel in HMA, UMB and both conventional layouts. It also boots with an HMA request and a UMB-only provider, and with fragmented UMBs that force conventional fallback. It checks EXEC load-and-run, load-only, overlay relocation and errors. It verifies child status after INT 20h, INT 27h and INT 21h functions 00h, 31h and 4Ch. A child on an unformatted scratch floppy requests Abort in its INT 24h handler; the parent must receive 0200h.
+`tests/test_pce_hma` runs the same kernel in HMA, UMB and both conventional layouts. It also boots with an HMA request and a UMB-only provider, and with fragmented UMBs that force conventional fallback. It checks EXEC load-and-run, load-only, overlay relocation and errors. It verifies child status after INT 20h, INT 27h and INT 21h functions 00h, 31h and 4Ch. The high layout alone boots again with an unformatted scratch floppy. A child requests Abort in its INT 24h handler and the parent must receive 0200h.
 
 ## ALLOC module
 
@@ -49,13 +49,13 @@ MASM assembles `proc.asm` and its included `exec.asm` into one object. In MISC, 
 
 PROC calls `AllocateBlock`, `ResizeBlock` and `ExecLargest` directly. The last routine has no resident caller or gateway. Critical-section hooks and system-call return routines use the resident callback. The private INT 21h/58FEh request used by MEM reports HMA residency through MISC's linked `QueryDosResidency` routine.
 
-`test/check_hma` checks allocation, resize, free and the maximum size returned on failed growth. Two consecutive UMB probes must recover the same segment and largest extent after a child exhausts upper memory, falls back to conventional memory and exits.
+`tests/test_pce_hma` checks allocation, resize, free and the maximum size returned on failed growth. Two consecutive UMB probes must recover the same segment and largest extent after a child exhausts upper memory, falls back to conventional memory and exits.
 
 ## CLOSE and BUF
 
 MISC registers `CloseEntries` and `BufEntries`. CLOSE calls BUF directly inside DOSCODE. The redirector can enter CLOSE on an application stack, so its resident callback uses DS for DOSGROUP. BUF keeps its disk transfer area below A20.
 
-The active EMS regression (`test/check_ems`) boots the shipped EMM386.SYS with QEMU on a 486 and `BUFFERS=64 /X /L`. It requires QEMU and NASM, checks the kernel cache mode, injects a BIOS read failure, retries, and compares a copied file after shutdown.
+The active EMS regression (`tests/test_qemu_ems`) boots the shipped EMM386.SYS with QEMU on a 486 and `BUFFERS=64 /X /L`. It requires QEMU and NASM, checks the kernel cache mode, injects a BIOS read failure, retries, and compares a copied file after shutdown.
 
 ## DINFO and CREATE
 
@@ -192,7 +192,7 @@ To repeat the move:
 4. Replace each movable caller's resident callback with a near call to the body. Keep resident and boot callers on the original entry. Rebuild MSDOS.SYS and IO.SYS so SYSINIT uses the new linked offsets. Verify the dispatch slot, vector/body pair and actual call destinations in the linked binary.
 5. Boot the same rebuilt kernel in all six placement scenarios. Exercise the public API, the internal caller and early boot. Review the linked result, run full regression and compare the largest executable block on identical configurations.
 
-For `$SETDPB`, the [placement probe](../test/hmasvc.asm) passes a BPB and DPB in different segments, checks the DPB for a 16-bit sector count and uses a count above 65,535 to check the 32-bit path. The 159-byte body is byte-identical to the original. On matched PCE boots with `DOS=HIGH,UMB`, 20 buffers, 20 files and LASTDRIVE=E, the largest executable block increased from 624,880 to 625,024 B (+144 B). All six placements and all 57 full-regression jobs passed.
+For `$SETDPB`, the [placement probe](../tests/common/hmasvc.asm) passes a BPB and DPB in different segments, checks the DPB for a 16-bit sector count and uses a count above 65,535 to check the 32-bit path. The 159-byte body is byte-identical to the original. On matched PCE boots with `DOS=HIGH,UMB`, 20 buffers, 20 files and LASTDRIVE=E, the largest executable block increased from 624,880 to 625,024 B (+144 B). All six placements and all 57 full-regression jobs passed.
 
 The shared 242-byte PSP construction block now executes in DOSCODE. INT 21h/26h enters `CopyPsp` and copies the caller’s handle table. INT 21h/55h enters `DuplicatePsp`, inherits eligible handles and selects the child PSP. DOSINIT keeps the resident `SETMEM` and `$Dup_PDB` entries. The latter supplies DOSGROUP in DS from resident CS because DOSINIT can use its own stack. EXEC supplies DS from its DOS stack and calls `DuplicatePsp` directly. The placement probe checks both interrupt services with an expanded parent handle table. On the same HMA configuration, the largest executable block grew from 625,248 to 625,472 B (+224 B).
 
@@ -219,7 +219,7 @@ The module name is the object filename in the LINK response file. Each row lists
 
 ### MSDOS.SYS
 
-[msdos.lnk](dos/msdos.lnk) lists 54 objects. Five are built in `common/`: `const2`, `msdata`, `msdosme`, `mstable` and `nibdos`. The others are built in `kernel/dos/`. Names in the dependency column refer to objects in this same image.
+[msdos.lnk](dos/msdos.lnk) lists 55 objects. Five are built in `common/`: `const2`, `msdata`, `msdosme`, `mstable` and `nibdos`. The others are built in `kernel/dos/`. Names in the dependency column refer to objects in this same image.
 
 **PROC example.** `proc.asm` directly includes `dosseg.asm`, `dossym.inc`, `devsym.inc` and `exec.asm`. In turn, `exec.asm` includes `ea.inc` and `version.inc`. `dosseg.asm` declares the shared segments and DOSGROUP. `exec.asm` emits code and data into those segments as part of PROC. Both are assembly-time dependencies. At link time, for example, PROC's `DosCallbackPtr` reference resolves to MISC and its near call to `AllocateBlock` resolves to ALLOC.
 

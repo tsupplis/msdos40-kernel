@@ -1,37 +1,80 @@
 ROOT ?= $(CURDIR)/..
 SDKBIN ?= $(ROOT)/sdk/bin
+SDKINC ?= $(ROOT)/sdk/include
+SDKLIB ?= $(ROOT)/sdk/lib
+export EMU2_DRIVE_D = $(abspath $(SDKBIN))
+export EMU2_DRIVE_E = $(abspath $(SDKINC))
+export EMU2_DRIVE_F = $(abspath $(SDKLIB))
 export EMU2_DRIVE_C ?= $(ROOT)
 
-CL = emu2 $(SDKBIN)/cl.exe
-LINK = emu2 $(SDKBIN)/link.exe
-CFLAGS = -c -AC -Os -W3 -I'C:\sdk\include'
+EMU2 ?= emu2
+CL = $(EMU2) $(SDKBIN)/cl.exe
+LINK = $(EMU2) $(SDKBIN)/link.exe
+CFLAGS = -c -AC -Os -W3 -I'E:\'
 
-.PHONY: all clean test
+OBJS = edit.obj edcore.obj edcmd.obj docfile.obj screen.obj fsave.obj
+TEST_OBJS = tests/work/testfile.obj tests/work/testsave.obj
+FAULT_OBJS = tests/work/edcore.obj tests/work/docfile.obj tests/work/fsave.obj
+TEST_EXES = $(TEST_OBJS:.obj=.exe)
+OLD_TEST_FILES = $(notdir $(TEST_OBJS) $(TEST_EXES))
+
+.DELETE_ON_ERROR:
+.PHONY: all clean test test-build
 all: edit.exe
 
-%.obj: %.c
-	$(CL) $(CFLAGS) -Fo$@ $< -- PATH='C:\sdk\bin'
+$(OBJS): %.obj: %.c Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+	$(CL) $(CFLAGS) -Fo$@ $< -- PATH='D:\'
 
-edit.exe: edit.obj edcore.obj edcmd.obj docfile.obj screen.obj fsave.obj Makefile
-	$(LINK) '/STACK:8192 edit+edcore+edcmd+docfile+screen+fsave,edit,NUL;' -- LIB='C:\sdk\lib'
+tests/work:
+	mkdir -p $@
 
-edit.obj edcore.obj edcmd.obj docfile.obj: editor.h screen.h fsave.h profile.h
+$(TEST_OBJS): tests/work/%.obj: tests/%.c Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
+	$(CL) $(CFLAGS) -I. '-Fotests\work\$*.obj' 'tests\$*.c' -- PATH='D:\'
+
+# Substitute only the calls under test. Using fgetc for READ_BYTE gives the
+# injected reader its stdio prototype. Keep CL's DOS command line below 128 bytes.
+tests/work/edcore.obj: FAULTS = -Dmalloc=t_alloc -Drealloc=t_grow
+tests/work/docfile.obj: FAULTS = -DREAD_BYTE=fgetc -Dfgetc=t_get -Drealloc=t_grow -Dfclose=t_close -Dfwrite=t_write
+tests/work/fsave.obj: FAULTS = -Drename=faulty_rename
+$(FAULT_OBJS): tests/work/%.obj: %.c Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
+	cd tests/work && $(CL) $(CFLAGS) $(FAULTS) '..\..\$*.c' -- PATH='D:\'
+
+edit.exe: $(OBJS) Makefile
+	$(LINK) '/STACK:8192 edit+edcore+edcmd+docfile+screen+fsave,edit,NUL,F:\clibce;'
+
+edit.obj edcore.obj edcmd.obj docfile.obj tests/work/edcore.obj: editor.h screen.h fsave.h profile.h
+tests/work/docfile.obj tests/work/testfile.obj: editor.h screen.h fsave.h
 screen.obj: screen.h
-fsave.obj: fsave.h
+fsave.obj tests/work/fsave.obj tests/work/testsave.obj: fsave.h
+
+$(OBJS) $(TEST_OBJS) $(FAULT_OBJS): $(SDKINC)/string.h
+$(filter-out screen.obj,$(OBJS)) $(TEST_OBJS) $(FAULT_OBJS): $(SDKINC)/stdio.h
+edit.obj edcore.obj docfile.obj fsave.obj $(TEST_OBJS) $(FAULT_OBJS): $(SDKINC)/stdlib.h
+edit.obj docfile.obj fsave.obj tests/work/docfile.obj tests/work/fsave.obj: $(SDKINC)/errno.h $(SDKINC)/io.h
+$(TEST_OBJS): $(SDKINC)/io.h
+edit.obj: $(SDKINC)/process.h
+fsave.obj tests/work/fsave.obj: $(addprefix $(SDKINC)/,fcntl.h sys/types.h sys/stat.h)
+fsave.obj screen.obj tests/work/fsave.obj tests/work/testfile.obj: $(SDKINC)/dos.h
+screen.obj: $(SDKINC)/bios.h
+edit.exe $(TEST_EXES): $(SDKBIN)/link.exe $(SDKLIB)/clibce.lib
 
 # testfile injects allocation and stream failures. testsave exercises rename rollback.
-test: edit.exe testfile.exe testsave.exe
-	python3 test-file.py
-	python3 test-save.py
+test-build: edit.exe $(TEST_EXES)
+ifneq ($(wildcard $(OLD_TEST_FILES)),)
+	$(RM) $(OLD_TEST_FILES)
+endif
 
-testfile.obj: edit.c edcore.c edcmd.c docfile.c editor.h profile.h screen.h fsave.h
-testfile.exe: testfile.obj screen.obj fsave.obj Makefile
-	$(LINK) '/STACK:8192 testfile+screen+fsave,testfile,NUL;' -- LIB='C:\sdk\lib'
+test: test-build
+	python3 tests/test_emu2_file.py
+	python3 tests/test_emu2_save.py
 
-testsave.obj: fsave.c fsave.h
-testsave.exe: testsave.obj
-	$(LINK) 'testsave,testsave,NUL;' -- LIB='C:\sdk\lib'
+tests/work/testfile.exe: tests/work/testfile.obj tests/work/edcore.obj tests/work/docfile.obj screen.obj fsave.obj Makefile
+	$(LINK) '/STACK:8192 tests\work\testfile+tests\work\edcore+tests\work\docfile+screen+fsave,tests\work\testfile,NUL,F:\clibce;'
+
+tests/work/testsave.exe: tests/work/testsave.obj tests/work/fsave.obj
+	$(LINK) 'tests\work\testsave+tests\work\fsave,tests\work\testsave,NUL,F:\clibce;'
 
 clean:
-	rm -f *.obj *.exe *.map
+	rm -f $(OBJS) $(TEST_OBJS) $(FAULT_OBJS) $(TEST_EXES) edit.exe
+	$(RM) $(OLD_TEST_FILES)
 .NOTPARALLEL:

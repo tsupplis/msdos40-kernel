@@ -1,4 +1,10 @@
 #!/bin/sh
-cp `dirname $0`/media/msdos40-1440.img `dirname $0`/msdos.img
-`dirname $0`/inject-pce `dirname $0`/msdos.img
-exec pce-ibmpc -c `basename $0`.cfg -g "vga" -r
+set -eu
+cd "$(dirname "$0")"
+image=$(mktemp ./msdos.XXXXXX)
+trap 'rm -f "$image"' EXIT
+cp -p media/msdos40-1440.img "$image"
+./inject-pce "$image"
+mv "$image" msdos.img
+trap - EXIT
+exec pce-ibmpc -c msdos.cfg -g vga -r

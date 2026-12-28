@@ -1,13 +1,9 @@
 # Media Directory
 
-This directory holds inputs for floppy disk image construction:
-
-- Master/blank 1.44M floppy images (or generated via `mformat`)
-- Distribution templates (`autoexec.bat`, `config.sys`)
-- Per-image file lists for the image construction rules
-
-PCE helper executables (`pceboot.com`, `pceexit.com`, etc.) reside in `rom/pceutils/`.
-PCE ROM files reside in `rom/`.
+The root `make` target creates seven system disks and seven developer
+disks here with `mformat`. System disks use `autoexec.bat` and `config.sys`.
+The PCE launcher adds the [guest utilities](../pce/) and [PCE configuration](../pceconfig.sys)
+to a separate working image. Emulator ROMs live in [rom/](../rom/).
 
 `make dist` packages the 1,440 KB system and developer disks as
 `msdos40-1440.img` and `msdos40_dev-1440.img`. Smaller disks carry the

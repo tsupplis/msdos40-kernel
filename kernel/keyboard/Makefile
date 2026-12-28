@@ -2,18 +2,17 @@
 
 ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
-MSGDIR   ?= $(ROOT)/messages
 
+ASMINC   ?= $(ROOT)/asminc
+export EMU2_DRIVE_D = $(abspath $(ASMINC))
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
-MASM     = $(EMU2) $(SDKBIN)/masm.exe
-LINK     = $(EMU2) $(SDKBIN)/link.exe
-EXE2BIN  = $(EMU2) $(SDKBIN)/exe2bin.exe
-BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
+EMU2     ?= emu2
+MASM     ?= $(EMU2) $(SDKBIN)/masm.exe
+LINK     ?= $(EMU2) $(SDKBIN)/link.exe
+EXE2BIN  ?= $(EMU2) $(SDKBIN)/exe2bin.exe
 
-COUNTRY  = usa-ms
-
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 OBJS     = kdfnow.obj kdfsp.obj kdfpo.obj kdffr120.obj kdffr189.obj kdfdk.obj \
@@ -23,16 +22,18 @@ OBJS     = kdfnow.obj kdfsp.obj kdfpo.obj kdffr120.obj kdffr189.obj kdfdk.obj \
 
 all: keyboard.sys
 
-$(OBJS): %.obj: %.asm $(wildcard *.inc)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+$(OBJS): %.obj: %.asm Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
-$(filter-out kdfnow.obj kdfeof.obj,$(OBJS)): $(ROOT)/asminc/postequ.inc
-kdfeof.obj: $(ROOT)/asminc/copyrigh.inc
+$(OBJS): keybmac.inc keybshar.inc
 
-keyboard.sys: $(OBJS) keyboard.lnk
+$(filter-out kdfnow.obj kdfeof.obj,$(OBJS)): $(ASMINC)/postequ.inc
+kdfeof.obj: $(ASMINC)/copyrigh.inc
+
+keyboard.sys: $(OBJS) keyboard.lnk $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) @keyboard.lnk
 	$(EXE2BIN) keyboard.exe keyboard.sys
 	rm -f keyboard.exe
 
 clean:
-	rm -f *.obj *.sys *.exe *.map *.lst
+	rm -f $(OBJS) keyboard.exe keyboard.sys

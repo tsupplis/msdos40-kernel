@@ -2,42 +2,55 @@
 
 ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
+SDKINC   ?= $(ROOT)/sdk/include
+SDKLIB   ?= $(ROOT)/sdk/lib
+INCLUDE  ?= $(ROOT)/include
+ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
 export EMU2_DRIVE_C ?= $(ROOT)
+export EMU2_DRIVE_F = $(abspath $(SDKLIB))
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 CL       = $(EMU2) $(SDKBIN)/cl.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 ASM_OBJS = _msgret.obj
-MSGS     = deltree.ctl
+MSGS     = $(addprefix deltree.,ctl cl1 cl2 cla)
 
+ASM_INCS = $(addprefix $(ASMINC)/,copyrigh.inc msgdcl.inc msgserv.asm sysmsg.inc \
+           versiona.inc)
+C_INCS   = $(addprefix $(INCLUDE)/,cds.h msgret.h showhelp.h sysvar.h) \
+           $(addprefix $(SDKINC)/,direct.h dos.h io.h stddef.h stdlib.h string.h)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: deltree.exe
 
-$(MSGDIR)/$(COUNTRY).idx: $(MSGDIR)/$(COUNTRY).msg
-	$(MAKE) -C $(MSGDIR)
+$(MSGS): deltree.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+        $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' deltree.skl > /dev/null
 
-$(MSGS): deltree.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' deltree.skl > /dev/null
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+deltree.obj: deltree.c $(MSGS) $(C_INCS) Makefile \
+        $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
+	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
 
-deltree.obj: deltree.c $(ROOT)/include/cds.h $(ROOT)/include/sysvar.h $(MSGS)
-	$(CL) -c -AS -Os -Zp -I. -I'C:\include' -Fo$@ $< -- INCLUDE='C:\sdk\include' PATH='C:\sdk\bin'
-
-deltree.exe: helptest.obj deltree.obj $(ASM_OBJS) deltree.lnk
-	$(LINK) @deltree.lnk -- LIB='C:\sdk\lib'
+deltree.exe: helptest.obj deltree.obj $(ASM_OBJS) deltree.lnk $(SDKLIB)/slibce.lib \
+        $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe
+	$(LINK) @deltree.lnk -- LIB='F:\'
 
 clean:
-	rm -f *.obj *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(ASM_OBJS) deltree.obj helptest.obj $(MSGS) showhelp.skl showhelp.cl1 deltree.exe
 
 HELP_TOPIC = DELTREE
 HELP_SEG = _TEXT

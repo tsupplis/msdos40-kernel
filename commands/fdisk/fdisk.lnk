@@ -26,6 +26,6 @@
  fdiskm.obj+helptest.obj
 fdisk.exe,
 fdisk.map,
-C:\mapper\mapper.lib +
-C:\sdk\lib\comsubs.lib;
+E:\mapper.lib +
+F:\comsubs.lib+F:\slibce.lib;
 

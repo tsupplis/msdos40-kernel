@@ -8,43 +8,51 @@ BOOTDIR  ?= $(ROOT)/boot
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 CONVERT  = $(EMU2) $(SDKBIN)/convert.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 OBJS     = display.obj forinit.obj forlabel.obj format.obj forproc.obj msfor.obj forexec.obj
-MSGS     = format.ctl
+MSGS     = $(addprefix format.,ctl cl1 cl2 cla clb clc)
 
+ASM_INCS = filesize.inc forchng.inc forequ.inc formacro.inc formsg.inc forparse.inc \
+           forswtch.inc \
+           $(addprefix $(ASMINC)/,boot11.inc bootform.inc bpb.inc copyrigh.inc cpmfcb.inc \
+           curdir.inc dirent.inc dosmac.inc dpb.inc error.inc ioctl.inc msgserv.asm \
+           parse.asm pdb.inc psdata.inc syscall.inc sysmsg.inc sysvar.inc version.inc \
+           versiona.inc)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: format.com
 
 # boot.cl1 and asminc/boot.inc come from the boot sector build
-$(BOOTDIR)/boot.cl1 $(ASMINC)/boot.inc:
-	$(MAKE) -C $(BOOTDIR)
-
 boot.cl1: $(BOOTDIR)/boot.cl1
 	cp $< $@
 
-$(MSGS): format.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' format.skl > /dev/null
+$(MSGS): format.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' format.skl > /dev/null
 
-%.obj: %.asm $(MSGS) $(wildcard *.inc)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
 msfor.obj: boot.cl1 $(ASMINC)/boot.inc
 
-format.com: helptest.obj $(OBJS) format.lnk
+format.com: helptest.obj $(OBJS) format.lnk Makefile $(SDKBIN)/link.exe \
+        $(SDKBIN)/convert.exe
 	$(LINK) @format.lnk
 	$(CONVERT) format.exe
 	rm -f format.exe
 
 clean:
-	rm -f *.obj *.com *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(OBJS) boot.cl1 helptest.obj $(MSGS) showhelp.skl showhelp.cl1 format.exe format.com \
+	      format.map
 
 HELP_TOPIC = FORMAT
 HELP_SEG = code

@@ -53,7 +53,7 @@ In both `RAM` and `NOEMS`, UMB backing covers the span from the first to the las
 The [DOS 5.0 compatibility project](https://github.com/tsupplis/msdos40-kernel/issues/22) extends the existing monitor, not the DOS kernel:
 
 - **VCPI 1.0:** enabled with EMS (including `RAM`); use `NOVCPI` to disable it without losing EMS. `NOEMS` remains UMB-only. See the [VCPI guide](VCPI.md) for configuration, register contracts, a protected-mode round trip, memory ownership and test coverage.
-- **LIM 4.0:** the [public API probe](../../test/lim40.asm) exercises the existing [dispatcher](emm/emmdisp.asm) through INT 67h. The regression boots check allocation and accounting, named handles, single and multiple mappings, full and partial map save/restore, map-and-jump/call, cross-page move/exchange, and OS/E access control. `49h`/`4Ah` return unsupported rather than emulating hardware registers; the driver advertises volatile handles only and no dedicated DMA register sets. These are source-based functional checks, not independent certification of every subfunction, memory layout or error path. VCPI (`DEh`) and Windows clients are outside this audit.
+- **LIM 4.0:** the [public API probe](../../tests/common/lim40.asm) exercises the existing [dispatcher](emm/emmdisp.asm) through INT 67h. The regression boots check allocation and accounting, named handles, single and multiple mappings, full and partial map save/restore, map-and-jump/call, cross-page move/exchange, and OS/E access control. `49h`/`4Ah` return unsupported rather than emulating hardware registers; the driver advertises volatile handles only and no dedicated DMA register sets. These are source-based functional checks, not independent certification of every subfunction, memory layout or error path. VCPI (`DEh`) and Windows clients are outside this audit.
 
 ## Windows 3.1
 
@@ -71,7 +71,7 @@ console read preserved Ctrl-Z between two ordinary characters.
 The [DOS kernel](../dos/win386.asm) gives Windows DOSMGR the resident
 kernel offsets and per-session data ranges at startup. DOS preserves
 the VM identifier and polls raw console input on request, even with code
-in the HMA. `test/run_tests c_win386` checks startup, patch requests and
+in the HMA. `tests/run_tests c_win386` checks startup, patch requests and
 shutdown without Windows. It also switches between two partial reads of
 `CON` to verify that each session keeps its line and read position.
 
@@ -106,14 +106,14 @@ confirmed upper-memory placement before and after `WIN /3`.
 
 ## Regression
 
-From the repository root, run `test/check_ems MODE`. The harness verifies that the on-image drivers match the build and boots a QEMU 486.
+From the repository root, run `tests/test_qemu_ems MODE`. The harness verifies that the on-image drivers match the build and boots a QEMU 486.
 
 | Mode | Guest assertion |
 |---|---|
 | `active`, `low` | With native HIMEM, two EMS pages mapped into the same window retain distinct data. A named handle can be found and released. DOS recovers from a read error and the copied file persists byte for byte with `BUFFERS /X` or `/X /L`. |
-| `winems`, `winram`, `winnoems` | With DOS high, the [handoff probe](../../test/emswin.asm) checks two suspend/resume cycles, A20 and restored services. Live EMS or VCPI pages must block suspension. UMB cases check cancellation, truncated queries, INT 67h, stack and interrupt state. While paging is off, BIOS reads follow the GEMMIS descriptors to verify a distinct signature on each of 4 RAM or 20 NOEMS pages. |
+| `winems`, `winram`, `winnoems` | With DOS high, the [handoff probe](../../tests/common/emswin.asm) checks two suspend/resume cycles, A20 and restored services. Live EMS or VCPI pages must block suspension. UMB cases check cancellation, truncated queries, INT 67h, stack and interrupt state. While paging is off, BIOS reads follow the GEMMIS descriptors to verify a distinct signature on each of 4 RAM or 20 NOEMS pages. |
 | `winpartial` | Exclude `CC00` and `CD00` in the first 16 KiB NOEMS window. Check that the import record maps only `CE00` and `CF00` there and verify all 18 granted pages before and after resuming V86. |
-| `held` | [XMSHOLD](../../test/xmshold.asm) claims and fills an 8 KiB XMS block and the HMA before EMM386 loads. Before and after the EMS workload, the [probe](../../test/emsheld.asm) checks every word, verifies that a second HMA request is refused, and checks guest `ESI`, `ECX` and direction after trapped `OUTSB`/`OUTSW`, including zero-count `REP`. |
+| `held` | [XMSHOLD](../../tests/common/xmshold.asm) claims and fills an 8 KiB XMS block and the HMA before EMM386 loads. Before and after the EMS workload, the [probe](../../tests/common/emsheld.asm) checks every word, verifies that a second HMA request is refused, and checks guest `ESI`, `ECX` and direction after trapped `OUTSB`/`OUTSW`, including zero-count `REP`. |
 | `noxms` | No provider: DOS reaches the guest probe without an EMS device. |
 | `rollback` | A test-only XMS entry performs a real HIMEM lock but reports an extent crossing 16 MiB. DOS boots without EMS; free XMS returns to its pre-install value and the earlier client's XMS and HMA data remain intact. |
 | `limcopyfail`, `gemcopyfail` | Reject the XMS copy of the LIM tables or the NOEMS import record. DOS must boot without EMS, recover the full pre-install free XMS, and preserve the earlier client's data. |
@@ -124,13 +124,13 @@ From the repository root, run `test/check_ems MODE`. The harness verifies that t
 | `noems` | On the same layout as `umb`, the largest grant grows from 16 to 80 KiB. Check the original INT 67h vector, no EMS device or EMS buffer cache, bounded XMS use after a second install attempt, and a BIOS floppy read into a granted UMB. |
 | `noemshigh` | Only 32 KiB remains eligible, too little for an EMS frame. Verify both the loaded program and the resident driver interrupt handler are inside that range. |
 | `ramhma`, `noemshma` | With `DOS=HIGH,UMB`, the DOS gateway points into the HMA and both high loads land in UMBs. A second HMA request through the installed XMS entry fails with `91h` (already allocated). With DOS low, `umbhigh` and `noemshigh` instead verify that a client can claim, release and reclaim the HMA. |
-| `ramrange`, `noemsrange` | [Probe](../../test/emsrange.asm) obtains exactly 4 KiB at `CC00` and 8 KiB at `CE00`, separated by the excluded `CD00` page. Opposite switch orders give the same grants; video and ROM inclusions and an overlength exclusion add or remove no pages. |
+| `ramrange`, `noemsrange` | [Probe](../../tests/common/emsrange.asm) obtains exactly 4 KiB at `CC00` and 8 KiB at `CE00`, separated by the excluded `CD00` page. Opposite switch orders give the same grants; video and ROM inclusions and an overlength exclusion add or remove no pages. |
 | `raminclude`, `framex` | An explicit inclusion alone moves the automatic frame from `CC00` to `D000`; an explicit frame overlapping an exclusion refuses installation. |
 | `emsonlyrange` | LIM function `58h` advertises neither the conventional windows removed by legacy `X:` nor the upper window containing one excluded page. |
 | `lim40` | Checks registers, page contents, contexts and target/return mappings across `55h`/`56h`. Shrinking or releasing a handle must retire its mappings from live windows, alternate register sets and handle-saved contexts. `57h` checks include a cross-page transfer and conventional intervals at the page frame and the 1 MiB boundary. |
 | `memems` | With a 1 MiB EMS request, `MEM /C` must report at most 23,856 conventional bytes for EMM386. The test compares `MEM` totals to `42h` before, during and after a named 48 KiB allocation and checks the handle in `MEM /DEBUG`. The `noems` boot checks a 23,184-byte ceiling and verifies the absence of the EMS pool and LIM table reservation. |
 | `exestack` | Start the same binary as an EXE after DOS boots with HIMEM alone. After the installer returns, check the TSR's conventional size with `MEM /C` and exercise its resident INT 67h services with the LIM probe. |
-| `loadall`, `llfallback` | Exercise both LOADALL handlers with XMS backing and with the BIOS relocation declined. The QEMU 486 faults on the final 386 LOADALL instruction. At that point the probe checks the prepared register image, its address, the hardware TSS limit and the data selector's coverage of the buffer. |
-| `vcpi`, `vcpiram`, `novcpi` | A [VCPI client](../../test/vcpi.asm) switches to its own protected-mode environment and back twice, checks page ownership and pool recovery, and receives a relocated timer IRQ. `RAM NOVCPI VCPI` enables the interface; `RAM VCPI NOVCPI` disables it without disabling LIM. |
+| `loadall`, `llfallback` | Exercise both LOADALL handlers with XMS backing and with BIOS relocation declined. The [guest probe](../../tests/common/loadall.asm) forwards the virtual-8086 invalid opcode to EMM386 and halts at the final ring-0 LOADALL fault on the QEMU 486. The [host check](../../tests/common/loadall.py) reads RAM and loaded registers together from a QEMU ELF dump (x86 CPU state version 1). It verifies the opcode, register image, address, hardware TSS limit and data selector coverage. |
+| `vcpi`, `vcpiram`, `novcpi` | A [VCPI client](../../tests/common/vcpi.asm) switches to its own protected-mode environment and back twice, checks page ownership and pool recovery, and receives a relocated timer IRQ. `RAM NOVCPI VCPI` enables the interface; `RAM VCPI NOVCPI` disables it without disabling LIM. |
 
-Include these EMM386 boots with `test/run_tests --all --qemu`. Without `qemu-system-i386` they are skipped (direct invocation returns 77). The default `test/run_tests --all` includes [check_himem xt](../../test/check_himem), which attempts to load EMM386 on the PCE XT after PCEHIMEM. The 8086 cannot run the monitor: EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.
+`make regression` runs these EMM386 boots with `qemu-system-i386`. It also includes the [XT refusal test](../../tests/test_pce_himem), which loads PCEHIMEM first. The 8086 cannot run the monitor. EMM386 must decline installation, leave PCEHIMEM available, and let DOS boot with its HMA claim intact.

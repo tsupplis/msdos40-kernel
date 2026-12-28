@@ -319,7 +319,7 @@ The final DOS regression suite passed all 85 jobs with zero failures or skips. T
 | Medium | COPY argument status | Invalid switches, missing and extra operands, and invalid COPYCMD defaults return failure. The invalid-switch case also returned failure through `COMMAND /C`. | CLOSED |
 | Medium | Input and output redirection status | Opening a missing input and creating output below a missing directory each stopped the command and set a failing ERRORLEVEL. | CLOSED |
 
-The focused DOS regression is `test/check_command`. It boots a disposable image with the current COMMAND.COM and checks persisted FAT contents after the batch completes.
+The focused DOS regression is `tests/test_pce_command`. It boots a disposable image with the current COMMAND.COM and checks persisted FAT contents after the batch completes.
 
 ## KEYB
 
@@ -329,7 +329,7 @@ The focused DOS regression is `test/check_command`. It boots a disposable image 
 | Medium | Resident standard input (`keybcpsd.asm`, `COPY_SD_AREA`) | The resident PSP retained redirected handle 0. The close loop now includes handle 0. After installation with redirected input, the DOS probe verified that all five standard handle slots were closed. | CLOSED |
 | Low | Diagnostic stream (`keybcmd.asm`, `ERROR1` through `ERROR4`) | Argument and definition-file errors now use stderr with the KEYB prefix. With stdout redirected, invalid layout, invalid switch, and bad definition files left the output files empty. Bare queries still reported the active FR and US layouts on stdout. | CLOSED |
 
-The focused regression is `test/check_keyb`. It boots the packaged KEYB.COM, checks the resident PSP in DOS, and inspects the redirected files on the scratch FAT image.
+The focused regression is `tests/test_pce_keyb`. It boots the packaged KEYB.COM, checks the resident PSP in DOS, and inspects the redirected files on the scratch FAT image.
 
 ## XCOPY
 
@@ -341,7 +341,7 @@ The focused regression is `test/check_keyb`. It boots the packaged KEYB.COM, che
 | Medium | Missing source (`xcopy.asm`, `CHK_FILE_NOT_FOUND`) | A missing source previously reported success and printed the diagnostic on stdout. It now returns ERRORLEVEL 1, names the missing file on stderr, and leaves the copy count on stdout. | CLOSED |
 | Medium | Empty directory tree with `/S /E` (`xcopy.asm`, `CHK_FILE_NOT_FOUND`) | XCOPY created the empty child but reported “File not found” and returned 1. It now uses the parsed source type when no files were copied. The DOS regression verified the child on the destination disk, a zero-file count, no missing-file diagnostic and ERRORLEVEL 0. An explicit missing filename with the same switches still returned 1 and was named on stderr. | CLOSED |
 
-The focused regression is `test/check_xcopy`. It checks DOS status, file contents, archive attributes, and temporary-file cleanup on disposable FAT media. Replacing an existing file requires enough free space for the staged copy.
+The focused regression is `tests/test_pce_xcopy`. It checks DOS status, file contents, archive attributes, and temporary-file cleanup on disposable FAT media. Replacing an existing file requires enough free space for the staged copy.
 
 ## DRIVER.SYS
 
@@ -361,7 +361,7 @@ The original boot probe also confirmed that omitting `/D` registered no alias. T
 | Medium | UMB ownership and release (`umbs.asm`, `CheckIfUMBorXMSrequest`) | Allocation previously discarded the granted segment, so release returned 80h. The resident list now retains the segment and marks its length as allocated. The XMS probe verified exhaustion, rejected an interior segment and a double release with B2h, and reacquired the same 4 KiB block after release. | CLOSED |
 | Medium | Standalone XMS version (`umbs.asm`, `XMSrequest`) | Standalone UMBS previously returned AX=0000h. It now reports XMS 2.0 with no HMA. In the chained configuration the native HIMEM version, HMA, and extended-memory services remained available. | CLOSED |
 
-The existing `test/check_himem` regression exercises range rejection and the XMS interface on AT boots. Its discovery probe checks release and reuse with UMBS alone and with native HIMEM underneath.
+The existing `tests/test_pce_himem_at` regression exercises range rejection and the XMS interface on AT boots. Its discovery probe checks release and reuse with UMBS alone and with native HIMEM underneath.
 
 ## NLSFUNC
 
@@ -373,7 +373,7 @@ The existing `test/check_himem` regression exercises range rejection and the XMS
 | High | Short country-table reads | NLSFUNC checks the actual bytes read before consuming a record or copying a table. A country change publishes its tables after every requested read succeeds. Four cuts in a country file, spanning its header, country record, table list and payload, each returned a DOS error. A late table failure preserved the active US locale. A complete file switched to Japan/932 and supplied all 256 expected collation bytes. | CLOSED |
 | Medium | Returning to a single-byte country | Installing an empty DBCS table now writes the terminating zero pair used by INT 21h/6300h. The DOS regression verified both Japanese lead-byte ranges before switching to the US and an empty list afterward. The pre-fix executable retained the Japanese ranges. | CLOSED |
 
-The focused DOS regression is `test/check_nlsfunc`. It also exercises the COUNTRY.SYS generator. A separate boot with country 049 configured verified that bare NLSFUNC resolved all 46 pairs and a second installation returned 80.
+The focused DOS regression is `tests/test_pce_nlsfunc`. It also exercises the COUNTRY.SYS generator. A separate boot with country 049 configured verified that bare NLSFUNC resolved all 46 pairs and a second installation returned 80.
 
 ## REPLACE
 
@@ -384,7 +384,7 @@ The focused DOS regression is `test/check_nlsfunc`. It also exercises the COUNTR
 | High | Rollback inside the critical-error handler | REPLACE now lets a failed DOS call return before rolling back. The regression forced a real INT 24h on the installation rename. For both Abort and Fail, the rename returned an error, REPLACE exited with status 1, and the original survived with no temporary file. The pre-fix executable exited inside the handler. If DOS forbids Fail, the handler restores APPEND and terminates without attempting file rollback. | CLOSED |
 | Medium | APPEND state after a failed installation rename | Normal exits now restore APPEND through the common exit routine. A failed installation rename previously changed the APPEND status from B001h to 0000h. With the fix, DOS found a file through the configured APPEND directory both before and after the failed rename. | CLOSED |
 
-The focused DOS regression is `test/check_replace`. Replacing a file requires space for both the original and the staged copy until publication.
+The focused DOS regression is `tests/test_pce_replace`. Replacing a file requires space for both the original and the staged copy until publication.
 
 ## RECOVER
 
@@ -393,7 +393,7 @@ The focused DOS regression is `test/check_replace`. Replacing a file requires sp
 | High | Writing both copies of a large FAT | A multi-chunk transfer left the caller's buffer and count at the final chunk, corrupting the second FAT. The disk writer now preserves the original transfer parameters. Both disk routines return immediately on a failed intermediate chunk. After recovering a healthy 13-byte file on a volume with two 256-sector FATs, the entire disk matched its pre-run image byte for byte. | CLOSED |
 | Medium | Failure exit status | Initialization and recovery errors now survive cleanup. An empty invocation, an invalid switch and a nonexistent file each returned failure. The healthy file returned 0 and DOS reported all 13 bytes recovered. | CLOSED |
 
-The large-FAT regression in `test/check_chkdsk` exercises both utilities against the same volume geometry.
+The large-FAT regression in `tests/test_pce_chkdsk` exercises both utilities against the same volume geometry.
 
 ## COUNTRY.SYS
 
@@ -432,9 +432,9 @@ Bare PRINT accepted Enter for its default PRN device. A subsequent bare invocati
 | High | Installation media selection (`sstub.asm`, `CHECK_DISKETTE` and EXEC) | The launcher probes and executes the absolute A: installation path. With B: current and distinct diagnostic children on both drives, the launcher returned the A: child’s status of 7. | CLOSED |
 | Medium | Failure status and output (`sstub.asm`, `select1.asm` and `select0.asm`) | The launcher propagates child status and checks DOS resize and EXEC errors. Direct SELECT.EXE with invalid arguments returned failure and sent its diagnostic to stderr with redirected stdout empty. | CLOSED |
 | Medium | Recovery after a failed rollback (`mod_copy.asm`, `restore_original`) | SELECT stops after copy cleanup, writes the destination and actual backup paths to stderr, and returns failure. With SEL000.BAK occupied, the packaged installer identified C:\CONFIG.400 and C:\SEL001.BAK. The backup contained the original bytes. | CLOSED |
-| Medium | Repeatable copy failure coverage (`test/check_install`) | The installer regression injects one or two rename failures on disposable hard disks. It checks the continue prompt after successful restoration, the recovery diagnostic and failure status after failed restoration, both original and unrelated file contents, and the remaining temporary and backup names. | CLOSED |
+| Medium | Repeatable copy failure coverage (`tests/test_pce_install`) | The installer regression injects one or two rename failures on disposable hard disks. It checks the continue prompt after successful restoration, the recovery diagnostic and failure status after failed restoration, both original and unrelated file contents, and the remaining temporary and backup names. | CLOSED |
 
-The existing `test/check_install` regression passed a full installation from the 1.44 MB floppy, then booted the installed hard disk with DOS high and verified HELP. That regression launches SELECT.EXE directly.
+The existing `tests/test_pce_install` regression passed a full installation from the 1.44 MB floppy, then booted the installed hard disk with DOS high and verified HELP. That regression launches SELECT.EXE directly.
 
 ## PRINTER.SYS
 
@@ -501,7 +501,7 @@ Root `make check` passed. The full DOS regression on the rebuilt distribution pa
 | Medium | Numeric operands (`GETNUM`) | Decimal overflow wraps before the range checks for all three positions. Separate DOS boots accepted `65600` as 64 KiB, `64 66048` as 512-byte sectors and `64 512 65568` as 32 root entries. Each consumed a drive letter. | The parser checks carry after both the decimal multiply and the addition. With all three formerly accepted configurations in CONFIG.SYS the guest had no C:. | CLOSED |
 | Low | DOSHELP (`RAMDRIVE.SYS` topic) | The packaged topic omits the bare defaults, numeric limits and host sector-size restriction. A bare installation produced a 64 KiB conventional disk with 512-byte sectors and 64 root entries. The parser accepts 16–4,096 KiB, sector sizes of 128, 256, 512 or 1,024 bytes, and 2–1,024 root entries. | The packaged help now states the defaults, ranges, rounding and host limit. The corrected topic was verified on the 360 KiB, 720 KiB and 1.44 MB system sets. | CLOSED |
 
-A clean MASM build produced a 9,294-byte RAMDRIVE.SYS (SHA-256 `eeeb19521e3634338ae5bd12380e7d89c113dafb70df564cc961b0e26c5b31d2`). The driver matched the distributed copies on all three floppy sizes. All 23 cases in `test/check_memdisk` passed on a QEMU 486, including 80,000-byte file round trips with conventional, XMS and EMS memory. The page-frame regression uses the ordinary driver. In the separate diagnostic build, a single successful mapping was made to report failure before the copy, so the caller could check the error, the untouched destination, the restored mapping and a successful retry. The diagnostic build was used only on a scratch floppy.
+A clean MASM build produced a 9,294-byte RAMDRIVE.SYS (SHA-256 `eeeb19521e3634338ae5bd12380e7d89c113dafb70df564cc961b0e26c5b31d2`). The driver matched the distributed copies on all three floppy sizes. All 23 cases in the original memory disk tests passed on a QEMU 486, including 80,000-byte file round trips with conventional, XMS and EMS memory. The page-frame regression uses the ordinary driver. In the separate diagnostic build, a single successful mapping was made to report failure before the copy, so the caller could check the error, the untouched destination, the restored mapping and a successful retry. The diagnostic build was used only on a scratch floppy.
 
 On the PCE XT, `d_ramdrv` reached its completion marker. CHKDSK reported 122 allocation units on the 64 KiB volume and FC confirmed the file copy. Earlier boots rejected both `/Z` and `/A /E` without assigning C:. The boot console displayed `RAMDrive: Invalid parameter` for `/Z`. The driver uses DOS standard output for its initialization messages and signals rejection through the INIT unit count. CONFIG.SYS loading has no process ERRORLEVEL. The hardware-specific AT&T 6300 PLUS `/U` path remains source-reviewed only.
 
@@ -509,7 +509,7 @@ On the PCE XT, `d_ramdrv` reached its completion marker. CHKDSK reported 122 all
 
 | Priority | Area | Original finding | Correction and verification | Status |
 |---|---|---|---|---|
-| High | Multi-track reads ([region calculation](../kernel/smartdrv/smartdrv.asm#L2686), [read-ahead](../kernel/smartdrv/smartdrv.asm#L2049)) | On a 255-head disk, a 35-sector read starting at head 254 returned the correct final sector through the BIOS. With either XMS or EMS caching, the final sector came from the start of cylinder 0. Adding multiple heads in `DH` loses the carry before `adj_hd_trk` adjusts the cylinder. | The shared head adjustment uses the carry from each head addition. On a 255-head disk with 17 sectors per track, `test/check_memdisk` checks every word of the 35-sector read and a 51-sector read with the third track already cached. Both reads passed through the BIOS alone and with XMS or EMS caching. Discarding carry at either site independently made both cached cases fail. | CLOSED |
-| High | EMS cache hits ([`FIRST_MOVE`](../kernel/smartdrv/smartdrv.asm#L3450)) | With the caller’s direction flag set, BIOS and XMS reads returned the full sector. An EMS cache hit reported success but left the destination untouched after the first word. The ordinary EMS copy reaches `REP MOVSW` with the flag still set and copies backwards. | The ordinary EMS copy now clears DF before `REP MOVSW`. With DF set, `test/check_memdisk` verified all 512 bytes, intact guards on both sides and DF still set on return. The BIOS read counter advanced once for the uncached control and stayed unchanged on XMS and EMS hits. | CLOSED |
+| High | Multi-track reads ([region calculation](../kernel/smartdrv/smartdrv.asm#L2686), [read-ahead](../kernel/smartdrv/smartdrv.asm#L2049)) | On a 255-head disk, a 35-sector read starting at head 254 returned the correct final sector through the BIOS. With either XMS or EMS caching, the final sector came from the start of cylinder 0. Adding multiple heads in `DH` loses the carry before `adj_hd_trk` adjusts the cylinder. | The shared head adjustment uses the carry from each head addition. On a 255-head disk with 17 sectors per track, the memory disk tests (`tests/test_pce_memdisk` and `tests/test_qemu_memdisk`) check every word of the 35-sector read and a 51-sector read with the third track already cached. Both reads passed through the BIOS alone and with XMS or EMS caching. Discarding carry at either site independently made both cached cases fail. | CLOSED |
+| High | EMS cache hits ([`FIRST_MOVE`](../kernel/smartdrv/smartdrv.asm#L3450)) | With the caller’s direction flag set, BIOS and XMS reads returned the full sector. An EMS cache hit reported success but left the destination untouched after the first word. The ordinary EMS copy reaches `REP MOVSW` with the flag still set and copies backwards. | The ordinary EMS copy now clears DF before `REP MOVSW`. With DF set, the memory disk tests (`tests/test_pce_memdisk` and `tests/test_qemu_memdisk`) verified all 512 bytes, intact guards on both sides and DF still set on return. The BIOS read counter advanced once for the uncached control and stayed unchanged on XMS and EMS hits. | CLOSED |
 | Medium | EMS resize IOCTLs ([shrink](../kernel/smartdrv/smartdrv.asm#L1075), [grow](../kernel/smartdrv/smartdrv.asm#L1206)) | A one-byte shrink request reduced a 256 KiB cache to 240 KiB. Both handlers read the two-byte page count after the command byte without checking the declared packet length. | Both handlers require three bytes before reading the page count. In DOS, shrink and grow requests of zero, one and two bytes returned zero bytes transferred. SMARTDRV’s allocation and the EMS manager’s free-page count stayed unchanged. Three-byte requests moved the cache from 16 pages to 15 and back to 16. | CLOSED |
 | Medium | CONFIG.SYS cache size ([`GETNUM`](../kernel/smartdrv/smartdrv.asm#L4707)) | `SMARTDRV.SYS 65664` installed a 128 KiB cache. Decimal conversion retains only the low 16 bits, so the range check sees 128. | `GETNUM` reports overflow from the multiply or the digit addition. Separate boots rejected `65664` and `65536128` with `SMARTDrive : Invalid parameter`, left the device absent and preserved free XMS. The leading-zero control `000128` installed a 128 KiB cache. | CLOSED |

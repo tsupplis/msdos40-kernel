@@ -1,0 +1,160 @@
+#!/bin/sh
+# DOS integration test scheduler. PCE batch output goes through COM1 (CTTY).
+#
+#   tests/run_tests --list               list the PCE batch files
+#   tests/run_tests <case>               run one case, e.g.  tests/run_tests c_keyb
+#   tests/run_tests --emu2 | --pce | --qemu   run one emulator's integration jobs
+#   tests/run_tests --list emu2|pce|qemu      list a suite without starting it
+#   tests/run_tests --all                emu2 and PCE, up to 10 jobs
+#   tests/run_tests --all --no-qemu      explicitly select the default
+#   tests/run_tests --all --qemu         also run up to 3 QEMU jobs in parallel
+#   tests/run_tests path/to/file.bat     run any batch file
+#
+# A case is tests/cases/<name>.bat, optionally with <name>.cfg (extra CONFIG.SYS lines).
+# Header lines in the .bat (they are also valid DOS REM comments):
+#   REM @blank-b       drive B: is an unformatted floppy (default: freshly formatted 1.44M)
+#   REM @seconds N     time allowed before the run is reported as a hang (default 40)
+#   REM @expect REGEX  require a matching DOS output line, in the order declared
+#
+# Every run uses scratch copies in tests/work/ (gitignored); media/ is never modified.
+# Command tests use a private kernel floppy. Pass IMG to supply a custom boot disk.
+# A:\CR.TXT holds empty lines, to be used as input (< A:\CR.TXT) for "press any key" prompts.
+# Limits: only DOS-handle output is captured; BIOS or direct-screen output and key input
+# bypass CTTY, so interactive programs (select, fdisk menus) cannot be driven this way.
+# Only the selected emulators are required.
+# TEST_JOBS=1, 2 or 3 overrides both pools with a single overall limit.
+
+set -e
+cd "$(dirname "$0")/.."
+CASES=tests/cases
+
+list_cases() { for f in "$CASES"/*.bat; do basename "$f" .bat; done; }
+
+run_jobs() {
+  limit=$1
+  shift
+  [ "$#" -gt 0 ] || return 0
+  printf '%s\n' "$@" | xargs -n 1 -P "$limit" "$PWD/tests/run_tests" --regression-job "$suite"
+}
+
+list=no
+case "${1:-}" in
+  ""|-h|--help) sed -n '2,/^$/p' tests/run_tests | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --list)
+    if [ $# -eq 1 ]; then list_cases; exit 0; fi
+    case "$2" in emu2|pce|qemu) list=yes; set -- "--$2" ;; *) echo "unknown suite: $2" >&2; exit 2 ;; esac ;;
+esac
+
+case "$1" in
+  --regression-job)
+    suite=$2
+    job=$3
+    driver=$PWD/tests
+    export TEST_WORK="$suite/$job"
+    export PCE_TEST_WORK="$TEST_WORK"
+    mkdir -p "$PCE_TEST_WORK"
+    stamp=tests/work/passed/$job
+    rm -f "$stamp"
+    case "$job" in
+      test_pce_batch_*) set -- "$driver/common/run_pce" "${job#test_pce_batch_}" ;;
+      test_pce_gwaudit.*) set -- "$driver/test_pce_gwaudit" "--${job#*.}" --check ;;
+      test_pce_gwbasic.ega|test_pce_gwbasic.vga) export PCE_VIDEO=${job#*.}; set -- "$driver/test_pce_gwbasic" ;;
+      test_*.*) set -- "$driver/${job%.*}" "${job#*.}" ;;
+      test_*) set -- "$driver/$job" ;;
+      *) echo "Invalid job $job" >&2; exit 2 ;;
+    esac
+    printf "[runner] START %s\n" "$job"
+    if "$@" >"$PCE_TEST_WORK/output" 2>&1; then
+      if [ -f "$PCE_TEST_WORK/key" ]; then mv "$PCE_TEST_WORK/key" "$stamp"; fi
+      touch "$PCE_TEST_WORK/passed"
+      printf "[runner] PASS %s\n" "$job"
+    elif [ "$?" -eq 77 ]; then
+      touch "$PCE_TEST_WORK/skipped"
+      printf "[runner] SKIP %s\n" "$job"
+    else
+      printf "[runner] FAIL %s\n" "$job" >&2
+      exit 1
+    fi
+    exit 0 ;;
+  --all|--emu2|--pce|--qemu)
+    case "$#:$1:${2:-}" in
+      1:--*:|2:--all:--no-qemu|2:--all:--qemu) ;;
+      *) echo "usage: tests/run_tests --all [--qemu | --no-qemu] | --emu2 | --pce | --qemu" >&2; exit 2 ;;
+    esac
+    case "${TEST_JOBS:-}" in
+      ""|1|2|3) ;;
+      *) echo "TEST_JOBS must be 1, 2 or 3" >&2; exit 2 ;;
+    esac
+    case "$1" in
+      --all)
+        if [ "${2:-}" = --qemu ]; then set -- emu2 pce qemu
+        else set -- emu2 pce
+        fi ;;
+      *) set -- "${1#--}" ;;
+    esac
+    if [ "$list" = yes ]; then exec python3 tests/common/inputs.py --list "$@"; fi
+    # Only the root regression target verifies the published disk inputs.
+    # Direct suite requests always exercise every selected case.
+    action=--list
+    if [ "${TEST_REUSE:-}" = 1 ]; then action=--plan; fi
+    plan=$(python3 tests/common/inputs.py "$action" "$@")
+    mkdir -p tests/work/passed
+    suite=$(mktemp -d "$PWD/tests/work/regression.XXXXXX")
+    reused=0
+    jobs= qemu_jobs=
+    while read -r job key; do
+      if [ "$key" = reuse ]; then
+        reused=$((reused + 1))
+        continue
+      fi
+      if [ -n "$key" ] && [ "$key" != - ]; then
+        mkdir -p "$suite/$job"
+        echo "$key" > "$suite/$job/key"
+      fi
+      case "$job" in
+        test_qemu_*) qemu_jobs="$qemu_jobs $job" ;;
+        test_pce_*|test_emu2_*) jobs="$jobs $job" ;;
+        *) echo "Invalid job $job" >&2; exit 2 ;;
+      esac
+    done <<EOF
+$plan
+EOF
+    if [ -n "$qemu_jobs" ] && ! command -v qemu-system-i386 >/dev/null; then
+      echo "QEMU suite requested but qemu-system-i386 is missing" >&2; exit 1
+    fi
+    set -- $jobs $qemu_jobs
+    status=0
+    if [ -n "${TEST_JOBS:-}" ] || [ -z "$qemu_jobs" ]; then
+      run_jobs "${TEST_JOBS:-10}" "$@" || status=1
+    elif [ -z "$jobs" ]; then
+      run_jobs 3 "$@" || status=1
+    else
+      run_jobs 3 $qemu_jobs &
+      qemu_pid=$!
+      run_jobs 10 $jobs || status=1
+      wait "$qemu_pid" || status=1
+    fi
+    passed=0 failed=0 skipped=0
+    for job do
+      echo "##### $job"
+      if [ -f "$suite/$job/output" ]; then cat "$suite/$job/output"; fi
+      if [ -f "$suite/$job/passed" ]; then
+        passed=$((passed + 1))
+      elif [ -f "$suite/$job/skipped" ]; then
+        skipped=$((skipped + 1))
+      else
+        failed=$((failed + 1))
+        echo "[runner] FAILED $job; files in $suite/$job" >&2
+        status=1
+        continue
+      fi
+      rm -rf "$suite/$job"
+    done
+    echo "[runner] $passed passed, $failed failed, $skipped skipped, $reused reused"
+    if [ "$status" -eq 0 ]; then
+      rmdir "$suite"
+    fi
+    exit "$status" ;;
+esac
+
+exec "$PWD/tests/common/run_pce" "$@"

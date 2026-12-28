@@ -2,46 +2,63 @@
 
 ROOT     ?= $(CURDIR)/../..
 SDKBIN   ?= $(ROOT)/sdk/bin
+SDKINC   ?= $(ROOT)/sdk/include
+SDKLIB   ?= $(ROOT)/sdk/lib
+INCLUDE  ?= $(ROOT)/include
+ASMINC   ?= $(ROOT)/asminc
 MAPPER   ?= $(ROOT)/mapper
 MSGDIR   ?= $(ROOT)/messages
 
 export EMU2_DRIVE_C ?= $(ROOT)
+export EMU2_DRIVE_E = $(abspath $(MAPPER))
+export EMU2_DRIVE_F = $(abspath $(SDKLIB))
 
-EMU2     = emu2
+EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
 CL       = $(EMU2) $(SDKBIN)/cl.exe
 LINK     = $(EMU2) $(SDKBIN)/link.exe
 CONVERT  = $(EMU2) $(SDKBIN)/convert.exe
 BUILDMSG = $(EMU2) $(SDKBIN)/buildmsg.exe
 
-COUNTRY  = usa-ms
+COUNTRY  ?= usa-ms
 
 ASM_OBJS = _parse.obj _msgret.obj
-MSGS     = backup.ctl
+MSGS     = $(addprefix backup.,ctl cl1 cl2 cla)
 
+ASM_INCS = $(addprefix $(ASMINC)/,copyrigh.inc msgdcl.inc msgserv.asm parse.asm psdata.inc \
+           sysmsg.inc version.inc versiona.inc)
+C_INCS   = backpars.h backup.h \
+           $(addprefix $(INCLUDE)/,doscalls.h showhelp.h version.h) \
+           $(addprefix $(SDKINC)/,direct.h dos.h malloc.h process.h stdlib.h string.h)
+
+.NOTPARALLEL:
+.DELETE_ON_ERROR:
 .PHONY: all clean
 
 all: backup.com
 
-$(MSGS): backup.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
-	$(BUILDMSG) 'C:\messages\$(COUNTRY)' backup.skl > /dev/null
+$(MSGS): backup.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' backup.skl > /dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS)
-	@echo | $(MASM) -Mx -t -I. -I'C:\asminc' '$<,$@;'
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
 # backup is compiled without optimisation (-Od), as in the original build
-backup.obj: backup.c backpars.h backup.h $(MSGS)
-	$(CL) -c -AS -Od -Zp -I. -I'C:\include' -Fo$@ $< -- INCLUDE='C:\sdk\include' PATH='C:\sdk\bin'
+backup.obj: backup.c $(MSGS) $(C_INCS) Makefile \
+        $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+	$(CL) -c -AS -Od -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
+	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
 
-backup.com: helptest.obj backup.obj $(ASM_OBJS) $(MAPPER)/mapper.lib
-	$(LINK) '/NOE backup+_parse+_msgret+helptest.obj,backup,nul,C:\mapper\mapper+C:\sdk\lib\comsubs;' -- LIB='C:\sdk\lib'
+backup.com: helptest.obj backup.obj $(ASM_OBJS) $(MAPPER)/mapper.lib \
+        $(SDKLIB)/slibce.lib $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe \
+        $(SDKBIN)/convert.exe
+	$(LINK) '/NOE backup+_parse+_msgret+helptest.obj,backup,nul,E:\mapper+F:\comsubs+F:\slibce;' -- LIB='F:\'
 	$(CONVERT) backup.exe backup.com
 	rm -f backup.exe
 
-_parse.obj: $(ROOT)/asminc/parse.asm
-
 clean:
-	rm -f *.obj *.com *.exe *.map *.lst *.ctl *.cl*
+	rm -f $(ASM_OBJS) backup.obj helptest.obj $(MSGS) showhelp.skl showhelp.cl1 backup.exe \
+	      backup.com
 
 HELP_TOPIC = BACKUP
 HELP_SEG = _TEXT

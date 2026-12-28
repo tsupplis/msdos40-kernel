@@ -71,6 +71,79 @@ Based on hharte’s [4.01 reconstruction](https://github.com/lotharsm/MS-DOS/tre
 | [`gwbasic/`](gwbasic/README.md) | Extended GW-BASIC based on Microsoft’s interpreter with the MIT-licensed PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia and many new extensions|
 | `media/` | Floppy image rules and startup files |
 
+## Build and verify
+
+Run GNU Make from the repository root in a terminal with `emu2` and mtools on
+`PATH`. The shipped SDK builds the catalog checker and BIOS relocation generator
+under `emu2`. Building and packaging require no Python.
+See [BUILD.md](BUILD.md) for the reasoning behind the test layout and emulator choices.
+
+| Command | Result |
+|---|---|
+| `make` | DOS, drivers, commands, EDIT, GW-BASIC and 14 [floppy images](media/README.md) in `media/` |
+| `make dist` | Fresh disks in `disks.zip`, plus `edit.zip` and `gwbasic.zip`. Requires `zip`. |
+| `make run` | Prepare a separate `msdos.img` and boot it with `pce-ibmpc`. |
+| `make check` | Verify dependencies, SDK tools, catalogs, BIOS tables and floppy contents without Python. |
+| `make test` | Build and test only the message index and SORT, COMP and EXE2BIN. No disk images or machine boots. |
+| `make regression` | Run `check`, the message tests and all changed or previously unsuccessful component and emulator jobs. |
+| `make regression FORCE=1` | Run all regression jobs regardless of prior results. |
+| `make clean` | Remove build outputs and distribution archives. Keep the PCE working disk. |
+
+For a focused build check, use `make check-build` for dependencies or `make check-tools`
+for the 15 SDK tools. The old `tools-check` spelling remains an alias.
+
+The fast tests need GNU Make, emu2 and Python 3. Regression also needs mtools,
+NASM, a monitor-capable headless PCE and `qemu-system-i386`.
+The first run exercises the full suite.
+Later runs compare the binaries, test code, fixtures and tools with the last
+successful run. [Input selection](tests/common/inputs.py) lists the DOS
+programs, fixtures and host tools for each test. Tests that inspect the whole
+disk use the entire image. Changing a declaration affects only jobs whose
+inputs change. Failed and skipped jobs have no reusable result. Custom images
+bypass reuse for booted tests. Use `FORCE=1` after changing the host environment.
+
+The filename prefix identifies the minimum environment. Command tests stay
+together in [tests/](tests/). EDIT and GW-BASIC keep their own tests in
+[edit/tests/](edit/tests/) and [gwbasic/tests/](gwbasic/tests/).
+EDIT and GW-BASIC own their `test-build` targets, which prepare the binaries for
+`test` without running them. EDIT keeps its test programs under `edit/tests/work/`.
+Shared fixtures and assertions live in [`tests/common/`](tests/common/).
+Each integration job has a private directory under `tests/work/`. Failed jobs
+retain their output, logs, configuration and scratch floppies when available.
+The [scratch directory helper](tests/common/work.py) discards generated
+`.img` and `.bin` files larger than 4 MiB on failure and cleans up successful runs.
+
+| Test prefix | What it exercises | Example |
+|---|---|---|
+| `test_emu2_` | A DOS program with scratch files and redirected input or output | [SORT](tests/test_emu2_sort) |
+| `test_pce_` | A booted DOS kernel, BIOS, disks or devices through the 286 | [Native HIMEM](tests/test_pce_himem_at) |
+| `test_qemu_` | EMM386, 486 detection or an address space beyond 16 MiB | [EMM386](tests/test_qemu_ems) |
+
+Use `tests/run_tests --list pce` to see the integration jobs. Substitute `emu2` or
+`qemu` to inspect another group. PCE runs each batch input through `AUTOEXEC.BAT`.
+Run `tests/run_tests --pce` to exercise that suite unconditionally, or
+`tests/test_pce_himem_at layout` for the low/high comparison alone.
+
+PCE runs the full command-line editing checks with DOS high. FAT16 runs
+with FASTFREE enabled in high memory and disabled in the near layout.
+For placement diagnostics, `tests/test_pce_edit` also accepts `near` or
+`far`, and `tests/test_pce_fat16` accepts `far` or `umb`.
+
+Register each job and its inputs together in [inputs.py](tests/common/inputs.py).
+Use `command` for a PCE command running on the standard kernel floppy,
+`batch` for a DOS script in [tests/cases/](tests/cases/), and `add` for
+other jobs. The runner rejects unregistered scripts, cases and assembly probes.
+Check the guest result with
+`IF ERRORLEVEL` and `ECHO FAILED`, or use `REM @expect` to match successive
+lines of DOS output as in [the keyboard test](tests/cases/c_keyb.bat).
+The runner rejects registered batch cases without checks.
+Scripted guests use a silent speaker. The interactive launcher keeps its sound settings.
+
+Use root targets such as `make kernel` or `make commands` to build their prerequisites.
+Leaf Makefiles expect their inputs to exist. The shared DOS sources and objects
+live in `common/`. The EMM library and driver share headers in `kernel/memm/`.
+Disk serial numbers and timestamps can vary between otherwise identical builds.
+
 ## System fixes
 
 ### Historical changes
@@ -116,7 +189,7 @@ Review driven fixes can be looked at in [REVIEW.md](commands/REVIEW.md)
 | Up / Down | Recall the previous line on an empty prompt / ignore. |
 | Esc / Enter | Discard / submit the whole line. |
 
-Applies to `command.com` and DOS buffered console input. Cooked handle reads support editing without recall. For historical editing, set `LINEEDIT EQU 0` in `kernel/dos/editsw.inc` and rebuild. Test with `test/check_edit`.
+Applies to `command.com` and DOS buffered console input. Cooked handle reads support editing without recall. For historical editing, set `LINEEDIT EQU 0` in `common/editsw.inc` and rebuild. Test with `tests/test_pce_edit`.
 
 ## Y2K and calendar dates
 
@@ -180,10 +253,6 @@ All distribution floppies omit these drivers because the project has no test set
 for successful operation on a PS/2 Model 80 or an IBM XMA adapter. To use SELECT's
 XMA option on compatible hardware, supply the drivers from your own build.
 
-The kernel build also produces `kernel/vdisk/vdisk.sys`. The distribution
-floppies include `RAMDRIVE.SYS` for RAM disks and omit `VDISK.SYS`.
-To use `VDISK.SYS`, supply it from your own build.
-
 | Driver | Functionality |
 |---|---|
 | `ansi` | Cursor positioning and position reports use the active video page. `HELP ANSI.SYS` documents cursor control, position reporting and erase sequences. |
@@ -192,7 +261,6 @@ To use `VDISK.SYS`, supply it from your own build.
 | `ramdrive` | `/E` creates the RAM disk in XMS. `/A` selects EMS. |
 | `smardrv` | Uses XMS for the disk cache by default. `/A` selects EMS. |
 | `umbs` | Supplies upper memory from configured ranges of mapped RAM. Load after `HIMEM.SYS` to use XMS and UMBs together. [Public domain, Marco van.Zwetselaar](kernel/umbs/LICENSE.md), Original USE!UMBS sources are in the component source directory in full and have been adapted to MASM |
-| `vdisk` | Built, not distributed. `/E` creates the virtual disk in XMS. `/X` needs a DOS-reserved EMS page, which this build does not provide. |
 
 ## Windows 3.1 compatibility
 
@@ -209,6 +277,8 @@ BUFFERS=20
 FILES=80 /L
 DEVICE=C:\DOS\HIMEM.SYS
 ```
+
+On a PCE 286 with `DOS=HIGH,UMB`, keep `FILES=80 /L` in `CONFIG.SYS`. The `/L` switch keeps the System File Table in conventional memory while leaving upper memory available for other uses. Windows 3.1 Standard Mode cannot find the extra file entries in an upper memory block and may return to DOS with the Windows splash screen still visible.
 
 **386 or later — without EMM386, both Windows modes**
 
@@ -333,7 +403,7 @@ shellhigh=command.com /p /e:160
 
 ¹ PCE XT with 512-byte floppy sectors. With 88 Kbytes of UMB and the HMA enabled, the example above gives a 614,448-byte largest executable (600 KiB plus 48 bytes). The launcher configuration in [pceconfig.sys](pceconfig.sys) gives the same result.
 
-The PCE launcher copies `PCEHIMEM.SYS` and `PCEMCHK.COM` from [pce/](pce/) onto its boot image. These are [GPLv2](pce/LICENSE.md) guest utilities from [PCE-286 (source at `0f79bff3`)](https://github.com/tsupplis/pce-286/tree/0f79bff3e9cde6e0f427e5977491f6d19f72de1e/src/arch/ibmpc/pceutils), not outputs of the DOS build.
+The PCE launcher copies `PCEHIMEM.SYS`, `PCEEMM.SYS` and `PCEMCHK.COM` from [pce/](pce/) onto its boot image. These [GPLv2](pce/LICENSE.md) guest utilities come from [PCE-286 (source at `0f79bff3`)](https://github.com/tsupplis/pce-286/tree/0f79bff3e9cde6e0f427e5977491f6d19f72de1e/src/arch/ibmpc/pceutils).
 
 For an AT with unused RAM mapped from segment `ca00` up to `e000` (exclusive), load the native drivers in this order. Substitute the range mapped on your machine.
 

@@ -2,4 +2,4 @@ deltree.obj+
 _msgret.obj+helptest.obj
 deltree
 NUL
-C:\sdk\lib\comsubs.lib /STACK:16384;
+F:\comsubs.lib+F:\slibce.lib /STACK:16384;

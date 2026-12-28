@@ -3,7 +3,7 @@
 # Ported (GNU make): all drivers
 
 SUBDIRS = bios dos country ansi keyboard display printer driver ramdrive \
-          smartdrv xma2ems vdisk xmaem memm umbs himem
+          smartdrv xma2ems xmaem memm umbs himem
 
 .PHONY: all clean $(SUBDIRS)
 
