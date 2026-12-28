@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - ASSIGN Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -28,13 +28,13 @@ ASM_INCS = assgmsg.inc assgparm.inc \
 
 all: assign.com
 
-$(MSGS): assign.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): assign.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' assign.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-assign.com: helptest.obj $(OBJS) Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+assign.com: helptest.obj $(OBJS) $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) 'assgmain.obj+assgparm.obj+helptest.obj,assign.exe;'
 	$(EXE2BIN) assign.exe assign.com
 	rm -f assign.exe

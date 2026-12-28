@@ -2,6 +2,7 @@
 SYSINITSEG SEGMENT PUBLIC 'SYSTEM_INIT'
         ASSUME  CS:SYSINITSEG,DS:SYSINITSEG
         INCLUDE fcbsizes.inc
+        INCLUDE gatebp.inc
         EXTRN   FcbVectors:WORD
         EXTRN   ROUND:NEAR,ClaimDataUmb:NEAR
         EXTRN   FINAL_DOS_LOCATION:WORD,MEMHI:WORD,HMA_REQUESTED:BYTE
@@ -179,7 +180,7 @@ GateStart:
         MOV     [BP-4],AX
         POP     BX
         POP     AX
-        CMP     AH,45                   ; pathname calls return the DPB in ES:BP
+        CMP     AH,GateCallerBP         ; pass BP through in both directions
         MOV     AX,[BP+2]               ; original AX before gate selection
         JB      GateCall
         PUSH    WORD PTR [BP-2]

@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - MODE Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -31,13 +31,13 @@ ASM_INCS = common.stc modecpeq.inc modecpms.inc modecpro.inc modedefs.inc modequ
 
 all: mode.com
 
-$(MSGS): mode.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): mode.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' mode.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-mode.com: helptest.obj $(OBJS) mode.lnk Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+mode.com: helptest.obj $(OBJS) mode.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) @mode.lnk
 	$(EXE2BIN) mode.exe mode.com
 	rm -f mode.exe

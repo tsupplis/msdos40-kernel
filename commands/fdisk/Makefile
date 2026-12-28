@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - FDISK Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 MAPPER   ?= $(ROOT)/mapper
@@ -46,43 +44,43 @@ all: fdisk.exe
 
 # --- generated sources ------------------------------------------------------
 # menubld turns fdisk.msg + the country message file into the C menu tables
-fdiskm.c: fdisk.msg $(MSGDIR)/$(COUNTRY).msg $(SDKBIN)/menubld.exe
+fdiskm.c: fdisk.msg $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(SDKBIN)/menubld.exe
 	$(MENUBLD) fdisk.msg '$(call dospath,$(MSGDIR))\$(COUNTRY).msg'
 
-fdisk5.cl1: fdisk5.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+fdisk5.cl1: fdisk5.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
         $(SDKBIN)/nosrvbld.exe
 	$(NOSRVBLD) fdisk5.skl '$(call dospath,$(MSGDIR))\$(COUNTRY).msg' > /dev/null
 
-$(MSGS): fdisk.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): fdisk.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' fdisk.skl > /dev/null
 
 # --- boot record stub: fdboot.asm -> fdboot.bin -> fdboot.inc (via dbof) -----
-fdboot.obj: fdboot.asm fdisk5.cl1 $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+fdboot.obj: fdboot.asm fdisk5.cl1 $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-fdboot.bin: fdboot.obj Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+fdboot.bin: fdboot.obj $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) 'fdboot;'
 	$(EXE2BIN) fdboot.exe fdboot.bin
 	rm -f fdboot.exe
 
-fdboot.inc: fdboot.bin Makefile $(SDKBIN)/dbof.exe
+fdboot.inc: fdboot.bin $(MAKEFILE_LIST) $(SDKBIN)/dbof.exe
 	$(DBOF) fdboot.bin fdboot.inc 600 200
 
 # --- objects ----------------------------------------------------------------
-reboot.obj _parse.obj _msgret.obj: %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile \
+reboot.obj _parse.obj _msgret.obj: %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) \
         $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-bootrec.obj: bootrec.asm fdboot.inc $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+bootrec.obj: bootrec.asm fdboot.inc $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-$(C_OBJS): %.obj: %.c fdiskm.c $(C_INCS) Makefile \
+$(C_OBJS): %.obj: %.c fdiskm.c $(C_INCS) $(MAKEFILE_LIST) \
         $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 fdisk.exe: helptest.obj $(C_OBJS) $(ASM_OBJS) fdisk.lnk $(MAPPER)/mapper.lib \
-        $(SDKLIB)/slibce.lib $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe
+        $(SDKLIB)/slibce.lib $(SDKLIB)/comsubs.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @fdisk.lnk -- LIB='F:\'
 
 clean:

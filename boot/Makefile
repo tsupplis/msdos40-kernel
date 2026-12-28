@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - Boot Sector Makefile
 
 ROOT     ?= $(CURDIR)/..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -24,7 +24,7 @@ all: msboot.bin bootsec.bin $(ASMINC)/boot.inc
 boot.cl1: boot.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/nosrvbld.exe
 	EMU2_DRIVE_D='$(abspath $(MSGDIR))' $(NOSRVBLD) boot.skl 'D:\$(COUNTRY).msg' > /dev/null
 
-msboot.obj: msboot.asm boot.cl1 $(ASMINC)/version.inc $(SDKBIN)/masm.exe Makefile
+msboot.obj: msboot.asm boot.cl1 $(ASMINC)/version.inc $(SDKBIN)/masm.exe $(MAKEFILE_LIST)
 	EMU2_DRIVE_D='$(abspath $(ASMINC))' $(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 msboot.bin: msboot.obj $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe

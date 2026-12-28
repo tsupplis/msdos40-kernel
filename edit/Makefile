@@ -1,7 +1,5 @@
 ROOT ?= $(CURDIR)/..
-SDKBIN ?= $(ROOT)/sdk/bin
-SDKINC ?= $(ROOT)/sdk/include
-SDKLIB ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 export EMU2_DRIVE_D = $(abspath $(SDKBIN))
 export EMU2_DRIVE_E = $(abspath $(SDKINC))
 export EMU2_DRIVE_F = $(abspath $(SDKLIB))
@@ -22,13 +20,13 @@ OLD_TEST_FILES = $(notdir $(TEST_OBJS) $(TEST_EXES))
 .PHONY: all clean test test-build
 all: edit.exe
 
-$(OBJS): %.obj: %.c Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+$(OBJS): %.obj: %.c $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) $(CFLAGS) -Fo$@ $< -- PATH='D:\'
 
 tests/work:
 	mkdir -p $@
 
-$(TEST_OBJS): tests/work/%.obj: tests/%.c Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
+$(TEST_OBJS): tests/work/%.obj: tests/%.c $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
 	$(CL) $(CFLAGS) -I. '-Fotests\work\$*.obj' 'tests\$*.c' -- PATH='D:\'
 
 # Substitute only the calls under test. Using fgetc for READ_BYTE gives the
@@ -36,10 +34,10 @@ $(TEST_OBJS): tests/work/%.obj: tests/%.c Makefile $(addprefix $(SDKBIN)/,cl.exe
 tests/work/edcore.obj: FAULTS = -Dmalloc=t_alloc -Drealloc=t_grow
 tests/work/docfile.obj: FAULTS = -DREAD_BYTE=fgetc -Dfgetc=t_get -Drealloc=t_grow -Dfclose=t_close -Dfwrite=t_write
 tests/work/fsave.obj: FAULTS = -Drename=faulty_rename
-$(FAULT_OBJS): tests/work/%.obj: %.c Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
+$(FAULT_OBJS): tests/work/%.obj: %.c $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
 	cd tests/work && $(CL) $(CFLAGS) $(FAULTS) '..\..\$*.c' -- PATH='D:\'
 
-edit.exe: $(OBJS) Makefile
+edit.exe: $(OBJS) $(MAKEFILE_LIST)
 	$(LINK) '/STACK:8192 edit+edcore+edcmd+docfile+screen+fsave,edit,NUL,F:\clibce;'
 
 edit.obj edcore.obj edcmd.obj docfile.obj tests/work/edcore.obj: editor.h screen.h fsave.h profile.h
@@ -68,7 +66,7 @@ test: test-build
 	python3 tests/test_emu2_file.py
 	python3 tests/test_emu2_save.py
 
-tests/work/testfile.exe: tests/work/testfile.obj tests/work/edcore.obj tests/work/docfile.obj screen.obj fsave.obj Makefile
+tests/work/testfile.exe: tests/work/testfile.obj tests/work/edcore.obj tests/work/docfile.obj screen.obj fsave.obj $(MAKEFILE_LIST)
 	$(LINK) '/STACK:8192 tests\work\testfile+tests\work\edcore+tests\work\docfile+screen+fsave,tests\work\testfile,NUL,F:\clibce;'
 
 tests/work/testsave.exe: tests/work/testsave.obj tests/work/fsave.obj

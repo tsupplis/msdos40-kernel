@@ -11,6 +11,7 @@ TITLE	Part7 COMMAND Transient Routines
 	INCLUDE DOSSYM.INC
 	INCLUDE comseg.asm
 	INCLUDE comequ.asm
+	INCLUDE appstat.inc
 .list
 .cref
 
@@ -187,8 +188,8 @@ append_dispatch:
 	int	2FH				; execute command
 	cmp	TRANGROUP:IDLEN,0		; execute requested
 	jne	contcom
-        mov ax,word ptr TRANGROUP:[IDLEN+1]
-        cmp ah,0A5h             ; resident APPEND returned a status
+        mov ax,word ptr TRANGROUP:[IDLEN+APPEND_STATUS_OFF]
+        cmp ah,APPEND_STATUS_TAG   ; resident APPEND returned a status
         jne append_done
         xor ah,ah
         mov es,RESSEG

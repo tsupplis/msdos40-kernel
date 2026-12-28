@@ -273,8 +273,24 @@ endm
 .xcref  return
 
 ; Near callers can use either the native body or the boot-selected far gateway.
-DosCodeEntry MACRO routine,selector
+; Only the legacy frame entries specify FrameBP. Check before emitting a stub.
+DosCodeEntry MACRO routine,selector,bpMode
     LOCAL farEntry
+    IFNDEF GateCallerBP
+        INCLUDE gatebp.inc
+    ENDIF
+    IFIDN <bpMode>,<FrameBP>
+        IF selector GE GateCallerBP
+            %OUT Gateway BP mismatch: routine requires frame BP, got selector
+            .ERR
+        ENDIF
+    ELSE
+        .ERRNB <bpMode>
+        IF selector LT GateCallerBP
+            %OUT Gateway BP mismatch: routine requires caller BP, got selector
+            .ERR
+        ENDIF
+    ENDIF
     PUBLIC routine&_VECTOR,routine
 routine&_VECTOR DW OFFSET DOSGROUP:farEntry
 routine PROC NEAR

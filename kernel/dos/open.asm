@@ -110,7 +110,7 @@ Break	<DOS_Open - internal file access>
 ; DS preserved, others destroyed
 
         EXTRN FCB_SELECTED:NEAR
-        DosCodeEntry DOS_Open,43
+        DosCodeEntry DOS_Open,43,FrameBP
         DosCodeEntry SET_SFT_MODE,165
         DosCodeEntry SHARE_ERROR,166
 ; SHARE and redirector callbacks enter through resident code.

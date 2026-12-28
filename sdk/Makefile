@@ -2,14 +2,12 @@
 
 ROOT     ?= $(CURDIR)/..
 EMU2     ?= emu2
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
+include $(ROOT)/sdk/paths.mk
 export EMU2_DRIVE_C ?= $(ROOT)
 
 # Resolve host tool paths before entering the scratch directory. CL also
 # needs the corresponding DOS paths to find its headers and compiler passes.
 BIN      = $(abspath $(SDKBIN))
-dospath  = C:\$(subst /,\,$(patsubst $(abspath $(EMU2_DRIVE_C))/%,%,$(abspath $(1))))
 MASM     = $(EMU2) $(BIN)/masm.exe
 LINK     = $(EMU2) $(BIN)/link.exe
 LIB      = $(EMU2) $(BIN)/lib.exe
@@ -49,7 +47,7 @@ check: $(INPUTS)
 	$(AT) echo "Testing MASM..." && $(MASM) -Mx -t 'chk.asm,chk.obj;'
 	$(AT) echo "Testing LINK..." && $(LINK) 'chk.obj,chk.exe;'
 	$(AT) echo "Testing EXE2BIN..." && $(EXE2BIN) chk.exe chk.com
-	$(AT) echo "Testing CL (C compiler)..." && $(CL) -c -AS -Os -Zp -Fochkc.obj chk.c -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	$(AT) echo "Testing CL (C compiler)..." && $(CL) -c -AS -Os -Zp -Fochkc.obj chk.c -- $(SDK_C_ENV)
 	$(AT) echo "Testing LIB..." && $(LIB) 'chk.lib +chk.obj;'
 	$(AT) echo "Testing BUILDIDX..." && $(BUILDIDX) usa-ms.msg
 	$(AT) echo "Testing NOSRVBLD..." && $(NOSRVBLD) boot.skl usa-ms.msg > /dev/null

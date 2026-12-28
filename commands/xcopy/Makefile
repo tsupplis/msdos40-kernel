@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - XCOPY Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -27,14 +27,14 @@ ASM_INCS = dos.equ xcopy.equ xinitmsg.equ xmainmsg.equ \
 
 all: xcopy.exe
 
-$(MSGS): xcopy.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): xcopy.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' xcopy.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ROOT)/common)' -I'$(call dospath,$(ASMINC))' \
 	    '$<,$@;' </dev/null
 
-xcopy.exe: $(OBJS) xcopy.lnk Makefile $(SDKBIN)/link.exe
+xcopy.exe: $(OBJS) xcopy.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @xcopy.lnk
 
 clean:

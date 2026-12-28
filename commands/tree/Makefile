@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - TREE Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -28,13 +28,13 @@ ASM_INCS = treems.inc treequ.inc \
 
 all: tree.com
 
-$(MSGS): tree.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): tree.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' tree.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-tree.com: helptest.obj $(OBJS) tree.lnk Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+tree.com: helptest.obj $(OBJS) tree.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) @tree.lnk
 	$(EXE2BIN) tree.exe tree.com
 	rm -f tree.exe

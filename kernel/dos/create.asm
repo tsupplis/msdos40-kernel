@@ -50,7 +50,7 @@ Installed = TRUE
 	I_need	SAVE_BX,WORD			  ;AN000;
 
         EXTRN FCB_SELECTED:NEAR
-        DosCodeEntry DOS_Create,44
+        DosCodeEntry DOS_Create,44,FrameBP
         DosCodeEntry DOS_Create_New,129
         DosCodeEntry SET_MKND_ERR,130
         DosCodeEntry Set_EXT_mode,132

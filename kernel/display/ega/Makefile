@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - EGA.CPI Makefile
 
 ROOT     ?= $(CURDIR)/../../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 
 ASMINC   ?= $(ROOT)/asminc
 export EMU2_DRIVE_D = $(abspath $(ASMINC))
@@ -19,7 +19,7 @@ OBJS     = cpi-head.obj 437-cpi.obj 850-cpi.obj 860-cpi.obj 863-cpi.obj 865-cpi.
 
 all: ega.cpi
 
-$(OBJS): %.obj: %.asm Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 $(OBJS): $(ASMINC)/copyrigh.inc \

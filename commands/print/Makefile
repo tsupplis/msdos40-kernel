@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - PRINT Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -29,13 +29,13 @@ ASM_INCS = pridefs.inc \
 
 all: print.com
 
-$(MSGS): print.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): print.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' print.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-print.com: helptest.obj $(OBJS) print.lnk Makefile $(SDKBIN)/link.exe $(SDKBIN)/convert.exe
+print.com: helptest.obj $(OBJS) print.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/convert.exe
 	$(LINK) @print.lnk
 	$(CONVERT) print.exe
 	rm -f print.exe

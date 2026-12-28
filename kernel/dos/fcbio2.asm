@@ -87,14 +87,14 @@ Random	=   2				; random operation
 FCBRead =   4				; doing a read
 Block	=   8				; doing a block I/O
 
-        DosCodeEntry $FCB_Open,15
-        DosCodeEntry $FCB_Create,22
-        DosCodeEntry $FCB_Random_Write_Block,40
-        DosCodeEntry $FCB_Random_Read_Block,39
-        DosCodeEntry $FCB_Seq_Read,20
-        DosCodeEntry $FCB_Seq_Write,21
-        DosCodeEntry $FCB_Random_Read,33
-        DosCodeEntry $FCB_Random_Write,34
+        DosCodeEntry $FCB_Open,15,FrameBP
+        DosCodeEntry $FCB_Create,22,FrameBP
+        DosCodeEntry $FCB_Random_Write_Block,40,FrameBP
+        DosCodeEntry $FCB_Random_Read_Block,39,FrameBP
+        DosCodeEntry $FCB_Seq_Read,20,FrameBP
+        DosCodeEntry $FCB_Seq_Write,21,FrameBP
+        DosCodeEntry $FCB_Random_Read,33,FrameBP
+        DosCodeEntry $FCB_Random_Write,34,FrameBP
 CODE ENDS
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
         ASSUME CS:DOSCODE,SS:DOSGROUP

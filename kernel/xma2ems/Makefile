@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - XMA2EMS.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 MSGDIR   ?= $(ROOT)/messages
 
 ASMINC   ?= $(ROOT)/asminc
@@ -25,7 +25,7 @@ all: xma2ems.sys
 xma2ems.cl1: xma2ems.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/nosrvbld.exe
 	$(NOSRVBLD) xma2ems.skl 'E:\$(COUNTRY).msg' > /dev/null
 
-xma2ems.obj: xma2ems.asm xma2ems.cl1 Makefile $(SDKBIN)/masm.exe
+xma2ems.obj: xma2ems.asm xma2ems.cl1 $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 xma2ems.obj: ems_us.msg emsinit.inc genioctl.inc i13hook.inc lim40.inc lim40b.inc parmpars.inc ps2_5060.inc romscan.inc xma1diag.inc xma2emsp.inc \

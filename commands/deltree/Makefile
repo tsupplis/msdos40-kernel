@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - DELTREE Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
@@ -33,20 +31,20 @@ C_INCS   = $(addprefix $(INCLUDE)/,cds.h msgret.h showhelp.h sysvar.h) \
 
 all: deltree.exe
 
-$(MSGS): deltree.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+$(MSGS): deltree.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
         $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' deltree.skl > /dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-deltree.obj: deltree.c $(MSGS) $(C_INCS) Makefile \
+deltree.obj: deltree.c $(MSGS) $(C_INCS) $(MAKEFILE_LIST) \
         $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 deltree.exe: helptest.obj deltree.obj $(ASM_OBJS) deltree.lnk $(SDKLIB)/slibce.lib \
-        $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe
+        $(SDKLIB)/comsubs.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @deltree.lnk -- LIB='F:\'
 
 clean:

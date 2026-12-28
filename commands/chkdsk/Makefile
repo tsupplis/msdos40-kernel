@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - CHKDSK Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -33,13 +33,13 @@ ASM_INCS = chkchng.inc chkdata.inc chkequ.inc chkmacro.inc chkmsg.inc chkparse.i
 
 all: chkdsk.com
 
-$(MSGS): chkdsk.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): chkdsk.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' chkdsk.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-chkdsk.com: helptest.obj $(OBJS) chkdsk.lnk Makefile $(SDKBIN)/link.exe \
+chkdsk.com: helptest.obj $(OBJS) chkdsk.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe \
         $(SDKBIN)/convert.exe
 	$(LINK) @chkdsk.lnk
 	$(CONVERT) chkdsk.exe

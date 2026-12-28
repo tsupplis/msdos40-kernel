@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - DISPLAY.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 MSGDIR   ?= $(ROOT)/messages
 
 ASMINC   ?= $(ROOT)/asminc
@@ -29,7 +29,7 @@ all: display.sys ega.cpi lcd.cpi
 $(MSGS): display.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) 'E:\$(COUNTRY)' display.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 $(OBJS): cps-func.inc def-equ.inc f-parser.inc int10com.inc int2fcom.inc macros.inc tables.inc write.inc \

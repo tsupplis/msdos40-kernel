@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - Mapper Library Makefile
 
 ROOT     ?= $(CURDIR)/..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 
 ASMINC   ?= $(ROOT)/asminc
 export EMU2_DRIVE_D = $(abspath $(ASMINC))
@@ -30,7 +30,7 @@ OBJS = chdir.obj getver.obj f_first.obj set_tod.obj \
 
 all: mapper.lib
 
-$(OBJS): %.obj: %.asm macros.inc $(SDKBIN)/masm.exe Makefile
+$(OBJS): %.obj: %.asm macros.inc $(SDKBIN)/masm.exe $(MAKEFILE_LIST)
 	$(MASM) $(AFLAGS) '$<,$@;' </dev/null
 
 f_first.obj f_close.obj f_next.obj: find.inc

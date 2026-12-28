@@ -3,9 +3,7 @@
 # Outputs: select.exe  select.com  select.dat  select.hlp
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 INCLUDE  ?= $(ROOT)/include
 MSGDIR   ?= $(ROOT)/messages
@@ -51,18 +49,18 @@ C_INCS   = extern.h get_stat.h \
 
 all: select.exe select.com select.dat select.hlp
 
-$(MSGS): select.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): select.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' select.skl > /dev/null
 
-$(ASM_OBJS) $(SVC_OBJS) sstub.obj: %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile \
+$(ASM_OBJS) $(SVC_OBJS) sstub.obj: %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) \
         $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-$(C_OBJS): %.obj: %.c $(C_INCS) Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+$(C_OBJS): %.obj: %.c $(C_INCS) $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
-services.lib: $(SVC_OBJS) Makefile $(SDKBIN)/lib.exe
+services.lib: $(SVC_OBJS) $(MAKEFILE_LIST) $(SDKBIN)/lib.exe
 	rm -f services.lib services.bak services.lst services.lbr
 	@printf "services.lib\r\ny\r\n" > services.lbr
 	@for obj in $(SVC_OBJS); do \
@@ -78,11 +76,11 @@ services.lib: $(SVC_OBJS) Makefile $(SDKBIN)/lib.exe
 
 # /NOE: symbols defined in the sources supersede library routines
 select.exe: helptest.obj $(ASM_OBJS) $(C_OBJS) services.lib select.lnk \
-        $(SDKLIB)/slibce.lib $(SDKLIB)/cassfar.lib Makefile $(SDKBIN)/link.exe
+        $(SDKLIB)/slibce.lib $(SDKLIB)/cassfar.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) /NOE @select.lnk -- LIB='F:\'
 
 # --- select.com (stub) --------------------------------------------------------
-select.com: sstub.obj helptest.obj Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+select.com: sstub.obj helptest.obj $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) 'sstub+helptest,sstub;'
 	$(EXE2BIN) sstub.exe select.com
 	rm -f sstub.exe
@@ -91,12 +89,12 @@ select.com: sstub.obj helptest.obj Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin
 panel.inf: usa.inf
 	cp usa.inf panel.inf
 
-panels.obj colors.obj scroll.obj sel-pan.obj: %.obj: %.asm panel.inf $(ASM_INCS) Makefile \
+panels.obj colors.obj scroll.obj sel-pan.obj: %.obj: %.asm panel.inf $(ASM_INCS) $(MAKEFILE_LIST) \
         $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
 sel-pan.exe: sel-pan.obj panels.obj colors.obj scroll.obj sel-pan.lnk \
-        $(SDKLIB)/cassfar.lib Makefile $(SDKBIN)/link.exe
+        $(SDKLIB)/cassfar.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @sel-pan.lnk -- LIB='F:\'
 
 # compress.com takes no arguments: it reads sel-pan.dat and writes select.dat

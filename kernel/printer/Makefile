@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - PRINTER.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 MSGDIR   ?= $(ROOT)/messages
 
 ASMINC   ?= $(ROOT)/asminc
@@ -30,7 +30,7 @@ all: printer.sys 5202.cpi
 $(MSGS): printer.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) 'E:\$(COUNTRY)' printer.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 $(OBJS): cpspequ.inc \

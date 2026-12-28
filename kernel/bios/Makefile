@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - BIOS (io.sys) Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 KDOS     ?= $(ROOT)/kernel/dos
@@ -48,7 +46,7 @@ $(MSGS): msbio.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/n
 
 # Build the relocation generator with the bootstrap SDK. Its object name must
 # differ from fcbpack.obj, which MASM builds from the generated assembly.
-fcbgen.obj: fcbpack.c Makefile $(addprefix $(SDKINC)/,stdio.h stdlib.h string.h) \
+fcbgen.obj: fcbpack.c $(MAKEFILE_LIST) $(addprefix $(SDKINC)/,stdio.h stdlib.h string.h) \
             $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	EMU2_DRIVE_D='$(abspath $(SDKBIN))' EMU2_DRIVE_E='$(abspath $(SDKINC))' \
 	  $(CL) -c -AS -Os -W3 -Fo$@ $< -- INCLUDE='E:\' PATH='D:\'
@@ -61,7 +59,7 @@ $(RELOC): fcbpack.exe $(KDOS)/msdos.sys $(KDOS)/msdos.map
 %pack.asm %sizes.inc %table.inc:
 	EMU2_DRIVE_D='$(abspath $(KDOS))' $(EMU2) $*pack.exe 'D:\msdos.sys' 'D:\msdos.map'
 
-$(OBJS) msload.obj: %.obj: %.asm Makefile $(SDKBIN)/masm.exe
+$(OBJS) msload.obj: %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	EMU2_DRIVE_D='$(abspath $(ASMINC))' $(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 msload.obj: msload.inc msbio.cl1 $(ASMINC)/bootform.inc $(ASMINC)/versiona.inc
@@ -87,7 +85,7 @@ sysinit1.obj sysconf.obj: $(ASMINC)/smifssym.inc
 sysinit1.obj: fcbsizes.inc defems.inc $(ASMINC)/cputype.inc msstack.inc stkinit.inc msbio.cl4 msbio.cl5
 sysinit2.obj: msbio.cl7 $(ASMINC)/copyrigh.inc
 sysconf.obj: psoption.inc $(ASMINC)/parse.asm $(ASMINC)/psdata.inc
-fcbload.obj: fcbsizes.inc fcbtable.inc msbio.cl6
+fcbload.obj: fcbsizes.inc fcbtable.inc msbio.cl6 $(ASMINC)/gatebp.inc
 
 msload.com: msload.obj $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) 'msload.obj,msload.exe,,,;'

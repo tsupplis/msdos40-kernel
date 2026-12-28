@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - XMAEM.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 MSGDIR   ?= $(ROOT)/messages
 
 ASMINC   ?= $(ROOT)/asminc
@@ -28,7 +28,7 @@ all: xmaem.sys
 xmaem.cl1: xmaem.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/nosrvbld.exe
 	$(NOSRVBLD) xmaem.skl 'E:\$(COUNTRY).msg' > /dev/null
 
-$(OBJS): %.obj: %.asm xmaem.cl1 Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm xmaem.cl1 $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 $(OBJS): indeacc.inc indedat.inc indedes.mac indeins.mac indemsus.inc indeovp.mac \

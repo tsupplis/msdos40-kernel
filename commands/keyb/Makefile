@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - KEYB Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -31,13 +31,13 @@ ASM_INCS = commsubs.inc keybcmd.inc keybcpsd.inc keybdcl.inc keybequ.inc keybi2f
 
 all: keyb.com
 
-$(MSGS): keyb.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): keyb.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' keyb.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-keyb.com: helptest.obj $(OBJS) keyb.lnk Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+keyb.com: helptest.obj $(OBJS) keyb.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) @keyb.lnk
 	$(EXE2BIN) keyb.exe keyb.com
 	rm -f keyb.exe

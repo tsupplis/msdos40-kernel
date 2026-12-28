@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - DEBUG Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -32,13 +32,13 @@ ASM_INCS = debequ.asm sysver.inc \
 
 all: debug.com
 
-$(MSGS): debug.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): debug.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' debug.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-debug.com: helptest.obj $(OBJS) debug.lnk Makefile $(SDKBIN)/link.exe $(SDKBIN)/convert.exe
+debug.com: helptest.obj $(OBJS) debug.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/convert.exe
 	$(LINK) @debug.lnk
 	$(CONVERT) debug.exe
 	rm -f debug.exe

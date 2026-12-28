@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - COMMAND.COM Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -38,15 +38,15 @@ ASM_INCS = comequ.asm comseg.asm comsw.asm envdata.asm fordata.asm ifequ.asm res
 
 all: command.com
 
-$(MSGS): command.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+$(MSGS): command.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
         $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' command.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ROOT)/common)' -I'$(call dospath,$(ASMINC))' \
 	    '$<,$@;' </dev/null
 
-command.com: $(OBJS) command.lnk Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+command.com: $(OBJS) command.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) @command.lnk
 	$(EXE2BIN) command.exe command.com
 	rm -f command.exe
@@ -55,4 +55,4 @@ clean:
 	rm -f $(OBJS) $(MSGS) showhelp.skl showhelp.cl1 command.exe command.com command.map
 
 include $(ROOT)/common/showhelp.mk
-tmisc1.obj: showhelp.cl1
+tmisc1.obj: showhelp.cl1 $(ASMINC)/appstat.inc

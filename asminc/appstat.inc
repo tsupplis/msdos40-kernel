@@ -1,0 +1,6 @@
+; INT 2Fh/AE01h, resident APPEND to COMMAND. After clearing the name
+; length, APPEND uses the first two name bytes for ERRORLEVEL and its tag.
+APPEND_STATUS_OFF EQU 1
+APPEND_STATUS_TAG EQU 0A5h
+APPEND_STATUS_OK  EQU (APPEND_STATUS_TAG SHL 8)
+APPEND_STATUS_ERR EQU (APPEND_STATUS_OK + 1)

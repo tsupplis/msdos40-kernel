@@ -1,8 +1,7 @@
 # MS-DOS 4.00 - Common Compilation Units Makefile
 
 ROOT     ?= $(CURDIR)/..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
@@ -35,10 +34,10 @@ msdos.cl1 msdos.cl3: msdos.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx
 %.cl1 %.cl3:
 	EMU2_DRIVE_D='$(abspath $(MSGDIR))' $(NOSRVBLD) $*.skl 'D:\$(COUNTRY).msg' > /dev/null
 
-$(ASM_OBJS): %.obj: %.asm Makefile $(SDKBIN)/masm.exe
+$(ASM_OBJS): %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	EMU2_DRIVE_D='$(abspath $(ASMINC))' $(MASM) $(AFLAGS) '$<,$@;' </dev/null
 
-$(C_OBJS): %.obj: %.c Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+$(C_OBJS): %.obj: %.c $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	EMU2_DRIVE_D='$(abspath $(INCLUDE))' EMU2_DRIVE_E='$(abspath $(SDKINC))' \
 	  EMU2_DRIVE_F='$(abspath $(SDKBIN))' $(CL) $(CFLAGS) -Fo$@ $< $(CENV)
 

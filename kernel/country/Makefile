@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - COUNTRY.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 
 ASMINC   ?= $(ROOT)/asminc
 export EMU2_DRIVE_D = $(abspath $(ASMINC))
@@ -17,7 +17,7 @@ EXE2BIN  ?= $(EMU2) $(SDKBIN)/exe2bin.exe
 
 all: country.sys
 
-mkcntry.obj: mkcntry.asm Makefile $(SDKBIN)/masm.exe
+mkcntry.obj: mkcntry.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 mkcntry.obj: mkcntry.inc \

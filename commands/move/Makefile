@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - MOVE Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
@@ -33,19 +31,19 @@ C_INCS   = $(addprefix $(INCLUDE)/,msgret.h showhelp.h) \
 
 all: move.exe
 
-$(MSGS): move.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): move.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' move.skl > /dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-move.obj: move.c $(MSGS) $(C_INCS) Makefile \
+move.obj: move.c $(MSGS) $(C_INCS) $(MAKEFILE_LIST) \
         $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 move.exe: showhelp.obj move.obj $(ASM_OBJS) move.lnk $(SDKLIB)/slibce.lib \
-        $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe
+        $(SDKLIB)/comsubs.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @move.lnk -- LIB='F:\'
 
 clean:
@@ -53,7 +51,7 @@ clean:
 
 include $(ROOT)/common/showhelp.mk
 
-showhelp.obj: $(ROOT)/common/showhelp.asm $(ROOT)/common/showhelp.inc showhelp.cl1 Makefile \
+showhelp.obj: $(ROOT)/common/showhelp.asm $(ROOT)/common/showhelp.inc showhelp.cl1 $(MAKEFILE_LIST) \
         $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ROOT)/common)' \
 	    '$(call dospath,$(ROOT)/common)\showhelp.asm,showhelp.obj;' </dev/null

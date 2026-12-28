@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - EXE2BIN Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -30,14 +30,14 @@ ASM_INCS = e2bequ.inc e2bmacro.inc e2bparse.inc e2btable.inc \
 
 all: exe2bin.exe
 
-$(MSGS): exe2bin.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+$(MSGS): exe2bin.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
         $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' exe2bin.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-exe2bin.exe: helptest.obj $(OBJS) exe2bin.lnk Makefile $(SDKBIN)/link.exe
+exe2bin.exe: helptest.obj $(OBJS) exe2bin.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @exe2bin.lnk
 
 clean:

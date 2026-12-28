@@ -49,13 +49,13 @@ EXTRA_FILES  = $(ROOT)/commands/graphics/graphics.pro $(SELECT_FILES) \
 
 FULL_FILES = $(ROOT)/gwbasic/gwbasic.exe
 
-SDK ?= $(ROOT)/sdk
-DEV_BIN = $(addprefix $(SDK)/bin/,cl.exe c1.exe c2.exe c3.exe cl.err c1.err c23.err \
+include $(ROOT)/sdk/paths.mk
+DEV_BIN = $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe cl.err c1.err c23.err \
           masm.exe link.exe lib.exe nmake.exe tools.ini) \
           $(ROOT)/commands/debug/debug.com $(ROOT)/commands/exe2bin/exe2bin.exe $(ROOT)/edit/edit.exe $(FULL_FILES)
-DEV_LIB = $(addprefix $(SDK)/lib/,slibce.lib slibfp.lib em.lib)
+DEV_LIB = $(addprefix $(SDKLIB)/,slibce.lib slibfp.lib em.lib)
 # A missing SDK header must fail the build, even with an existing image.
-DEV_HEADERS = $(addprefix $(SDK)/include/,assert.h bios.h conio.h ctype.h direct.h \
+DEV_HEADERS = $(addprefix $(SDKINC)/,assert.h bios.h conio.h ctype.h direct.h \
               dos.h errno.h fcntl.h float.h graph.h io.h limits.h malloc.h math.h \
               memory.h process.h search.h setjmp.h share.h signal.h stdarg.h stddef.h \
               stdio.h stdlib.h string.h time.h varargs.h sys/locking.h sys/stat.h \
@@ -112,7 +112,7 @@ endif
 define volume
 $(1): FILES := $(3)
 $(1): SIZE := $(2)
-$(1): $(3) Makefile
+$(1): $(3) $(MAKEFILE_LIST)
 endef
 
 $(eval $(call volume,msdos40-1440.img,1440,$(CMD_FILES) $(EXTRA_FILES) $(FULL_FILES)))
@@ -172,7 +172,8 @@ $(DEVELOPER):
 	fi
 	@set -e; dirs=" "; for f in $(FILES); do \
 	  case $$f in */examples/c/*) dir=EXAMPLES/C;; */examples/asm/*) dir=EXAMPLES/ASM;; \
-	    */include/sys/*) dir=INCLUDE/SYS;; */include/*) dir=INCLUDE;; */lib/*) dir=LIB;; *) dir=BIN;; esac; \
+	    $(SDKINC)/sys/*) dir=INCLUDE/SYS;; $(SDKINC)/*) dir=INCLUDE;; \
+	    $(SDKLIB)/*) dir=LIB;; *) dir=BIN;; esac; \
 	  for path in "$${dir%%/*}" "$$dir"; do case "$$dirs" in *" $$path "*) ;; \
 	    *) mmd -i $@.tmp ::$$path; dirs="$$dirs$$path ";; esac; done; \
 	  n=$$(basename "$$f" | tr a-z A-Z); mcopy -i $@.tmp "$$f" ::$$dir/$$n; \
@@ -207,7 +208,11 @@ $(IMAGE_CHECKS): check-%: % tests/files.txt
 	  "$$work/files" "$$work/listing"; \
 	while read -r name file format; do \
 	  case $$file in \
-	    media/*) src=$${file#media/};; sdk/*) src=$(SDK)/$${file#sdk/};; *) src=$(ROOT)/$$file;; \
+	    media/*) src=$${file#media/};; \
+	    sdk/bin/*) src=$(SDKBIN)/$${file#sdk/bin/};; \
+	    sdk/include/*) src=$(SDKINC)/$${file#sdk/include/};; \
+	    sdk/lib/*) src=$(SDKLIB)/$${file#sdk/lib/};; \
+	    sdk/*) src=$(SDK)/$${file#sdk/};; *) src=$(ROOT)/$$file;; \
 	  esac; \
 	  if test -n "$$format"; then \
 	    awk '{ sub(/\r$$/,""); print $$0 "\r" }' "$$src" > "$$work/text"; \

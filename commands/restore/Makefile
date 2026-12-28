@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - RESTORE Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 MAPPER   ?= $(ROOT)/mapper
@@ -39,19 +37,19 @@ C_INCS   = direct.h restpars.h rt.h rt1.h rt2.h \
 
 all: restore.com
 
-$(MSGS): restore.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+$(MSGS): restore.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
         $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' restore.skl > /dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-$(C_OBJS): %.obj: %.c $(C_INCS) Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+$(C_OBJS): %.obj: %.c $(C_INCS) $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 restore.com: helptest.obj $(C_OBJS) $(ASM_OBJS) restore.lnk $(MAPPER)/mapper.lib \
-        $(SDKLIB)/slibce.lib $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe \
+        $(SDKLIB)/slibce.lib $(SDKLIB)/comsubs.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe \
         $(SDKBIN)/convert.exe
 	$(LINK) @restore.lnk -- LIB='F:\'
 	$(CONVERT) restore.exe restore.com

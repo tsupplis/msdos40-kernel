@@ -79,11 +79,11 @@ if debug
 endif
 
 
-        DosCodeEntry $Get_FCB_Position,36
-        DosCodeEntry $FCB_Delete,19
-        DosCodeEntry $Get_FCB_File_Length,35
-        DosCodeEntry $FCB_Close,16
-        DosCodeEntry $FCB_Rename,23
+        DosCodeEntry $Get_FCB_Position,36,FrameBP
+        DosCodeEntry $FCB_Delete,19,FrameBP
+        DosCodeEntry $Get_FCB_File_Length,35,FrameBP
+        DosCodeEntry $FCB_Close,16,FrameBP
+        DosCodeEntry $FCB_Rename,23,FrameBP
 CODE ENDS
 DOSCODE SEGMENT BYTE PUBLIC 'DOSCODE'
         ASSUME CS:DOSCODE,SS:DOSGROUP

@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - SHARE Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 COMMON   ?= $(ROOT)/common
 MSGDIR   ?= $(ROOT)/messages
@@ -33,13 +33,13 @@ ASM_INCS = sharehdr.inc \
 
 all: share.exe
 
-$(MSGS): share.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): share.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' share.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-share.exe: helptest.obj $(OBJS) share.lnk $(COMMON_PREREQS) Makefile $(SDKBIN)/link.exe
+share.exe: helptest.obj $(OBJS) share.lnk $(COMMON_PREREQS) $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @share.lnk
 
 clean:

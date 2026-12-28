@@ -173,7 +173,7 @@ The version counter shrank by 254 B. Its regression checks four version queries 
 
 The INT 21h and INT 24h classification tables (128 B and 80 B) move with their shared scanner in MSCODE. The 16 B device-error translation table moves with its reader in MSCTRLC. INT 2Fh/1222h still accepts a caller's table at SS:SI and returns the advanced SI. On the same boot configuration, this step grew the largest executable block from 626,192 to 626,432 B (+240 B).
 
-For a writable candidate, establish who owns the allocation, when its final address becomes known, and what points to it before designing a UMB placement with conventional fallback. See the [table declarations](dos/ms_table.asm), [country loader](bios/sysinit2.asm), [FCB lookups](dos/fcb.asm) and [macro lookups](dos/macro2.asm).
+For a writable candidate, establish who owns the allocation, when its final address becomes known, and what points to it before designing a UMB placement with conventional fallback. See the [table declarations](../common/ms_table.asm), [country loader](bios/sysinit2.asm), [FCB lookups](dos/fcb.asm) and [macro lookups](dos/macro2.asm).
 
 ## Near calls moving to far placement
 
@@ -188,7 +188,7 @@ To repeat the move:
 
 1. Inventory public interrupt entries, direct calls (including boot), fall-through entries and callers already in DOSCODE. Record register, flag and stack contracts. Add an interface test and run it against the unchanged kernel.
 2. Keep the original resident name for external callers. In the owning module, put the implementation under an operation name in DOSCODE. Keep its near return. For this move `$SETDPB` names the gateway and `BuildDPB` names the body. Both belong to [MISC](dos/misc.asm).
-3. Declare the resident entry with `DosCodeEntry`. Bind its vector and body in the module's zero-terminated entry list and register that list once in `DosCodeModules`. Check the gateway's register contract when choosing an unused selector. Here selector 54 uses the existing path that passes the original BP to the service.
+3. Declare the resident entry with `DosCodeEntry`. Bind its vector and body in the module's zero-terminated entry list and register that list once in `DosCodeModules`. For services that receive the caller’s BP and return a BP value, use `DosCodeEntry routine,selector` (as for selector 54). For services that use the gateway frame and preserve the caller’s BP, use `DosCodeEntry routine,selector,FrameBP`. MASM checks the selector against the [boundary shared with BIOS](../asminc/gatebp.inc).
 4. Replace each movable caller's resident callback with a near call to the body. Keep resident and boot callers on the original entry. Rebuild MSDOS.SYS and IO.SYS so SYSINIT uses the new linked offsets. Verify the dispatch slot, vector/body pair and actual call destinations in the linked binary.
 5. Boot the same rebuilt kernel in all six placement scenarios. Exercise the public API, the internal caller and early boot. Review the linked result, run full regression and compare the largest executable block on identical configurations.
 

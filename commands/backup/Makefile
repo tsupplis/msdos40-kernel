@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - BACKUP Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 MAPPER   ?= $(ROOT)/mapper
@@ -37,20 +35,20 @@ C_INCS   = backpars.h backup.h \
 
 all: backup.com
 
-$(MSGS): backup.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): backup.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' backup.skl > /dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
 # backup is compiled without optimisation (-Od), as in the original build
-backup.obj: backup.c $(MSGS) $(C_INCS) Makefile \
+backup.obj: backup.c $(MSGS) $(C_INCS) $(MAKEFILE_LIST) \
         $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Od -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 backup.com: helptest.obj backup.obj $(ASM_OBJS) $(MAPPER)/mapper.lib \
-        $(SDKLIB)/slibce.lib $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe \
+        $(SDKLIB)/slibce.lib $(SDKLIB)/comsubs.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe \
         $(SDKBIN)/convert.exe
 	$(LINK) '/NOE backup+_parse+_msgret+helptest.obj,backup,nul,E:\mapper+F:\comsubs+F:\slibce;' -- LIB='F:\'
 	$(CONVERT) backup.exe backup.com

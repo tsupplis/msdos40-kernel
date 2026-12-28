@@ -59,6 +59,12 @@ replace SWAP.DAT B:\DEST /R
 if not errorlevel 1 echo FAILED rename error
 type RP0000.TMP >POST.OUT
 append ;
+if errorlevel 1 echo FAILED resident APPEND clear
+append /Z
+if not errorlevel 1 echo FAILED resident APPEND error
+if errorlevel 2 echo FAILED resident APPEND error
+append ;
+if errorlevel 1 echo FAILED resident APPEND reset
 copy FULL.DAT STAMP.DAT >NUL
 xcpfault T
 replace STAMP.DAT B:\DEST

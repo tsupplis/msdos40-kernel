@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - FC Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 COMMON   ?= $(ROOT)/common
@@ -31,15 +29,15 @@ C_INCS   = fc.h tools.h ttypes.h \
 
 all: fc.exe
 
-$(ASM_OBJS): %.obj: %.asm $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(ASM_OBJS): %.obj: %.asm $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-$(C_OBJS): %.obj: %.c $(C_INCS) Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+$(C_OBJS): %.obj: %.c $(C_INCS) $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 fc.exe: helptest.obj $(C_OBJS) $(ASM_OBJS) $(COMMON)/kstring.obj fc.lnk \
-        $(SDKLIB)/slibce.lib Makefile $(SDKBIN)/link.exe
+        $(SDKLIB)/slibce.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @fc.lnk -- LIB='F:\'
 
 clean:

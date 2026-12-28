@@ -11,6 +11,11 @@ repeated the same assertions on every memory layout.
   without building the kernel or disks. `make regression` adds
   component and integration coverage. Use `make regression FORCE=1` when every
   job must run regardless of its previous result.
+- **SDK paths.** [sdk/paths.mk](sdk/paths.mk) defines `SDK` as the SDK root.
+  `SDKBIN`, `SDKINC` and `SDKLIB` independently override its `bin`, `include`
+  and `lib` directories for compilation and developer disks. Use absolute
+  paths in recursive builds. If tools or headers sit outside the project,
+  emu2 maps those directories to G: and H: so DOS tools can find them.
 - **Test locations.** Keep command tests and integration tests in [tests/](tests/).
   EDIT and GW-BASIC each own a `tests/` directory. Put the emulator in the
   filename once, as in `tests/test_emu2_sort`. DOS batch cases live in

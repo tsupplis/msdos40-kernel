@@ -3,9 +3,7 @@
 # BUILDIDX updates the section offsets and revision in the catalog as it
 # writes the index. BUILDMSG needs the matching pair.
 ROOT     ?= $(CURDIR)/..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 export EMU2_DRIVE_C ?= $(ROOT)
 
 EMU2     ?= emu2
@@ -26,7 +24,7 @@ all: $(COUNTRY).idx build/chkidx.exe
 build:
 	mkdir -p $@
 
-build/chkidx.obj: chkidx.c Makefile $(addprefix $(SDKINC)/,stdio.h stdlib.h string.h) \
+build/chkidx.obj: chkidx.c $(MAKEFILE_LIST) $(addprefix $(SDKINC)/,stdio.h stdlib.h string.h) \
                   $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | build
 	EMU2_DRIVE_D='$(abspath $(SDKBIN))' EMU2_DRIVE_E='$(abspath $(SDKINC))' \
 	  $(CL) -c -AS -Os -W3 -Fo$@ $< -- INCLUDE='E:\' PATH='D:\'
@@ -34,7 +32,7 @@ build/chkidx.obj: chkidx.c Makefile $(addprefix $(SDKINC)/,stdio.h stdlib.h stri
 build/chkidx.exe: build/chkidx.obj $(SDKBIN)/link.exe $(SDKLIB)/slibce.lib
 	EMU2_DRIVE_D='$(abspath $(SDKLIB))' $(LINK) 'build\chkidx.obj,build\chkidx.exe,NUL,D:\slibce;'
 
-$(COUNTRY).idx: $(COUNTRY).msg Makefile $(SDKBIN)/buildidx.exe | build
+$(COUNTRY).idx: $(COUNTRY).msg $(MAKEFILE_LIST) $(SDKBIN)/buildidx.exe | build
 	rm -f build/$(COUNTRY).idx
 	cp $(COUNTRY).msg build/
 	cd build && $(BUILDIDX) $(COUNTRY).msg

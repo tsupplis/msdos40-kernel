@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - SORT Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -27,16 +27,16 @@ ASM_INCS = $(addprefix $(ASMINC)/,copyrigh.inc msgdcl.inc msgserv.asm parse.asm 
 
 all: sort.exe
 
-$(MSGS): sort.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): sort.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' sort.skl > /dev/null
 
-sort.obj: sort.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+sort.obj: sort.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' 'sort.asm,sort.obj;' </dev/null
 
-sortmes.obj: sortmes.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+sortmes.obj: sortmes.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' 'sortmes.asm,sortmes.obj;' </dev/null
 
-sort.exe: helptest.obj $(OBJS) Makefile $(SDKBIN)/link.exe $(SDKBIN)/exefix.exe
+sort.exe: helptest.obj $(OBJS) $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exefix.exe
 	$(LINK) 'sort.obj+sortmes.obj+helptest.obj,sort.exe;'
 	$(EXEFIX) sort.exe 1 1
 

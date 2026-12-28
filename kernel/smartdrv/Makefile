@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - SMARTDRV.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 
 ASMINC   ?= $(ROOT)/asminc
 export EMU2_DRIVE_D = $(abspath $(ASMINC))
@@ -20,7 +20,7 @@ EXE2BIN  ?= $(EMU2) $(SDKBIN)/exe2bin.exe
 
 all: smartdrv.sys
 
-smartdrv.obj: smartdrv.asm Makefile $(SDKBIN)/masm.exe
+smartdrv.obj: smartdrv.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 smartdrv.obj: ab_macro.asm above.asm cmacros.inc devsym.asm mi.asm syscall.asm

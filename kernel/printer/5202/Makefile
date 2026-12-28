@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - 5202.CPI Makefile
 
 ROOT     ?= $(CURDIR)/../../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 
 ASMINC   ?= $(ROOT)/asminc
 export EMU2_DRIVE_D = $(abspath $(ASMINC))
@@ -17,7 +17,7 @@ EXE2BIN  ?= $(EMU2) $(SDKBIN)/exe2bin.exe
 
 all: 5202.cpi
 
-5202.obj: 5202.asm Makefile $(SDKBIN)/masm.exe
+5202.obj: 5202.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 5202.obj: $(ASMINC)/copyrigh.inc

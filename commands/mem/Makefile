@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - MEM Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
@@ -34,19 +32,19 @@ C_INCS   = msgdef.h parse.h \
 
 all: mem.exe
 
-$(MSGS): mem.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): mem.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' mem.skl > /dev/null
 
-$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-mem.obj: mem.c $(MSGS) $(C_INCS) Makefile \
+mem.obj: mem.c $(MSGS) $(C_INCS) $(MAKEFILE_LIST) \
         $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 mem.exe: helptest.obj mem.obj $(ASM_OBJS) $(SDKLIB)/slibce.lib $(SDKLIB)/mem.lib \
-        Makefile $(SDKBIN)/link.exe
+        $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) 'mem+_msgret+_parse+xms+helptest.obj,mem,nul,F:\mem+F:\slibce;' -- LIB='F:\'
 
 clean:

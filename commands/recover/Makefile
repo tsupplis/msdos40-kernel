@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - RECOVER Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -34,14 +34,14 @@ ASM_INCS = pathmac.inc recchng.inc recdata.inc recequ.inc recmacro.inc recmsg.in
 
 all: recover.com
 
-$(MSGS): recover.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+$(MSGS): recover.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
         $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' recover.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-recover.com: helptest.obj $(OBJS) recover.lnk Makefile $(SDKBIN)/link.exe \
+recover.com: helptest.obj $(OBJS) recover.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe \
         $(SDKBIN)/convert.exe
 	$(LINK) @recover.lnk
 	$(CONVERT) recover.exe

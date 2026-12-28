@@ -111,6 +111,7 @@ DPL_PID 	DW	0		;REDIRECTOR PROCESS ID
 DPL		ENDS
 include sysmac.lib
 include versiona.inc
+include appstat.inc
 include appendp.inc			; parseing stuff for append			 ;AN004;
 .list
 ;		extrn	end_address:near	; end of stay resident stuff
@@ -2531,10 +2532,10 @@ abort_exit:				; exit to abort append		  ; @@05
 	push	di
 	les	di,cmd_name@
 	mov	es:byte ptr[di],0	; set no command now
-	mov word ptr es:[di+1],0A500h ; status for COMMAND when name is consumed
-        cmp ax,0A501h
+	mov word ptr es:[di+APPEND_STATUS_OFF],APPEND_STATUS_OK
+        cmp ax,APPEND_STATUS_ERR
         jne status_recorded
-        inc byte ptr es:[di+1]
+        inc byte ptr es:[di+APPEND_STATUS_OFF]
 status_recorded:
         pop di
         pop es
@@ -3258,7 +3259,7 @@ terminate:				; terminate to dos or return	  ; @@05
 	mov	ah,term_proc		; return to DOS on first time	  ; @@05
 	call	int_21							  ; @@05
 is_res: 								  ; @@05
-	mov ax,0A501h                 ; resident APPEND failure for COMMAND
+	mov ax,APPEND_STATUS_ERR
         jmp abort_exit
 
 

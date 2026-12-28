@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - DISKCOPY Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -28,14 +28,14 @@ ASM_INCS = dcopyms.inc dcpymacr.inc diskcopy.equ \
 
 all: diskcopy.com
 
-$(MSGS): diskcopy.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
+$(MSGS): diskcopy.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx \
         $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' diskcopy.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-diskcopy.com: helptest.obj $(OBJS) diskcopy.lnk Makefile $(SDKBIN)/link.exe \
+diskcopy.com: helptest.obj $(OBJS) diskcopy.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe \
         $(SDKBIN)/exe2bin.exe
 	$(LINK) @diskcopy.lnk
 	$(EXE2BIN) diskcopy.exe diskcopy.com

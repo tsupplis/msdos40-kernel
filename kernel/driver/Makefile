@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - DRIVER.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 MSGDIR   ?= $(ROOT)/messages
 
 ASMINC   ?= $(ROOT)/asminc
@@ -28,7 +28,7 @@ all: driver.sys
 $(MSGS): driver.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) 'E:\$(COUNTRY)' driver.skl > /dev/null
 
-driver.obj: driver.asm $(MSGS) Makefile $(SDKBIN)/masm.exe
+driver.obj: driver.asm $(MSGS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 driver.obj: $(addprefix $(ASMINC)/,copyrigh.inc msbds.inc msgserv.asm parse.asm psdata.inc sysmsg.inc versiona.inc)

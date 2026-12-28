@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - FORMAT Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 BOOTDIR  ?= $(ROOT)/boot
@@ -36,15 +36,15 @@ all: format.com
 boot.cl1: $(BOOTDIR)/boot.cl1
 	cp $< $@
 
-$(MSGS): format.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): format.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' format.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
 msfor.obj: boot.cl1 $(ASMINC)/boot.inc
 
-format.com: helptest.obj $(OBJS) format.lnk Makefile $(SDKBIN)/link.exe \
+format.com: helptest.obj $(OBJS) format.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe \
         $(SDKBIN)/convert.exe
 	$(LINK) @format.lnk
 	$(CONVERT) format.exe

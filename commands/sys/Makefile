@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -31,17 +31,17 @@ ASM_INCS = syshdr.inc \
 
 all: sys.com
 
-$(MSGS): sys.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): sys.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' sys.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
 sys1.obj: $(ASMINC)/boot.inc
 
 # SYSSR must be the final CODE contribution. SYS rounds its Data_Space
 # label up to a paragraph to locate DATA at startup.
-sys.com: helptest.obj $(OBJS) sys.lnk Makefile $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
+sys.com: helptest.obj $(OBJS) sys.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe
 	$(LINK) @sys.lnk
 	$(EXE2BIN) sys.exe sys.com
 	rm -f sys.exe

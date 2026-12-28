@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - EMMLIB.LIB (EMM functions library used by EMM386.SYS)
 
 ROOT     ?= $(CURDIR)/../../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 
 export EMU2_DRIVE_C ?= $(ROOT)
 
@@ -27,10 +27,10 @@ AINC     = ../vdmseg.inc ../vdmsel.inc emmdef.inc
 
 all: emmlib.lib
 
-$(COBJS): %.obj: %.c emm.h Makefile $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
+$(COBJS): %.obj: %.c emm.h $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	EMU2_DRIVE_D='$(abspath $(SDKBIN))' $(CL) $(CFLAGS) /Fo$@ $< -- PATH='D:\'
 
-$(AOBJS): %.obj: %.asm $(AINC) Makefile $(SDKBIN)/masm.exe
+$(AOBJS): %.obj: %.asm $(AINC) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) $(AFLAGS) '$<,$@;' </dev/null
 
 emmdata.obj emmsup.obj emmp.obj emminc.obj: ../page.inc

@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - APPEND Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
 
@@ -18,7 +18,7 @@ OBJS     = append.obj
 MSGS     = $(addprefix append.,ctl cl1 cl2 cla clb)
 
 ASM_INCS = appendp.inc sysmac.lib \
-           $(addprefix $(ASMINC)/,copyrigh.inc msgdcl.inc msgserv.asm parse.asm pdb.inc \
+           $(addprefix $(ASMINC)/,appstat.inc copyrigh.inc msgdcl.inc msgserv.asm parse.asm pdb.inc \
            psdata.inc sysmsg.inc versiona.inc)
 
 .NOTPARALLEL:
@@ -27,13 +27,13 @@ ASM_INCS = appendp.inc sysmac.lib \
 
 all: append.exe
 
-$(MSGS): append.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): append.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' append.skl > /dev/null
 
-$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-append.exe: helptest.obj $(OBJS) Makefile $(SDKBIN)/link.exe
+append.exe: helptest.obj $(OBJS) $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) 'append.obj+helptest.obj,append.exe;'
 
 clean:

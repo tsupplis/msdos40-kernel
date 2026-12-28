@@ -1,9 +1,7 @@
 # MS-DOS 4.00 - JOIN Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
-SDKINC   ?= $(ROOT)/sdk/include
-SDKLIB   ?= $(ROOT)/sdk/lib
+include $(ROOT)/sdk/paths.mk
 INCLUDE  ?= $(ROOT)/include
 ASMINC   ?= $(ROOT)/asminc
 COMMON   ?= $(ROOT)/common
@@ -38,20 +36,20 @@ C_INCS   = joinpars.h \
 
 all: join.exe
 
-$(MSGS): join.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
+$(MSGS): join.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/buildmsg.exe
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' join.skl > /dev/null
 
-_msgret.obj _parse.obj: %.obj: %.asm $(MSGS) $(ASM_INCS) Makefile $(SDKBIN)/masm.exe
+_msgret.obj _parse.obj: %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-join.obj: join.c $(MSGS) $(C_INCS) Makefile \
+join.obj: join.c $(MSGS) $(C_INCS) $(MAKEFILE_LIST) \
         $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
 	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
-	    -- INCLUDE='$(call dospath,$(SDKINC))' PATH='$(call dospath,$(SDKBIN))'
+	    -- $(SDK_C_ENV)
 
 join.exe: helptest.obj $(OBJS) join.lnk $(COMMON)/errtst.obj $(COMMON)/sysvar.obj \
         $(COMMON)/cds.obj $(COMMON)/dpb.obj $(MAPPER)/mapper.lib $(SDKLIB)/slibce.lib \
-        $(SDKLIB)/comsubs.lib Makefile $(SDKBIN)/link.exe
+        $(SDKLIB)/comsubs.lib $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @join.lnk -- LIB='F:\'
 
 clean:

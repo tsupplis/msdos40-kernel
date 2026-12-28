@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - DOS Kernel (msdos.sys) Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 COMMON   ?= $(ROOT)/common
 
@@ -24,7 +24,7 @@ COMMON_PREREQS = $(COMMON)/nibdos.obj $(COMMON)/const2.obj $(COMMON)/msdata.obj 
                  $(COMMON)/mstable.obj $(COMMON)/msdosme.obj
 
 .DELETE_ON_ERROR:
-.PHONY: all clean
+.PHONY: all clean check
 
 all: msdos.sys msdos.map
 
@@ -32,9 +32,13 @@ all: msdos.sys msdos.map
 export EMU2_DRIVE_D = $(abspath $(COMMON))
 export EMU2_DRIVE_E = $(abspath $(ASMINC))
 
-$(DOS_OBJS): %.obj: %.asm Makefile $(SDKBIN)/masm.exe $(ASMINC)/dosseg.asm \
+$(DOS_OBJS): %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe $(ASMINC)/dosseg.asm \
                     $(ASMINC)/dbcs.sw $(ASMINC)/version.inc
 	$(MASM) -Mx -t -I. -I'E:\' -I'D:\' '$<,$@;' </dev/null
+
+# Only modules expanding DosCodeEntry read the gateway BP contract.
+$(filter-out crit.obj delete.obj dircall.obj disk3.obj dup.obj extattr.obj \
+             msdisp.obj win386.obj,$(DOS_OBJS)): $(ASMINC)/gatebp.inc
 
 # All but WIN386 include DOSSYM either directly or through an assembly wrapper.
 $(filter-out win386.obj,$(DOS_OBJS)): \
@@ -72,5 +76,20 @@ msdos.sys msdos.map: $(DOS_OBJS) $(COMMON_PREREQS) msdos.lnk $(SDKBIN)/link.exe 
 	$(EXE2BIN) $*.exe $*.sys
 	rm -f $*.exe
 
+# Cross the BP boundary in both directions in disposable copies. An unrelated
+# assembly failure must not count as a successful rejection.
+WORK = tests/work
+CHECK_FILES = $(addprefix $(WORK)/,frame.asm caller.asm frame.obj caller.obj frame.out caller.out)
+check: msdos.sys
+	mkdir -p $(WORK)
+	sed 's/DOS_Create,44,/DOS_Create,45,/' create.asm > $(WORK)/frame.asm
+	sed 's/GetPath,45/GetPath,44/' dir2.asm > $(WORK)/caller.asm
+	! $(MASM) -Mx -t -I. -I'E:\' -I'D:\' 'tests\work\frame.asm,tests\work\frame.obj;' > $(WORK)/frame.out 2>&1
+	grep -F 'Gateway BP mismatch: DOS_Create requires frame BP' $(WORK)/frame.out
+	! $(MASM) -Mx -t -I. -I'E:\' -I'D:\' 'tests\work\caller.asm,tests\work\caller.obj;' > $(WORK)/caller.out 2>&1
+	grep -F 'Gateway BP mismatch: GetPath requires caller BP' $(WORK)/caller.out
+	rm -f $(CHECK_FILES)
+
 clean:
+	rm -f $(CHECK_FILES)
 	rm -f $(DOS_OBJS) msdos.sys msdos.exe msdos.map msdos.cl1 msdos.cl3

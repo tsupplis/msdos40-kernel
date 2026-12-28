@@ -1,7 +1,7 @@
 # MS-DOS 4.00 - RAMDRIVE.SYS Makefile
 
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 
 ASMINC   ?= $(ROOT)/asminc
 export EMU2_DRIVE_D = $(abspath $(ASMINC))
@@ -19,7 +19,7 @@ OBJS     = ramdrive.obj messages.obj
 
 all: ramdrive.sys
 
-$(OBJS): %.obj: %.asm Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
 
 $(OBJS): ab_macro.inc above.inc devsym.inc dirent.inc emm.inc loadall.inc mi.inc syscall.inc

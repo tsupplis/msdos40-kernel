@@ -1,6 +1,6 @@
 # HIMEM.SYS
 ROOT     ?= $(CURDIR)/../..
-SDKBIN   ?= $(ROOT)/sdk/bin
+include $(ROOT)/sdk/paths.mk
 MSGDIR   ?= $(ROOT)/messages
 COUNTRY  ?= usa-ms
 export EMU2_DRIVE_E = $(abspath $(MSGDIR))
@@ -24,7 +24,7 @@ himem.cl1: himem.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)
 
 init.obj: himem.cl1
 
-$(OBJS): %.obj: %.asm Makefile $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t '$<,$@;' </dev/null
 
 himem.sys: $(OBJS) $(SDKBIN)/link.exe $(SDKBIN)/exe2bin.exe

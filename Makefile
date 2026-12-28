@@ -10,6 +10,9 @@
 #   make regression   verify the build and run changed functional tests
 #   make run          build and boot the floppy image in PCE
 
+ROOT ?= $(CURDIR)
+include sdk/paths.mk
+
 SUBDIRS = messages boot common mapper kernel commands edit gwbasic media
 
 .PHONY: all clean foundation run msdos dist check check-build check-tools tools-check $(SUBDIRS)
@@ -43,7 +46,7 @@ dist: boot kernel commands edit gwbasic
 
 # Only dispatchers may descend into other components. Check both the source
 # of the rules and the expanded production recipes, including packaging.
-LEAVES = boot/Makefile common/Makefile common/*.mk mapper/Makefile messages/Makefile \
+LEAVES = sdk/paths.mk boot/Makefile common/Makefile common/*.mk mapper/Makefile messages/Makefile \
          edit/Makefile gwbasic/Makefile media/Makefile commands/*/Makefile \
          $(filter-out kernel/display/Makefile kernel/printer/Makefile kernel/memm/Makefile,\
            $(wildcard kernel/*/Makefile kernel/*/*/Makefile))
@@ -66,21 +69,32 @@ check-build: all
 	    "common msdos.cl3 msdosme.obj" \
 	    "mapper kbd.inc kbdgstat.obj" \
 	    "kernel/dos $(CURDIR)/asminc/dossym.inc alloc.obj" \
+	    "kernel/dos $(CURDIR)/asminc/gatebp.inc create.obj" \
+	    "kernel/bios $(CURDIR)/asminc/gatebp.inc fcbload.obj" \
 	    "kernel/bios stkinit.inc sysinit1.obj" \
 	    "kernel/memm/emm ../page.inc emmp.obj" \
+	    "kernel/memm/memm romstruc.equ rom_srch.obj" \
+	    "kernel/memm/memm ../emm/emmdef.inc initepg.obj" \
+	    "commands/append $(CURDIR)/asminc/appstat.inc append.obj" \
+	    "commands/command $(CURDIR)/asminc/appstat.inc tmisc1.obj" \
 	    "commands/command comequ.asm command1.obj" \
+	    "commands/append $(CURDIR)/sdk/paths.mk append.cl1" \
+	    "commands/help $(CURDIR)/sdk/paths.mk help.cl1" \
+	    "gwbasic $(SDKBIN)/masm.exe math.obj" \
 	    "commands/sys $(CURDIR)/asminc/boot.inc sys1.obj" \
-	    "commands/backup $(CURDIR)/sdk/lib/comsubs.lib backup.com"; do \
+	    "commands/backup $(SDKLIB)/comsubs.lib backup.com"; do \
 	  set -- $$probe; \
 	  $(MAKE) -q -C "$$1" ROOT="$(CURDIR)" "$$3" || { echo "Stale output $$1/$$3"; exit 1; }; \
 	  status=0; $(MAKE) -q -C "$$1" ROOT="$(CURDIR)" -W "$$2" "$$3" || status=$$?; \
 	  test "$$status" = 1 || { echo "Missing dependency $$1/$$3 on $$2"; exit 1; }; \
 	done
+	@$(MAKE) -q -C kernel/memm/memm -W romstruc.equ init.obj || { \
+	  echo "kernel/memm/memm/init.obj should be current after a change to romstruc.equ"; exit 1; }
 	@# An implicit rule can disappear if its input is absent. Existing
 	@# outputs must still report the missing path. Never remove real inputs.
 	@set -e; for probe in "kernel/dos msdos.sys COMMON" "kernel/bios fcbsizes.inc KDOS" \
 	    "common msdos.cl1 MSGDIR" "mapper kbdgstat.obj SDKBIN" \
-	    "gwbasic math.obj SDK" "kernel/himem a20.obj SDKBIN"; do \
+	    "gwbasic math.obj SDKBIN" "kernel/himem a20.obj SDKBIN"; do \
 	  set -- $$probe; status=0; \
 	  log=$$($(MAKE) -q -C "$$1" "$$3"=missing-input "$$2" 2>&1) || status=$$?; \
 	  case "$$status:$$log" in 2:*missing-input/*) ;; \
@@ -90,6 +104,7 @@ check-build: all
 
 check: check-build check-tools
 	$(MAKE) -C messages check
+	$(MAKE) -C kernel/dos check
 	$(MAKE) -C kernel/bios check
 	$(MAKE) -C media check
 
