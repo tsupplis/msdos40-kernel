@@ -26,7 +26,6 @@ build/
 *.idx
 
 # Generated include files
-asminc/boot.inc
 boot/boot.inc
 boot/bootsec.bin
 commands/fdisk/fdboot.inc

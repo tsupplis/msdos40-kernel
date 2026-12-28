@@ -19,7 +19,7 @@ COUNTRY  = usa-ms
 .DELETE_ON_ERROR:
 .PHONY: all clean
 
-all: msboot.bin bootsec.bin $(ASMINC)/boot.inc
+all: msboot.bin bootsec.bin boot.inc
 
 boot.cl1: boot.skl $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).idx $(SDKBIN)/nosrvbld.exe
 	EMU2_DRIVE_D='$(abspath $(MSGDIR))' $(NOSRVBLD) boot.skl 'D:\$(COUNTRY).msg' > /dev/null
@@ -38,9 +38,5 @@ bootsec.bin: msboot.bin
 boot.inc: msboot.bin $(SDKBIN)/dbof.exe
 	$(DBOF) msboot.bin boot.inc 7c00 200
 
-$(ASMINC)/boot.inc: boot.inc
-	cp boot.inc $(ASMINC)/boot.inc
-
 clean:
 	rm -f msboot.obj msboot.bin bootsec.bin msboot.exe boot.inc boot.cl1 msboot.map msboot.lst
-	rm -f $(ASMINC)/boot.inc

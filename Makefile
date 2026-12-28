@@ -74,6 +74,7 @@ check-build: all
 	    "kernel/dos $(CURDIR)/asminc/gatebp.inc create.obj" \
 	    "kernel/dos $(CURDIR)/asminc/jshare.inc lock.obj" \
 	    "kernel/bios $(CURDIR)/asminc/gatebp.inc fcbload.obj" \
+	    "kernel/bios gatechk.awk fcbpack.asm" \
 	    "kernel/bios stkinit.inc sysinit1.obj" \
 	    "kernel/memm/emm ../page.inc emmp.obj" \
 	    "kernel/memm/memm romstruc.equ rom_srch.obj" \
@@ -85,7 +86,10 @@ check-build: all
 	    "commands/append $(CURDIR)/sdk/paths.mk append.cl1" \
 	    "commands/help $(CURDIR)/sdk/paths.mk help.cl1" \
 	    "gwbasic $(SDKBIN)/masm.exe math.obj" \
-	    "commands/sys $(CURDIR)/asminc/boot.inc sys1.obj" \
+	    "gwbasic ibmres.h ibmres.obj" \
+	    "gwbasic oem.h math.obj" \
+	    "commands/sys $(CURDIR)/boot/boot.inc sys1.obj" \
+	    "commands/format $(CURDIR)/boot/boot.inc msfor.obj" \
 	    "commands/backup $(SDKLIB)/comsubs.lib backup.com"; do \
 	  set -- $$probe; \
 	  $(MAKE) -q -C "$$1" ROOT="$(CURDIR)" "$$3" || { echo "Stale output $$1/$$3"; exit 1; }; \
@@ -94,11 +98,16 @@ check-build: all
 	done
 	@$(MAKE) -q -C kernel/memm/memm -W romstruc.equ init.obj || { \
 	  echo "kernel/memm/memm/init.obj should be current after a change to romstruc.equ"; exit 1; }
+	@$(MAKE) -q -C gwbasic -W ibmres.h math.obj || { \
+	  echo "gwbasic/math.obj should be current after a change to ibmres.h"; exit 1; }
+	@plan=$$($(MAKE) -Bn -C boot ASMINC="$(CURDIR)/asminc" all clean) || exit 1; \
+	printf '%s\n' "$$plan" | awk '/asminc\/boot\.inc/ { print "boot.inc belongs in boot/:", $$0; exit 1 }'
 	@# An implicit rule can disappear if its input is absent. Existing
 	@# outputs must still report the missing path. Never remove real inputs.
 	@set -e; for probe in "kernel/dos msdos.sys COMMON" "kernel/bios fcbsizes.inc KDOS" \
 	    "common msdos.cl1 MSGDIR" "mapper kbdgstat.obj SDKBIN" \
-	    "gwbasic math.obj SDKBIN" "kernel/himem a20.obj SDKBIN"; do \
+	    "gwbasic math.obj SDKBIN" "kernel/himem a20.obj SDKBIN" \
+	    "commands/sys sys1.obj BOOTDIR" "commands/format msfor.obj BOOTDIR"; do \
 	  set -- $$probe; status=0; \
 	  log=$$($(MAKE) -q -C "$$1" "$$3"=missing-input "$$2" 2>&1) || status=$$?; \
 	  case "$$status:$$log" in 2:*missing-input/*) ;; \

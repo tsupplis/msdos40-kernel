@@ -7,6 +7,7 @@ MSGDIR   ?= $(ROOT)/messages
 BOOTDIR  ?= $(ROOT)/boot
 
 export EMU2_DRIVE_C ?= $(ROOT)
+export EMU2_DRIVE_D = $(abspath $(BOOTDIR))
 
 EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
@@ -32,7 +33,7 @@ ASM_INCS = filesize.inc forchng.inc forequ.inc formacro.inc formsg.inc forparse.
 
 all: format.com
 
-# boot.cl1 and asminc/boot.inc come from the boot sector build
+# The boot sector build publishes both boot.cl1 and boot.inc.
 boot.cl1: $(BOOTDIR)/boot.cl1
 	cp $< $@
 
@@ -40,9 +41,10 @@ $(MSGS): format.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTR
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' format.skl > /dev/null
 
 $(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
-	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
+	$(MASM) -Mx -t -I. $(BOOTINC) -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-msfor.obj: boot.cl1 $(ASMINC)/boot.inc
+msfor.obj: BOOTINC = -I'D:\'
+msfor.obj: boot.cl1 $(BOOTDIR)/boot.inc
 
 format.com: helptest.obj $(OBJS) format.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe \
         $(SDKBIN)/convert.exe

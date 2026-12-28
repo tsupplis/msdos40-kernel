@@ -13,12 +13,20 @@ all: gwbasic.exe
 gwbasic.exe: $(OBJS) gwbasic.lnk $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(EMU2) $(SDKBIN)/link.exe @gwbasic.lnk </dev/null
 
-$(OBJS): %.obj: %.asm oem.h bintrp.h ibmres.h gio86u msdosu $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
+$(OBJS): %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(EMU2) $(SDKBIN)/masm.exe -t '$<,$@;' </dev/null
 
+# BINTRP.H, IBMRES.H and MATH1.ASM also include OEM.H.
+$(filter-out coords.obj dosenv.obj dosshell.obj oemcom.obj,$(OBJS)): oem.h
+gwdata.obj gweval.obj gwlist.obj gwmain.obj: bintrp.h
+ibmres.obj: ibmres.h
 giocom.obj oemcom.obj: comdcb.h
-
 math.obj: math1.asm math2.asm
+
+gwdata.obj dskcom.obj fiveo.obj gio86.obj giocom.obj giocon.obj giodsk.obj \
+  giokyb.obj giolpt.obj gioscn.obj giotbl.obj gweval.obj gwlist.obj gwmain.obj \
+  itsa86.obj biboot.obj: gio86u msdosu
+gwram.obj scndrv.obj scnedt.obj: gio86u
 
 examples: $(EXAMPLES)
 

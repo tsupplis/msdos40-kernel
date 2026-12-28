@@ -4,8 +4,10 @@ ROOT     ?= $(CURDIR)/../..
 include $(ROOT)/sdk/paths.mk
 ASMINC   ?= $(ROOT)/asminc
 MSGDIR   ?= $(ROOT)/messages
+BOOTDIR  ?= $(ROOT)/boot
 
 export EMU2_DRIVE_C ?= $(ROOT)
+export EMU2_DRIVE_D = $(abspath $(BOOTDIR))
 
 EMU2     ?= emu2
 MASM     = $(EMU2) $(SDKBIN)/masm.exe
@@ -35,9 +37,10 @@ $(MSGS): sys.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY).
 	$(BUILDMSG) '$(call dospath,$(MSGDIR))\$(COUNTRY)' sys.skl > /dev/null
 
 $(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
-	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
+	$(MASM) -Mx -t -I. $(BOOTINC) -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-sys1.obj: $(ASMINC)/boot.inc
+sys1.obj: BOOTINC = -I'D:\'
+sys1.obj: $(BOOTDIR)/boot.inc
 
 # SYSSR must be the final CODE contribution. SYS rounds its Data_Space
 # label up to a paragraph to locate DATA at startup.

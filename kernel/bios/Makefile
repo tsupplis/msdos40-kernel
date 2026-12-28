@@ -55,9 +55,10 @@ fcbpack.exe: fcbgen.obj $(SDKBIN)/link.exe $(SDKLIB)/slibce.lib
 	EMU2_DRIVE_D='$(abspath $(SDKLIB))' $(LINK) 'fcbgen,fcbpack,nul,D:\slibce;'
 
 # The kernel dispatcher links DOS before BIOS. D: exposes that exact pair.
-$(RELOC): fcbpack.exe $(KDOS)/msdos.sys $(KDOS)/msdos.map
+$(RELOC): fcbpack.exe $(KDOS)/msdos.sys $(KDOS)/msdos.map gatechk.awk
 %pack.asm %sizes.inc %table.inc:
 	EMU2_DRIVE_D='$(abspath $(KDOS))' $(EMU2) $*pack.exe 'D:\msdos.sys' 'D:\msdos.map'
+	awk -f gatechk.awk $(KDOS)/msdos.map fcbpack.asm || { rm -f $(RELOC); exit 1; }
 
 $(OBJS) msload.obj: %.obj: %.asm $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	EMU2_DRIVE_D='$(abspath $(ASMINC))' $(MASM) -Mx -t -I. -I'D:\' '$<,$@;' </dev/null
@@ -102,9 +103,13 @@ io.sys msbio.map: $(OBJS) msload.com locscr msbio.lnk $(SDKBIN)/link.exe $(SDKBI
 # A rejected input must fail for the expected reason. Run in scratch space
 # so even an erroneous successful run cannot replace the production sources.
 WORK = tests/work
-CHECK_FILES = $(addprefix $(WORK)/,bad.map short.sys bad.out short.out $(RELOC))
+CHECK_FILES = $(addprefix $(WORK)/,bad.map short.sys bad.out short.out missing.asm missing.out $(RELOC))
 check: io.sys
 	mkdir -p $(WORK)
+	awk -f gatechk.awk $(KDOS)/msdos.map fcbpack.asm
+	awk '$$1 == "DW" && !removed { removed = 1; next } { print }' fcbpack.asm > $(WORK)/missing.asm
+	! awk -f gatechk.awk $(KDOS)/msdos.map $(WORK)/missing.asm > $(WORK)/missing.out
+	grep -F 'has 0 registrations' $(WORK)/missing.out
 	sed '/ DOSEND /d' $(KDOS)/msdos.map > $(WORK)/bad.map
 	dd if=$(KDOS)/msdos.sys of=$(WORK)/short.sys bs=1 count=1 2>/dev/null
 	cd $(WORK) && ! EMU2_DRIVE_D='$(abspath $(KDOS))' $(EMU2) ../../fcbpack.exe 'D:\msdos.sys' bad.map > bad.out 2>&1

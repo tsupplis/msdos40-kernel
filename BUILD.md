@@ -16,6 +16,9 @@ repeated the same assertions on every memory layout.
   and `lib` directories for compilation and developer disks. Use absolute
   paths in recursive builds. If tools or headers sit outside the project,
   emu2 maps those directories to G: and H: so DOS tools can find them.
+- **Boot inputs.** [The boot build](boot/Makefile) owns `boot/boot.inc`.
+  SYS and FORMAT read it from `BOOTDIR`, which defaults to `boot/`.
+  FORMAT also reads `boot.cl1` there. The boot build treats `ASMINC` as read-only.
 - **Test locations.** Keep command tests and integration tests in [tests/](tests/).
   EDIT and GW-BASIC each own a `tests/` directory. Put the emulator in the
   filename once, as in `tests/test_emu2_sort`. DOS batch cases live in
