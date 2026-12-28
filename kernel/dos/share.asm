@@ -10,6 +10,7 @@ CODE    SEGMENT BYTE PUBLIC  'CODE'
 .xlist
 .xcref
 INCLUDE DOSSYM.INC
+include jshare.inc
 INCLUDE DEVSYM.INC
 .cref
 .list
@@ -50,7 +51,7 @@ Installed = True
 	ASSUME  ES:NOTHING
 
 if installed
-	call    JShare + 1 * 4
+	call    JShare + JS_MFT_Enter
 else
 	Call    MFT_Enter
 endif
@@ -71,7 +72,7 @@ EndProc SHARE_CHECK
 	ASSUME  ES:NOTHING
 
 if installed
-	Call    JShare + 2 * 4
+	Call    JShare + JS_MFTClose
 else
 	Call    MFTClose
 endif

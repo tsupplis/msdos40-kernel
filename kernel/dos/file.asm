@@ -35,6 +35,7 @@ CODE	SEGMENT BYTE PUBLIC  'CODE'
 
 .xcref
 include dossym.inc
+include jshare.inc
 include devsym.inc
 include fastopen.inc
 include EA.inc			     ;AN000;
@@ -104,7 +105,7 @@ FileDispatch PROC NEAR
 FileDispatch ENDP
 FileCollapse PROC NEAR
 if installed
-	Call	JShare + 12 * 4
+	Call	JShare + JS_ShCol
 else
 	Call	ShCol
 endif

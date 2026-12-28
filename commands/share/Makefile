@@ -39,6 +39,8 @@ $(MSGS): share.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTRY
 $(OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
+gshare2.obj: $(ASMINC)/jshare.inc
+
 share.exe: helptest.obj $(OBJS) share.lnk $(COMMON_PREREQS) $(MAKEFILE_LIST) $(SDKBIN)/link.exe
 	$(LINK) @share.lnk
 

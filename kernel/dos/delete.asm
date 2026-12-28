@@ -34,6 +34,7 @@ CODE	SEGMENT BYTE PUBLIC  'CODE'
 
 .xcref
 INCLUDE DOSSYM.INC
+include jshare.inc
 INCLUDE DEVSYM.INC
 INCLUDE FASTOPEN.INC
 INCLUDE fastseek.inc
@@ -95,7 +96,7 @@ CallFastOpen ENDP
 
 CloseSharedFile PROC NEAR
 if installed
-	Call	CS:[JShare + 13 * 4]
+	Call	CS:[JShare + JS_ShCloseFile]
 else
 	Call	ShCloseFile
 endif

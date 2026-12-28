@@ -4,6 +4,7 @@
 ;      AN007  fake version check for IBMCACHE.COM
 include mshead.asm
 include version.inc
+include jshare.inc
 
 CODE		SEGMENT BYTE PUBLIC 'CODE'
 	Extrn	LeaveDOS:NEAR
@@ -136,24 +137,33 @@ ENDIF
 ;
 ; Sharer jump table
 ;
-PUBLIC	JShare
-	EVEN
-JShare	LABEL	DWORD
-	DW	OFFSET DOSGROUP:BadCall, 0
-	DW	OFFSET DOSGROUP:OKCall,  0  ;	1   MFT_enter
-	DW	OFFSET DOSGROUP:OKCall,  0  ;	2   MFTClose
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	3   MFTclU
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	4   MFTCloseP
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	5   MFTCloN
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	6   set_block
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	7   clr_block
-	DW	OFFSET DOSGROUP:OKCall,  0  ;	8   chk_block
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	9   MFT_get
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	10  ShSave
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	11  ShChk
-	DW	OFFSET DOSGROUP:OKCall , 0  ;	12  ShCol
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	13  ShCloseFile
-	DW	OFFSET DOSGROUP:BadCall, 0  ;	14  ShSU
+ShareDefault MACRO service,handler
+        IF ($ - JShare) NE JS_&service
+            %OUT JShare offset mismatch for service
+            .ERR
+        ENDIF
+        DW OFFSET DOSGROUP:handler,0
+ENDM
+
+PUBLIC  JShare
+        EVEN
+JShare  LABEL DWORD
+        ShareDefault Reserved,       BadCall
+        ShareDefault MFT_Enter,      OKCall
+        ShareDefault MFTClose,       OKCall
+        ShareDefault MFTclU,         BadCall
+        ShareDefault MFTCloseP,      BadCall
+        ShareDefault MFTCloN,        BadCall
+        ShareDefault Set_Mult_Block, BadCall
+        ShareDefault Clr_Mult_Block, BadCall
+        ShareDefault Chk_Block,      OKCall
+        ShareDefault MFT_Get,        BadCall
+        ShareDefault ShSave,         BadCall
+        ShareDefault ShChk,          BadCall
+        ShareDefault ShCol,          OKCall
+        ShareDefault ShCloseFile,    BadCall
+        ShareDefault ShSU,           BadCall
+        .ERRNZ ($ - JShare) - JS_Bytes
 
 MSCT001E:
 CONSTANTS	ENDS

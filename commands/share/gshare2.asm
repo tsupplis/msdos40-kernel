@@ -62,6 +62,7 @@ ERRNZ				   Macro x
 
 				   ;---------------------------------------
 	include dosseg.asm
+	include jshare.inc
 
 	CONSTANTS SEGMENT
 
@@ -2028,23 +2029,32 @@ InitSpace  DW	shareinit-MFT
 InitLocks DW 20
 
 
+ShareHandler MACRO service
+        IF ($ - JTable) NE JS_&service
+            %OUT JTable offset mismatch for service
+            .ERR
+        ENDIF
+        DD J&service
+ENDM
+
 JTable LABEL BYTE
-   DD	?
-   DD	JMFT_Enter			;   1	MFT_enter
-   DD	JMFTClose			;   2	MFTClose
-   DD	JMFTclU 			;   3	MFTclU
-   DD	JMFTcloseP			;   4	MFTCloseP
-   DD	JMFTcloN			;   5	MFTCloN
-   DD	JSet_Mult_Block 		;   6	Set_Mult_Block
-   DD	JClr_Mult_Block 		;   7	Clr_Mult_Block
-   DD	JChk_Block			;   8	Chk_Block
-   DD	JMFT_Get			;   9	MFT_get
-   DD	JShSave 			;   10	ShSave
-   DD	JShChk				;   11	ShChk
-   DD	JShCol				;   12	ShCol
-   DD	JShCloseFile			;   13	ShCloseFile
-   DD	JShSU				;   14	ShSU
+        DD ?                    ; reserved slot zero
+        ShareHandler MFT_Enter
+        ShareHandler MFTClose
+        ShareHandler MFTclU
+        ShareHandler MFTCloseP
+        ShareHandler MFTCloN
+        ShareHandler Set_Mult_Block
+        ShareHandler Clr_Mult_Block
+        ShareHandler Chk_Block
+        ShareHandler MFT_Get
+        ShareHandler ShSave
+        ShareHandler ShChk
+        ShareHandler ShCol
+        ShareHandler ShCloseFile
+        ShareHandler ShSU
 JTableLen = $ - JTable
+        .ERRNZ JTableLen - JS_Bytes
 
 ;	$SALUT	(4,9,17,36)
 				   ;---------------------------------------

@@ -6,6 +6,7 @@
 include sysvar.inc
 include doscntry.inc
 include fastopen.inc
+include jshare.inc
 
 	I_need	DMAAdd,DWORD		; current dma address
 	I_need	DPBHead,DWORD		; long pointer to DPB chain
@@ -477,7 +478,7 @@ ASSUME	DS:DOSGROUP,ES:DOSGROUP
 ;
 	MOV	DI,OFFSET DOSGroup:JShare
 	MOV	AX,CS
-	MOV	CX,15
+	MOV	CX,JS_Count
 JumpTabLoop:
 	ADD	DI,2			; skip offset
 	STOSW				; drop in segment

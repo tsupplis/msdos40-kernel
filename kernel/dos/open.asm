@@ -27,6 +27,7 @@ CODE	SEGMENT BYTE PUBLIC  'CODE'
 
 .xcref
 include dossym.inc
+include jshare.inc
 include devsym.inc
 include fastopen.inc
 include fastxxxx.inc		       ;AN000;
@@ -116,7 +117,7 @@ Break	<DOS_Open - internal file access>
 ; SHARE and redirector callbacks enter through resident code.
 procedure Share_Update_SFT,NEAR
 if installed
-	call	JShare + 14 * 4
+	call	JShare + JS_ShSU
 else
 	Call	ShSU
 endif

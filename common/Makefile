@@ -58,6 +58,7 @@ $(filter-out msdata.obj,$(ASM_OBJS)): $(ASMINC)/dbcs.sw \
           find.inc pdb.inc exe.inc sf.inc arena.inc intnat.inc mi.inc filemode.inc \
           error.inc syscall.inc)
 
+nibdos.obj msdata.obj: $(ASMINC)/jshare.inc
 nibdos.obj: msconst.asm $(ASMINC)/mshead.asm $(ASMINC)/bugtyp.asm $(ASMINC)/devsym.inc
 const2.obj: $(ASMINC)/devsym.inc
 msdata.obj: msinit.asm $(addprefix $(ASMINC)/,ms_data.asm dosmac.inc devsym.inc \

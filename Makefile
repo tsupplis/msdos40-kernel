@@ -67,9 +67,12 @@ check-build: all
 	@set -e; for probe in \
 	    "boot $(CURDIR)/asminc/version.inc msboot.obj" \
 	    "common msdos.cl3 msdosme.obj" \
+	    "common $(CURDIR)/asminc/jshare.inc nibdos.obj" \
+	    "common $(CURDIR)/asminc/jshare.inc msdata.obj" \
 	    "mapper kbd.inc kbdgstat.obj" \
 	    "kernel/dos $(CURDIR)/asminc/dossym.inc alloc.obj" \
 	    "kernel/dos $(CURDIR)/asminc/gatebp.inc create.obj" \
+	    "kernel/dos $(CURDIR)/asminc/jshare.inc lock.obj" \
 	    "kernel/bios $(CURDIR)/asminc/gatebp.inc fcbload.obj" \
 	    "kernel/bios stkinit.inc sysinit1.obj" \
 	    "kernel/memm/emm ../page.inc emmp.obj" \
@@ -77,6 +80,7 @@ check-build: all
 	    "kernel/memm/memm ../emm/emmdef.inc initepg.obj" \
 	    "commands/append $(CURDIR)/asminc/appstat.inc append.obj" \
 	    "commands/command $(CURDIR)/asminc/appstat.inc tmisc1.obj" \
+	    "commands/share $(CURDIR)/asminc/jshare.inc gshare2.obj" \
 	    "commands/command comequ.asm command1.obj" \
 	    "commands/append $(CURDIR)/sdk/paths.mk append.cl1" \
 	    "commands/help $(CURDIR)/sdk/paths.mk help.cl1" \

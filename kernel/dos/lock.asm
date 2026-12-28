@@ -18,6 +18,7 @@ CODE	SEGMENT BYTE PUBLIC  'CODE'
 .xlist
 .xcref
 INCLUDE DOSSYM.INC
+include jshare.inc
 INCLUDE DEVSYM.INC
 include lock.inc		     ;AN000;
 .cref
@@ -45,7 +46,7 @@ Installed = TRUE
 ; Invoke its far entries from resident CODE on the DOS stack.
 SetSharedRange PROC NEAR
 if installed
-        CALL    CS:[JShare + 6 * 4]
+        CALL    CS:[JShare + JS_Set_Mult_Block]
 else
         CALL    Set_Block
 endif
@@ -54,7 +55,7 @@ SetSharedRange ENDP
 
 ClearSharedRange PROC NEAR
 if installed
-        CALL    CS:[JShare + 7 * 4]
+        CALL    CS:[JShare + JS_Clr_Mult_Block]
 else
         CALL    Clr_Block
 endif
@@ -63,7 +64,7 @@ ClearSharedRange ENDP
 
 CheckSharedRange PROC NEAR
 if installed
-        CALL    CS:[JShare + 8 * 4]
+        CALL    CS:[JShare + JS_Chk_Block]
 else
         CALL    Chk_Block
 endif

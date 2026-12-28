@@ -46,6 +46,7 @@ CODE SEGMENT BYTE PUBLIC 'CODE'
 
 .xcref
 INCLUDE DOSSYM.INC
+include jshare.inc
 INCLUDE DEVSYM.INC
 INCLUDE FASTOPEN.INC
 .cref
@@ -1210,7 +1211,7 @@ CODE	SEGMENT BYTE PUBLIC 'CODE'
         ASSUME CS:DOSGROUP
 procedure Share_Save_FCB,NEAR
 if installed
-	Call	JShare + 10 * 4
+	Call	JShare + JS_ShSave
 else
 	Call	ShSave
 endif
@@ -1219,7 +1220,7 @@ EndProc Share_Save_FCB
 
 procedure Share_Check_FCB,NEAR
 if installed
-	Call	JShare + 11 * 4
+	Call	JShare + JS_ShChk
 else
 	Call	ShChk
 endif

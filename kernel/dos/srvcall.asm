@@ -23,6 +23,7 @@ CODE	SEGMENT BYTE PUBLIC  'CODE'
 
 .xcref
 INCLUDE DOSSYM.INC
+include jshare.inc
 INCLUDE DEVSYM.INC
 .cref
 .list
@@ -66,7 +67,7 @@ EndProc $ServerCall
 ; reads the original subfunction in the word immediately above its INT frame.
 CloseServerName PROC NEAR
 if installed
-        CALL    CS:[JShare + 5 * 4]
+        CALL    CS:[JShare + JS_MFTCloN]
 else
         Call    MFTcloN
 endif
@@ -75,7 +76,7 @@ CloseServerName ENDP
 
 CloseServerUser PROC NEAR
 if installed
-        CALL    CS:[JShare + 3 * 4]
+        CALL    CS:[JShare + JS_MFTclU]
 else
         Call    MFTclU
 endif
@@ -84,7 +85,7 @@ CloseServerUser ENDP
 
 CloseServerProcess PROC NEAR
 if installed
-        CALL    CS:[JShare + 4 * 4]
+        CALL    CS:[JShare + JS_MFTCloseP]
 else
         Call    MFTCloseP
 endif
@@ -93,7 +94,7 @@ CloseServerProcess ENDP
 
 GetServerOpenFile PROC NEAR
 if installed
-        CALL    CS:[JShare + 9 * 4]
+        CALL    CS:[JShare + JS_MFT_Get]
 else
         Call    MFT_get
 endif

@@ -58,6 +58,8 @@ delete.obj dircall.obj disk.obj finfo.obj isearch.obj misc2.obj mscode.obj \
 extattr.obj file.obj handle.obj proc.obj rom.obj: $(ASMINC)/ea.inc
 ioctl.obj: $(ASMINC)/ioctl.inc
 ioctl.obj mscode.obj open.obj: $(ASMINC)/ifssym.inc
+abort.obj close.obj delete.obj fcbio.obj file.obj lock.obj open.obj share.obj srvcall.obj: \
+          $(ASMINC)/jshare.inc
 lock.obj: $(ASMINC)/lock.inc
 srvcall.obj: $(ASMINC)/dpl.asm
 msdisp.obj mscode.obj msctrlc.obj: $(COMMON)/mssw.asm
@@ -76,11 +78,14 @@ msdos.sys msdos.map: $(DOS_OBJS) $(COMMON_PREREQS) msdos.lnk $(SDKBIN)/link.exe 
 	$(EXE2BIN) $*.exe $*.sys
 	rm -f $*.exe
 
-# Cross the BP boundary in both directions in disposable copies. An unrelated
-# assembly failure must not count as a successful rejection.
 WORK = tests/work
 CHECK_FILES = $(addprefix $(WORK)/,frame.asm caller.asm frame.obj caller.obj frame.out caller.out)
 check: msdos.sys
+	@awk '{ sub(/;.*/, "") } tolower($$0) ~ /jshare[[:space:]]*\+[[:space:]]*[0-9]/ \
+	  { print FILENAME ":" FNR ": use a named JShare offset:", $$0; bad=1 } \
+	  END { exit bad }' *.asm
+	@# Cross the BP boundary in both directions in disposable copies. An unrelated
+	@# assembly failure must not count as a successful rejection.
 	mkdir -p $(WORK)
 	sed 's/DOS_Create,44,/DOS_Create,45,/' create.asm > $(WORK)/frame.asm
 	sed 's/GetPath,45/GetPath,44/' dir2.asm > $(WORK)/caller.asm

@@ -25,6 +25,7 @@ CODE	SEGMENT BYTE PUBLIC  'CODE'
 
 .xcref
 INCLUDE DOSSYM.INC
+include jshare.inc
 INCLUDE DEVSYM.INC
 .cref
 .list
@@ -67,7 +68,7 @@ CommitNetwork ENDP
 StampSharedSFT PROC NEAR
         ASSUME DS:NOTHING
 IF Installed
-        CALL DWORD PTR CS:[JShare + 14 * 4]
+        CALL DWORD PTR CS:[JShare + JS_ShSU]
 ELSE
         invoke ShSU
 ENDIF

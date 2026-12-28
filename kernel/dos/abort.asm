@@ -24,6 +24,7 @@ CODE    SEGMENT BYTE PUBLIC  'CODE'
 .xlist
 .xcref
 INCLUDE DOSSYM.INC
+include jshare.inc
 INCLUDE DEVSYM.INC
 .cref
 .list
@@ -44,7 +45,7 @@ Installed = TRUE
 AbortExternal PROC NEAR
 	CallInstall Net_Abort, multNet, 29
 if installed
-	call    JShare + 4 * 4
+	call    JShare + JS_MFTCloseP
 else
 	call    mftCloseP
 endif
