@@ -23,10 +23,22 @@ static void need(int ok, char *message)
     }
 }
 
+/* Use the caller's recovery path, even if another file has the right bytes.
+ * Both fixtures are three bytes. Read one more to catch trailing data. */
+static void check_copy(char *name, const char *expected)
+{
+    char buf[4];
+    FILE *f = fopen(name, "rb");
+    need(f != NULL, name);
+    need(fread(buf, 1, sizeof(buf), f) == 3 && !ferror(f) &&
+         !memcmp(buf, expected, 3), name);
+    need(fclose(f) == 0, name);
+}
+
 int main(int argc, char **argv)
 {
     FILE *f;
-    char temp[FS_NAME], buf[16];
+    char temp[FS_NAME];
     int result;
     file_stamp original;
     save_result recovery;
@@ -45,16 +57,14 @@ int main(int argc, char **argv)
     fs_reset(&original);
     fs_count(&original, "OLD", 3);
     result = fs_commit(temp, "B:BASE.DAT", &original, &recovery);
-    need((result == SAVE_OK) == (failure == 0), "commit result");
+    need(result == (failure ? SAVE_ERROR : SAVE_OK), "commit result");
     need((recovery.backup[0] != 0) == (failure == 3), "original recovery name");
-    if (failure != 3) {
-        f = fopen("B:BASE.DAT", "r");
-        need(f != NULL, "destination exists");
-        memset(buf, 0, sizeof(buf));
-        fread(buf, 1, 3, f);
-        fclose(f);
-        need(!strcmp(buf, result == SAVE_OK ? "NEW" : "OLD"), "destination contents");
-    }
+    if (failure)
+        check_copy(temp, "NEW");
+    if (failure == 3)
+        check_copy(recovery.backup, "OLD");
+    else
+        check_copy("B:BASE.DAT", failure ? "OLD" : "NEW");
     puts("SAVE PASS");
     return 0;
 }

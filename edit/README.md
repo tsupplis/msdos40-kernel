@@ -11,24 +11,55 @@ full images include EDIT.EXE and EDIT.LIC.
 
 ## Editing
 
-| Keys | Action |
-| --- | --- |
-| Up / Down | Move one display row. Long lines wrap at the screen edge. |
-| Home / End | Move to the start or end of the file line. |
-| Shift + arrows, Home, End, PgUp or PgDn | Select text. Esc clears the selection. |
-| Ctrl-C / Ctrl-X / Ctrl-V | Copy, cut or paste. The clipboard survives file switches until EDIT exits. |
-| Ctrl-Z | Undo up to five edits. Each character, line break, deletion, cut, paste or selection replacement counts once. |
-| Ctrl-F / Ctrl-Shift-F | Find literal text. The shifted form ignores case using the DOS uppercase table. |
-| F3 / Shift-F3 | Repeat the accepted search forward or backward, wrapping at either end. |
-| Ctrl-R / Ctrl-Shift-R | Replace all literal matches throughout the file, with the same case rules as Find. |
-| Ctrl-S / Ctrl-Shift-S | Save / Save As. An untitled buffer prompts for a name. |
-| Ctrl-O | Open an existing file. EDIT asks before discarding unsaved edits. |
+| Action | EDIT | EDIX |
+| --- | --- | --- |
+| Move by character or wrapped row | Arrows | Arrows |
+| Start / end of logical line | Home / End | Home / End |
+| Page up / down | PgUp / PgDn | PgUp / PgDn or Ctrl-J for down |
+| **Go to line** | Ctrl-G | Ctrl-G |
+| **Previous / next word** | Ctrl-Left / Ctrl-Right | Alt-B / Alt-F on CP/M, Ctrl-Left / Ctrl-Right on BIOS consoles |
+| **Toggle insert / overwrite** | Ins or Ctrl-K | Ins or Ctrl-K |
+| Split line / type tab | Enter / Tab | Enter / Tab |
+| Delete left / at cursor | Backspace / Del | Backspace / Del |
+| Select | Hold Shift while moving | Ctrl-B, then move |
+| Clear selection | Esc | Esc or Ctrl-B |
+| Copy / cut / paste | Ctrl-C / Ctrl-X / Ctrl-V | Ctrl-C / Ctrl-X / Ctrl-V |
+| Undo up to five edits | Ctrl-Z | Ctrl-Z |
+| Find / find ignoring case | Ctrl-F / Ctrl-D | Ctrl-F / Ctrl-D |
+| Next / previous match | Ctrl-N / Ctrl-P | Ctrl-N / Ctrl-P |
+| Replace all / ignore case | Ctrl-R / Ctrl-T | Ctrl-R / Ctrl-T |
+| **Review replacements** | Ctrl-W | Ctrl-W |
+| Toggle case in a search pattern | Ctrl-S | Ctrl-S |
+| Cancel Find, Replace or Go | Esc or Ctrl-Q | Esc or Ctrl-Q |
+| Open / save / save as | Ctrl-O / Ctrl-S / Ctrl-A | Ctrl-O / Ctrl-S / Ctrl-A |
+| Help | F1 | F1 or Ctrl-L |
+| Quit, twice to discard unsaved changes | Ctrl-Q | Ctrl-Q |
 
-Typing, Enter or paste replaces the selection. In Find, arrows visit matches.
-Enter accepts the search and restores the starting position if nothing matched.
-In Replace, enter the search text, then the replacement. An empty replacement
-deletes matches. Esc cancels either prompt. One undo reverses Replace All.
-All three fields accept 64 bytes. On overflow, Enter or Esc cancels.
+**Navigation and typing.** Ctrl-G takes a line number starting at 1.
+Screen wraps do not count as lines. Word movement treats letters, digits,
+underscores and bytes above 127 as word characters. In OVR mode, typing
+replaces one byte or appends at the end of a line. Enter still splits the
+line. Typing, Enter or paste replaces selected text in either mode.
+The clipboard and typing mode survive opening another file.
+
+**Search.** EDIT starts in exact mode and uses the DOS uppercase table for
+case-insensitive matches. EDIX starts in ASCII ignore-case mode. Ctrl-S
+while entering a pattern changes the case preference for subsequent searches
+and replacements. Arrows or Ctrl-N / Ctrl-P visit hits in Find. Enter accepts
+a hit. EDIT leaves the caret at its start and EDIX selects the text. After
+accepting, Ctrl-N / Ctrl-P repeat the search with wraparound. Esc or Ctrl-Q
+cancels the preview and restores the original position and selection.
+
+**Replacement.** Enter the search text, then the replacement. Leave the
+replacement empty to delete matches. Ctrl-R and Ctrl-T replace all at once.
+Ctrl-W reviews changes from the start of the file. Press Y to replace,
+N to skip or A to replace this and all remaining matches. Esc or Ctrl-Q
+discards the entire review, including earlier Y answers. One undo reverses
+the completed set. Search and replacement fields each hold 64 bytes.
+
+**Changed shortcuts.** Ctrl-A, Ctrl-D and Ctrl-T replace Ctrl-Shift-S,
+Ctrl-Shift-F and Ctrl-Shift-R. Ctrl-N / Ctrl-P replace F3 / Shift-F3.
+Shift still extends selections, including Ctrl-Left and Ctrl-Right.
 
 ## Files and recovery
 
@@ -53,19 +84,19 @@ fragmentation and space needed for the next edit.
 | emu2 file-test input | Largest complete load | First refused |
 | --- | ---: | ---: |
 | 78 bytes + CRLF per line | 450,480 bytes | 450,560 bytes |
-| 1,022 bytes + CRLF per line | 581,632 bytes | 582,656 bytes |
+| 1,022 bytes + CRLF per line | 568,320 bytes | 569,344 bytes |
 
-These are measurements of the file-test executable, which omits the keyboard
-loop and links separate diagnostic objects for allocation and file failures.
-The tests exercise wrapping through cursor movement and verify undo history
-by undoing edits through the same interface as the keyboard loop.
+These measurements apply to the diagnostic executable. It links the command
+loop without DOS startup to catch dependencies on startup code. It calls the
+editor directly and injects allocation and stream failures.
 
 The production executable passed an interactive edit, find and save on a
 144,025-byte file under DOS 4.01N in PCE with 640 KiB.
 
 | Check (from repository root) | Coverage |
 | --- | --- |
-| `make -C edit test` | File loading, allocation failures, streaming saves, replacement and rollback |
+| `make -C edit test` | Open, Save As, undo, word movement, overwrite, review, allocation failures and recovery files |
+| `make -C edit bench` | Measure typing, undo and reverse search with production objects under emu2 |
 | `tests/test_emu2_cmdhelp` | Command help against the shared viewer |
 | `tests/test_pce_edit` | Command-line editing in PCE |
 | `tests/test_pce_screenedit` | Full-floppy boot, BIOS keyboard and display, saved bytes on a scratch FAT floppy |
@@ -73,22 +104,36 @@ The production executable passed an interactive edit, find and save on a
 The PCE checks use `pce-ibmpc` from PATH. Set `PCE_HEADLESS` to a headless
 executable if the default build requires a desktop session.
 
+`make -C edit test-build` builds the diagnostics in `tests/work/`. The
+benchmark links the editing engine and file adapter without startup, commands
+or display. Only `bench` runs the timings. Each workload opens a 1 KiB line,
+then appends 6,000 bytes, runs 6,000 insert/undo pairs in the middle or runs
+30 pairs of reverse searches (hit and miss). The median of five runs after
+one warm-up includes emu2 startup and file loading.
+
 ## Maintaining the port
 
-EDIT and [CP/M-86 EDIX](https://github.com/tsupplis/cpm86-ports/tree/main/edix)
+EDIT and [CP/M-86 EDIX](https://github.com/tsupplis/cpm86-ports/tree/main/prod/edix)
 build from independent local copies. When porting changes, compare `edcore.c`,
-`edcmd.c`, `editor.h` and `screen.h` byte for byte and run each editor’s tests.
+`edview.c`, `edcmd.c`, `editor.h`, `screen.h`, `tests/bench.c` and
+`tests/bench.py` byte for byte and run each editor’s tests.
 Keep DOS startup, help, file handling, BIOS console and platform settings local.
 
-- **Editing and undo.** Backspace at a line start selects the preceding break.
-  Undo records it with the caret, selection and dirty flag. `editorDelete`
-  allocates the joined row before removing the old rows. [edcmd.c](edcmd.c), [edcore.c](edcore.c)
-- **File transactions.** `openDocument` switches row tables after a complete load.
-  Open fingerprints bytes before newline conversion. Save fingerprints the
-  temporary copy and checks the renamed original before commit. Tests inject
-  rename failures and inspect recovery files. [docfile.c](docfile.c), [fsave.c](fsave.c), [test_emu2_save.py](tests/test_emu2_save.py)
+- **Editing and undo.** [edcore.c](edcore.c) owns the writable rows, caret,
+  selection, undo history and clipboard. Other modules borrow read-only data.
+  Repeated typing grows one line in 16-byte steps and retries with the exact
+  size if memory is tight. Splitting a line copies the shorter half. Undo restores a single typed byte in place. Restoring a
+  deleted selection can require memory and keeps its undo entry if allocation fails.
+- **File transactions.** [docfile.c](docfile.c) stages the rows and original disk
+  fingerprint before `installDocument` replaces the buffer. Save As adopts
+  the new name and updates the undo baseline only after [fsave.c](fsave.c)
+  installs the file. [testsave.c](tests/testsave.c) reopens the reported
+  recovery paths after injected rename failures.
+- **Commands.** [edit.c](edit.c) supplies the F1 page to [edcmd.c](edcmd.c).
+  The command loop handles prompts and overwrite consent. The file layer
+  verifies the destination name and observed disk version on each retry.
 - **Keyboard and display.** For XT selection bugs, inspect the scan code, ASCII
   byte and shift flags in `editorReadKey`. For wrap bugs, trace byte offsets
-  through `editorRefreshScreen` (one tab spans up to eight cells). For stale
+  through [edview.c](edview.c) in `editorRefreshScreen` (one tab spans up to eight cells). For stale
   highlighting, check the cached character and attribute in `screenLine`.
   [screen.c](screen.c), [screen.h](screen.h)

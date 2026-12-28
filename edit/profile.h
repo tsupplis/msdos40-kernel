@@ -11,5 +11,4 @@
 #define SEARCH_SELECTS_MATCH 0
 #define FIND_EXACT_LABEL "Find: "
 #define REPLACE_EXACT_LABEL "Replace all: "
-#define editorReadSearchKey editorReadKey
 #endif

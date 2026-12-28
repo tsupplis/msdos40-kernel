@@ -13,55 +13,126 @@
 
 #include "editor.h"
 
-/* The built-in F1 page must fit a 40-column, 25-row text mode. Keep the
- * footer on the last row. Closing Help returns to the calling prompt or
- * document. The separate /? path in main delegates to the DOS help viewer. */
-void editorHelp(void)
+static const char helpTitle[] = "EDIT Help";
+
+/* The DOS console also supports 40 columns. Keep one copy of each
+ * shared binding so the compact list and the grouped page agree. */
+static const char homeEnd[] = "Home / End      Line start / end";
+static const char goLine[] = "Ctrl-G          Go to line";
+static const char wordKeys[] = "Ctrl-Left/Right Previous / next word";
+static const char insertMode[] = "Ins / Ctrl-K    Insert / overwrite";
+static const char splitLine[] = "Enter           Split line";
+static const char deleteKeys[] = "Backspace / Del Delete left / at cursor";
+static const char clipboard[] = "Ctrl-C / X / V  Copy / cut / paste";
+static const char undoKey[] = "Ctrl-Z          Undo (five edits)";
+static const char findText[] = "Ctrl-F          Find";
+static const char browseHits[] = "  Arrows        Visit each match";
+static const char nextHit[] = "Ctrl-N / Ctrl-P Next / previous match";
+static const char replaceText[] = "Ctrl-R          Replace all";
+static const char reviewChanges[] = "Ctrl-W          Review each replacement";
+static const char toggleCase[] = "  Ctrl-S        Toggle case in pattern";
+static const char cancelSearch[] = "  Esc / Ctrl-Q  Cancel search or review";
+static const char openFile[] = "Ctrl-O          Open file";
+static const char saveFile[] = "Ctrl-S          Save";
+static const char saveAs[] = "Ctrl-A          Save as";
+static const char lineBreaks[] = "Lines wrap on screen; saves use CRLF.";
+static const char quitEditor[] = "Ctrl-Q          Quit (twice if unsaved)";
+
+/* Height counts document rows. Clear any unused rows and the status
+ * line, leaving the last application row for the return hint. */
+static void finishHelp(int row, int height)
 {
-    static const char *lines[] = {"EDIT Help",
-                                  "Up / Down       Move one display row",
-                                  "Home / End      Line start / end",
-                                  "PgUp / PgDn     Move one screen",
-                                  "Enter           Split line",
-                                  "Backspace / Del Delete left / at cursor",
-                                  "Shift+movement  Extend selection",
-                                  "Esc             Clear selection",
-                                  "Ctrl-C / Ctrl-X Copy / cut selection",
-                                  "Ctrl-V          Paste at cursor or",
-                                  "                over selection",
-                                  "Ctrl-Z          Undo (five edits)",
-                                  "Ctrl-F          Find exact text",
-                                  "Ctrl-Shift-F    Find ignoring case",
-                                  "  Arrows        Visit each match",
-                                  "  Enter / Esc   Accept / go back",
-                                  "F3 / Shift-F3   Next / previous match",
-                                  "Ctrl-R          Replace all",
-                                  "Ctrl-Shift-R    Replace ignoring case",
-                                  "Ctrl-O          Open file",
-                                  "Ctrl-S          Save",
-                                  "Ctrl-Shift-S    Save as",
-                                  "Ctrl-Q          Quit (twice if unsaved)",
-                                  "Lines wrap on screen; saves use CRLF."};
-    int row, key;
-    const char *line;
-    for (row = 0; row < E.height + 1; ++row) {
-        line =
-            (unsigned)row < sizeof(lines) / sizeof(lines[0]) ? lines[row] : (const char *)"";
-        screenLine(row, line, strlen(line), row == 0 ? 0x70 : 7, 0, 0);
-    }
-    line = "Esc or F1 to return";
-    screenLine(row, line, strlen(line), 0x70, 0, 0);
+    const char *hint = "Esc or F1 to return";
+    int key;
+
+    while (row <= height)
+        screenLine(row++, "", 0, 7, 0, 0);
+    screenLine(row, hint, strlen(hint), 0x70, 0, 0);
     screenCursor(row, 0);
     do {
         key = editorReadKey();
     } while (key != ESC_KEY && key != HELP_KEY);
 }
 
+static void compactHelp(int height)
+{
+    static const char *lines[] = {
+        "Up/Down  Wrapped row   PgUp/PgDn  Page",
+        homeEnd,
+        goLine,
+        wordKeys,
+        insertMode,
+        splitLine,
+        deleteKeys,
+        "Shift+move      Select, Esc clears",
+        clipboard,
+        undoKey,
+        findText,
+        browseHits,
+        nextHit,
+        replaceText,
+        reviewChanges,
+        "Ctrl-D / Ctrl-T Find/replace, any case",
+        toggleCase,
+        cancelSearch,
+        openFile,
+        saveFile,
+        saveAs,
+        quitEditor,
+        lineBreaks
+    };
+    unsigned i;
+
+    screenLine(0, helpTitle, strlen(helpTitle), 0x70, 0, 0);
+    for (i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i)
+        screenLine(i + 1, lines[i], strlen(lines[i]), 7, 0, 0);
+    finishHelp(i + 1, height);
+}
+
+static void wideHelp(int height)
+{
+    static const char *lines[][2] = {
+        {"MOVEMENT",                                  "FIND"},
+        {"Up / Down       Move by wrapped row",       findText},
+        {"Left / Right    Move by character",         "Ctrl-D          Find ignoring case"},
+        {"PgUp / PgDn     Page up / down",            nextHit},
+        {homeEnd,                                     browseHits},
+        {goLine,                                      "  Enter         Accept current match"},
+        {wordKeys,                                    toggleCase},
+        {"",                                          cancelSearch},
+        {"",                                          ""},
+        {"EDITING",                                   "REPLACE"},
+        {insertMode,                                  replaceText},
+        {splitLine,                                   "Ctrl-T          Replace all, any case"},
+        {deleteKeys,                                  reviewChanges},
+        {undoKey,                                     "  Y / N / A     Replace / skip / all"},
+        {"Tab             Insert a tab",              "  Esc / Ctrl-Q  Discard entire review"},
+        {"",                                          ""},
+        {"SELECTION",                                 "FILES AND HELP"},
+        {"Shift+move      Select text",               openFile},
+        {clipboard,                                   saveFile},
+        {"Esc             Clear selection",           saveAs},
+        {"",                                          quitEditor},
+        {lineBreaks,                                  "F1              Help"}
+    };
+    char line[81];
+    unsigned i;
+
+    /* Reserve one space before each column. Precision limits each cell
+     * to 39 bytes and screenLine clears the rest of the row. */
+    screenLine(0, helpTitle, strlen(helpTitle), 0x70, 0, 0);
+    for (i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+        sprintf(line, " %-39.39s %.39s", lines[i][0], lines[i][1]);
+        screenLine(i + 1, line, strlen(line), 7, 0, 0);
+    }
+    finishHelp(i + 1, height);
+}
 
 /* Load before taking over the screen so startup errors go to the console.
  * Once the screen is open, main owns cleanup after the command loop exits. */
 int main(int argc, char **argv)
 {
+    int height, width;
     int status;
     if (argc == 2 && !strcmp(argv[1], "/?")) {
         status = spawnlp(P_WAIT, "HELP.COM", "HELP", "EDIT", NULL);
@@ -78,11 +149,11 @@ int main(int argc, char **argv)
         fputs("EDIT: Cannot load complete text file.\n", stderr);
         return 1;
     }
-    if (!isatty(0) || !isatty(1) || !screenOpen(&E.height, &E.width)) {
+    if (!isatty(0) || !isatty(1) || !screenOpen(&height, &width)) {
         fputs("EDIT: PC text console required.\n", stderr);
         return 1;
     }
-    editorLoop();
+    editorLoop(width == 40 ? compactHelp : wideHelp, height, width);
     screenClose();
     return 0;
 }

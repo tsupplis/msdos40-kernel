@@ -98,8 +98,7 @@ void screenClose(void)
 }
 
 /* BIOS returns ASCII in the low byte and the scan code in the high byte.
- * Shift state is read separately because Ctrl-F and Ctrl-Shift-F, for
- * example, produce the same ASCII byte. Either Shift key counts. */
+ * Either Shift key extends movement into a selection. */
 int editorReadKey(void)
 {
     unsigned key = _bios_keybrd(_KEYBRD_READ);
@@ -107,14 +106,12 @@ int editorReadKey(void)
     int shifted = flags & 3;
     int ascii = key & 255, navigation;
 
+    /* Ctrl-Backspace has a character byte of 7Fh. Ignore that keystroke
+     * before it becomes document text. Keypad Delete uses scan 53h. */
+    if (key == 0x0e7f)
+        return 0;
     if (ascii == CTRL_KEY('Z'))
         return UNDO_KEY;
-    if (shifted && ascii == CTRL_KEY('S'))
-        return SAVE_AS;
-    if (shifted && ascii == CTRL_KEY('R'))
-        return REPLACE_FOLDED;
-    if (shifted && ascii == CTRL_KEY('F'))
-        return FIND_FOLDED;
     /* An XT can return a digit for Shift + keypad movement. With Num Lock
      * off, use its scan code to extend the selection. With Num Lock on,
      * a keypad digit is text. Scan codes 47h..51h locate the keypad. */
@@ -123,12 +120,16 @@ int editorReadKey(void)
     if (ascii && !(shifted && ascii >= '0' && ascii <= '9'))
         return ascii;
     switch (key >> 8) {
-    case 61:
-        return FIND_NEXT; /* F3 */
-    case 86:
-        return FIND_PREV; /* Shift-F3 */
     case 59:
         return HELP_KEY; /* F1 */
+    case 82:
+        return INSERT_KEY;
+    case 115: /* Ctrl-Left */
+        navigation = WORD_LEFT;
+        break;
+    case 116: /* Ctrl-Right */
+        navigation = WORD_RIGHT;
+        break;
     case 75:
         navigation = ARROW_LEFT;
         break;

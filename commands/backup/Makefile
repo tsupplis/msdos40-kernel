@@ -41,10 +41,9 @@ $(MSGS): backup.skl $(MAKEFILE_LIST) $(MSGDIR)/$(COUNTRY).msg $(MSGDIR)/$(COUNTR
 $(ASM_OBJS): %.obj: %.asm $(MSGS) $(ASM_INCS) $(MAKEFILE_LIST) $(SDKBIN)/masm.exe
 	$(MASM) -Mx -t -I. -I'$(call dospath,$(ASMINC))' '$<,$@;' </dev/null
 
-# backup is compiled without optimisation (-Od), as in the original build
 backup.obj: backup.c $(MSGS) $(C_INCS) $(MAKEFILE_LIST) \
         $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe)
-	$(CL) -c -AS -Od -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
+	$(CL) -c -AS -Os -Zp -I. -I'$(call dospath,$(INCLUDE))' -Fo$@ $< \
 	    -- $(SDK_C_ENV)
 
 backup.com: helptest.obj backup.obj $(ASM_OBJS) $(MAPPER)/mapper.lib \

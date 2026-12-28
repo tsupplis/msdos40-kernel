@@ -36,11 +36,6 @@ OFF				   Macro reg,val
 				   ENDIF
 				   ENDM
 
-ERRNZ				   Macro x
-				   IF	x    NE 0
-				   %out ERRNZ failed
-				   ENDIF
-				   ENDM
 					   ;---------------------------------------
 					   ; if we are installed, then define the
 					   ; base code segment of the sharer first
@@ -319,13 +314,13 @@ fnm14: add dx,ax			; (dx) = total length of this record
    mov	di,si
    add	di,mft_lptr
    stosw				; zero LCK pointer
-   ERRNZ mft_sptr-mft_lptr-2
+   .ERRNZ mft_sptr-mft_lptr-2
 ;	add	di,mft_sptr-mft_lptr-2
    stosw				; zero SFT pointer
    stosw				; zero SFT pointer
    inc	serial				; bump serial number
    mov	ax,serial
-   ERRNZ mft_serl-mft_sptr-4
+   .ERRNZ mft_serl-mft_sptr-4
 ;	ADD	di,mft_serl-mft_sptr-4
    stosw
 					;---------------------------------------
@@ -342,7 +337,7 @@ fnm14: add dx,ax			; (dx) = total length of this record
 					;---------------------------------------
    mov	cx,dx
    sub	cx,mft_name			; compute total size of name area
-   ERRNZ mft_name-mft_serl-2
+   .ERRNZ mft_name-mft_serl-2
 ;	add	di,mft_name-mft_serl-2	; (ES:DI) = target address
    mov	ax,si				; save name record offset
    pop	si
@@ -772,7 +767,7 @@ sle2: mov bp,dx
 					; This entry is harmless...
 					;    chain to the next one
 					;---------------------------------------
-   ERRNZ rlr_next
+   .ERRNZ rlr_next
 
 sle3: mov di,si 			; save addr of pointer to next
    mov	si,[di]

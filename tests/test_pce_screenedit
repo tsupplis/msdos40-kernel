@@ -99,17 +99,30 @@ with scratch(work) as tmp:
         assert 0x70 not in attrs[:23*80]
         key("F1")
         expect("Esc or F1 to return", anywhere=True)
+        # Compare cells independently so a clipped label or one-column
+        # fallback cannot pass by showing the same keywords elsewhere.
+        cells = (folder / "screen.bin").read_bytes()[::2]
+        left = [cells[i:i+40].strip() for i in range(80, 1920, 80)]
+        right = [cells[i+40:i+80].strip() for i in range(80, 1920, 80)]
+        for label in (b"MOVEMENT", b"EDITING", b"SELECTION",
+                      b"Backspace / Del Delete left / at cursor", b"Ctrl-Z          Undo (five edits)"):
+            assert label in left, (label, left)
+        for label in (b"FIND", b"REPLACE", b"FILES AND HELP", b"Ctrl-D          Find ignoring case",
+                      b"Ctrl-T          Replace all, any case", b"Y / N / A     Replace / skip / all"):
+            assert label in right, (label, right)
+        assert cells[1920:2000].rstrip() == b"Esc or F1 to return"
         key("F1")
         expect("Find: laste", anywhere=True)
         key("ESC")
-        key("+Ctrl +ShiftLeft")
-        key("f")
+        key("+Ctrl d -Ctrl")
         expect("Find (ignore case):", anywhere=True)
-        key("-ShiftLeft -Ctrl")
         type_text("laste")
         attrs = expect("Find (ignore case): laste", anywhere=True)
         assert attrs[:23*80].count(0x70) == 5  # CP437 byte 82h folds to E
-        key("ESC")
+        key("+Ctrl s -Ctrl")
+        attrs = expect("Find: laste", anywhere=True)
+        assert 0x70 not in attrs[:23*80]
+        key("+Ctrl q -Ctrl")
         expect("Ln 1/", anywhere=True)
         key("End")
         key("Backspace")
@@ -205,10 +218,8 @@ with scratch(work) as tmp:
         key("Return")
         expect("2 replacements.", anywhere=True)
         expect("filenewnew", anywhere=True)
-        key("+Ctrl +ShiftLeft")
-        key("r")
+        key("+Ctrl t -Ctrl")
         expect("Replace all (ignore case):", anywhere=True)
-        key("-ShiftLeft -Ctrl")
         type_text("newne")
         key("+ShiftLeft")
         key("w")
@@ -221,10 +232,8 @@ with scratch(work) as tmp:
         expect("filenewnew", anywhere=True)
         key("+Ctrl z -Ctrl")
         expect("Ln 3/3 Col 2", anywhere=True)
-        key("+Ctrl +ShiftLeft")
-        key("f")
+        key("+Ctrl d -Ctrl")
         expect("Find (ignore case):", anywhere=True)
-        key("-ShiftLeft -Ctrl")
         key("+ShiftLeft")
         key("n")
         key("-ShiftLeft")
@@ -243,10 +252,12 @@ with scratch(work) as tmp:
         rows = [cells[i:i+40].rstrip() for i in range(0, 960, 40)]
         assert b"Lines wrap on screen; saves use CRLF." in rows
         assert b"Ctrl-S          Save" in rows
-        assert b"Ctrl-Shift-S    Save as" in rows
+        assert b"Ctrl-A          Save as" in rows
         assert b"Ctrl-O          Open file" in rows
-        assert b"F3 / Shift-F3   Next / previous match" in rows
+        assert b"Ctrl-N / Ctrl-P Next / previous match" in rows
         assert b"  Arrows        Visit each match" in rows
+        for binding in (b"Ctrl-G", b"Ctrl-Left/Right", b"Ctrl-D / Ctrl-T", b"Ins / Ctrl-K", b"Ctrl-W"):
+            assert any(row.startswith(binding) for row in rows), (binding, rows)
         assert cells[960:979] == b"Esc or F1 to return"
         key("ESC")
         expect("narrow.txt", anywhere=True)
@@ -306,28 +317,86 @@ with scratch(work) as tmp:
         type_text("unix")
         key("Return")
         expect("one one", anywhere=True)
+        # Between two characters, an unbound key must neither insert 7Fh
+        # nor delete a neighbour. The final UNIX byte check covers Save.
+        key("Right")
+        expect("Ln 1/3 Col 2", anywhere=True)
+        key("+Ctrl Backspace -Ctrl")
+        key("+Ctrl e -Ctrl")
+        key("Right")
+        expect("Ln 1/3 Col 3", anywhere=True)
         key("+Ctrl z -Ctrl")
         expect("Nothing to undo.", anywhere=True)
+        key("Home")
+        expect("Ln 1/3 Col 1", anywhere=True)
+        # In 40 columns, the status and the entire confirmation prompt fit.
+        key("+Ctrl g -Ctrl")
+        expect("Go to line:", anywhere=True)
+        type_text("2")
+        key("Return")
+        expect("Ln 2/3 Col 1", anywhere=True)
+        key("+Ctrl Left -Ctrl")
+        expect("Ln 1/3 Col 5", anywhere=True)
+        key("+Ctrl Right -Ctrl")
+        expect("Ln 2/3 Col 1", anywhere=True)
+        key("Insert")
+        expect("EDIT OVR", anywhere=True)
+        key("x")
+        expect("xne", anywhere=True)
+        key("+Ctrl u -Ctrl")
+        key("Right")
+        expect("Ln 2/3 Col 3", anywhere=True)
+        key("+Ctrl z -Ctrl")
+        expect("Undone.", anywhere=True)
+        key("+Ctrl k -Ctrl")
+        expect("Insert mode.", anywhere=True)
+        key("+Ctrl w -Ctrl")
+        expect("Review (exact case):", anywhere=True)
+        type_text("one")
+        key("Return")
+        expect("With:", anywhere=True)
+        key("x")
+        key("Return")
+        question = "Y replace  N skip  A all  Esc cancel"
+        attrs = expect(question, anywhere=True)
+        assert attrs[:4] == bytes([0x70, 0x70, 0x70, 7])
+        key("n")
+        expect("Ln 1/3 Col 5", anywhere=True)
+        key("a")
+        expect("2 replacements.", anywhere=True)
+        expect("one x", anywhere=True)
+        key("+Ctrl z -Ctrl")
+        expect("one one", anywhere=True)
+        key("+Ctrl g -Ctrl")
+        expect("Go to line:", anywhere=True)
+        key("1")
+        key("Return")
+        expect("Ln 1/3 Col 1", anywhere=True)
         key("+Ctrl f -Ctrl")
         type_text("one")
         key("Right")
         expect("Ln 1/3 Col 5", anywhere=True)
-        key("Return")
-        key("F3")
-        expect("Ln 2/3 Col 1", anywhere=True)
-        key("F3")
+        key("+Ctrl q -Ctrl")
         expect("Ln 1/3 Col 1", anywhere=True)
-        key("+ShiftLeft F3 -ShiftLeft")
+        key("+Ctrl f -Ctrl")
+        type_text("one")
+        expect("Find: one", anywhere=True)
+        key("+Ctrl n -Ctrl")
+        expect("Ln 1/3 Col 5", anywhere=True)
+        key("Return")
+        key("+Ctrl n -Ctrl")
+        expect("Ln 2/3 Col 1", anywhere=True)
+        key("+Ctrl n -Ctrl")
+        expect("Ln 1/3 Col 1", anywhere=True)
+        key("+Ctrl p -Ctrl")
         expect("Ln 2/3 Col 1", anywhere=True)
         key("+Ctrl s -Ctrl")
         expect("Saved.", anywhere=True)
         key("+Ctrl s -Ctrl")
         expect("No changes.", anywhere=True)
         for confirm in ("ESC", "+Ctrl s -Ctrl"):
-            key("+Ctrl +ShiftLeft")
-            key("s")
+            key("+Ctrl a -Ctrl")
             expect("Save as:", anywhere=True)
-            key("-ShiftLeft -Ctrl")
             type_text("draft")
             key("Return")
             expect("File exists or changed.", anywhere=True)
@@ -370,7 +439,7 @@ with scratch(work) as tmp:
         key("x")
         key("+Ctrl z -Ctrl")
         expect("Undone.", anywhere=True)
-        key("+Ctrl +ShiftLeft s -ShiftLeft -Ctrl")
+        key("+Ctrl a -Ctrl")
         expect("Save as:", anywhere=True)
         type_text("wrapped")
         key("Return")

@@ -43,8 +43,10 @@ with scratch(root / "tests/work") as folder:
         assert p.returncode == 0 and b"EDIT PASS" in p.stdout, p
         assert target.read_bytes() == data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
 
-    for mode in (33, 34, 36, 37, 38, 39, 40, 41):
+    for mode in (33, 34, 36, 37, 38, 39, 40, 41, 42, 43, 44):
         target.unlink(missing_ok=True)
+        if mode == 44:
+            target.write_bytes(b"one_two,  a a\r\n\r\na a")
         if mode == 39:
             target.write_bytes(b"aa\na")
         if mode == 41:
@@ -53,8 +55,11 @@ with scratch(root / "tests/work") as folder:
             target.write_bytes(b"a\r\n" + b"a"*32766)
         if mode == 38:
             target.write_bytes(b"first\nlast")
-        if mode == 33:
+        if mode in (33, 42):
             target.write_bytes(b"first")
+        if mode == 42:
+            # A rejected load must not carry its Ctrl-Z into the active file.
+            (drive / "bad.txt").write_bytes(b"partial\r\nbad\x1atext")
         if mode == 34:
             target.write_bytes(b"a"*32000)
         p = run(testfile, str(mode))
@@ -63,6 +68,9 @@ with scratch(root / "tests/work") as folder:
             assert target.read_bytes() == b"\r\n"
         if mode == 34:
             assert target.read_bytes() == (b"\r\na\r\n"*50 + b"a"*31950)
+        if mode == 42:
+            assert target.read_bytes() == (drive / "copy.txt").read_bytes() == b"first"
+            assert not (drive / "new.txt").exists()
         assert not list(drive.glob("*.tmp"))
 
     for data in (b"a\0b", b"a\x1ab", b"x"*32767):

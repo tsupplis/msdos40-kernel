@@ -22,10 +22,15 @@ for mode in range(4):
                            capture_output=True, start_new_session=True, timeout=10)
         text = (p.stdout+p.stderr).decode('latin1')
         assert p.returncode == 0 and 'SAVE PASS' in text and 'FAIL:' not in text, text
+        assert set(wd.iterdir()) == {wd / 'BASE.DAT', drive}, (mode, list(wd.iterdir()))
         assert (wd / 'BASE.DAT').read_bytes() == b'DEFAULT DRIVE'
-        assert (drive / 'FS0000.TMP').read_bytes() == b'OCCUPIED'
-        contents = [f.read_bytes().rstrip(b'\0\x1a') for f in drive.iterdir()]
-        if mode:
-            assert b'OLD' in contents, (mode, contents)
-        assert b'NEW' in contents, (mode, contents)
+        # The guest checks each recovery path. Check the entire drive here
+        # without assuming how fs_create numbers the remaining siblings.
+        files = {f.name.upper(): f.read_bytes() for f in drive.iterdir()}
+        assert files.get('FS0000.TMP') == b'OCCUPIED', (mode, files)
+        destination = [b'NEW', b'OLD', b'OLD', None][mode]
+        assert files.get('BASE.DAT') == destination, (mode, files)
+        # Success consumes the edit. Every failure preserves both versions.
+        versions = [data for name, data in files.items() if name != 'FS0000.TMP']
+        assert sorted(versions) == ([b'NEW', b'OLD'] if mode else [b'NEW']), (mode, files)
 print('Replacement: success, rename failures, rollback failure and collision PASS')

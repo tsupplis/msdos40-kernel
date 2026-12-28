@@ -31,11 +31,6 @@ OFF				   Macro reg,val
 				   ENDIF
 				   ENDM
 
-ERRNZ				   Macro x
-				   IF	x NE 0
-				   %out ERRNZ failed
-				   ENDIF
-				   ENDM
 ; if we are installed, then define the base code segment of the sharer first
 
 				   IF	Installed
@@ -2115,7 +2110,7 @@ csl15:
    mov	si,dx				; (DS:SI) = next lock address
    JMP	SHORT csl1
 
-   ERRNZ rlr_next			; lock is not ours... follow chain
+   .ERRNZ rlr_next			; lock is not ours... follow chain
 csl2: mov bx,si
    mov	si,[si].rlr_next
    JMP	SHORT csl1
@@ -2309,7 +2304,7 @@ cuc9: push es
    mov	ah,al
    and	ah,access_mask			; (ah) = access bits
    and	al,sharing_mask 		; (al) = share bites
-   ERRNZ sharing_mask-0F0h
+   .ERRNZ sharing_mask-0F0h
    cmp	al,sharing_net_FCB
    jnz	csi1
    xor	al,al

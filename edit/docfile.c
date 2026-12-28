@@ -5,9 +5,22 @@
 #include <errno.h>
 #include <io.h>
 #include "fsave.h"
-#include "screen.h"
-
 #include "editor.h"
+
+/* Private disk state. Stage the input format and fingerprint alongside the
+ * new row table so a failed load cannot change how the old file is saved. */
+typedef struct {
+    file_stamp saved; /* original bytes before LF conversion, or size -1 if absent */
+    int eofmark;      /* preserve a final DOS Ctrl-Z */
+    int needs_crlf;   /* even a clean buffer may need newline conversion */
+} file_info;
+
+static file_info current;
+static char conflict[FS_NAME]; /* empty unless an overwrite awaits confirmation */
+
+int overwritePending(void) { return conflict[0] != 0; }
+
+void cancelOverwrite(void) { conflict[0] = 0; }
 
 int validName(const char *name)
 {
@@ -16,10 +29,10 @@ int validName(const char *name)
 
 static const char *ending(int eol) { return eol == 2 ? "\r\n" : "\n"; }
 
-static void countRow(file_stamp *stamp, const erow *row)
+static void countRow(file_stamp *stamp, const char *chars, int size, int eol)
 {
-    fs_count(stamp, row->chars, row->size);
-    fs_count(stamp, ending(row->eol), row->eol);
+    fs_count(stamp, chars, size);
+    fs_count(stamp, ending(eol), eol);
 }
 
 /* The diagnostic build substitutes a reader that injects a stream error. */
@@ -29,26 +42,25 @@ static void countRow(file_stamp *stamp, const erow *row)
 
 /* Read bytes in binary mode. Only a final Ctrl-Z is a DOS EOF marker.
  * Refuse embedded NUL/Ctrl-Z instead of offering a truncated file to save. */
-int editorOpen(char *filename, int allow_new)
+static int readDocument(row_table *doc, file_info *info, const char *filename, int allow_new)
 {
     FILE *fp;
     char *line = NULL, *p;
     unsigned cap = 0;
     int len = 0, c, ok = 1, eol;
-    strcpy(E.filename, filename);
-    E.saved.size = -1;
+    info->saved.size = -1;
     if (!*filename)
-        return editorInsertRow(0, "", 0, 0);
+        return editorInsertRow(doc, 0, "", 0, 0);
     fp = fopen(filename, "rb");
     if (!fp)
-        return allow_new && errno == ENOENT && editorInsertRow(0, "", 0, 0);
+        return allow_new && errno == ENOENT && editorInsertRow(doc, 0, "", 0, 0);
     if (isatty(fileno(fp))) {
         fclose(fp);
         return 0;
     }
     while ((c = READ_BYTE(fp)) != EOF) {
         if (c == 26) {
-            E.eofmark = 1;
+            info->eofmark = 1;
             ok = READ_BYTE(fp) == EOF;
             break;
         }
@@ -60,7 +72,8 @@ int editorOpen(char *filename, int allow_new)
             eol = len && line[len - 1] == '\r' ? 2 : 1;
             if (eol == 2)
                 len--;
-            if (len > MAX_LINE || !editorInsertRow(E.numrows, line ? line : "", len, eol)) {
+            if (len > MAX_LINE ||
+                !editorInsertRow(doc, doc->numrows, line ? line : "", len, eol)) {
                 ok = 0;
                 break;
             }
@@ -96,23 +109,44 @@ int editorOpen(char *filename, int allow_new)
     /* Always materialize the EOF row. Its zero-length ending distinguishes
      * a final newline followed by an empty row from an unterminated line. */
     if (ok)
-        ok = len <= MAX_LINE && editorInsertRow(E.numrows, line ? line : "", len, 0);
+        ok = len <= MAX_LINE && editorInsertRow(doc, doc->numrows, line ? line : "", len, 0);
     if (ok) {
         int i;
         /* Fingerprint disk bytes before normalizing rows for editing and saving. */
-        fs_reset(&E.saved);
-        for (i = 0; i < E.numrows; ++i) {
-            countRow(&E.saved, E.row + i);
-            if (E.row[i].eol == 1) {
-                E.row[i].eol = 2;
-                E.needs_crlf = 1;
+        fs_reset(&info->saved);
+        for (i = 0; i < doc->numrows; ++i) {
+            erow *r = doc->row + i;
+            countRow(&info->saved, r->chars, r->size, r->eol);
+            if (r->eol == 1) {
+                r->eol = 2;
+                info->needs_crlf = 1;
             }
         }
-        if (E.eofmark)
-            fs_count(&E.saved, "\032", 1);
+        if (info->eofmark)
+            fs_count(&info->saved, "\032", 1);
     }
     free(line);
     return ok;
+}
+
+/* Build a separate row table. Until installation even a partial read
+ * leaves the active document, cursor, layout and undo history intact. */
+int editorOpen(const char *filename, int allow_new)
+{
+    row_table doc;
+    file_info info;
+    cancelOverwrite();
+    if (*filename && !validName(filename))
+        return 0;
+    memset(&doc, 0, sizeof(doc));
+    memset(&info, 0, sizeof(info));
+    if (!readDocument(&doc, &info, filename, allow_new)) {
+        freeRows(&doc);
+        return 0;
+    }
+    installDocument(&doc, filename);
+    current = info;
+    return 1;
 }
 
 /* Recovery files are siblings of the document. Show their short names so
@@ -128,84 +162,111 @@ static const char *leaf(const char *path)
     return name;
 }
 
-
-
-/* The buffer becomes clean only after the temporary has been closed and
- * installed. Until then E.saved still describes the previous disk version. */
-int editorSave(void)
+/* Consume the open temporary stream. Count precisely the bytes sent to it,
+ * including the optional DOS EOF marker. A delayed close error is a failed
+ * write, so the caller may publish the temporary only on success. */
+static int writeDocument(FILE *fp, file_stamp *written)
 {
-    char temporary[FS_NAME];
+    int i, ok = 1;
+    line_view row;
+    fs_reset(written);
+    for (i = 0; i < editorRows() && ok; ++i) {
+        row = editorLine(i);
+        ok = fwrite(row.chars, 1, row.size, fp) == (unsigned)row.size;
+        if (ok && row.eol)
+            ok = fwrite(ending(row.eol), 1, row.eol, fp) == row.eol;
+        if (ok)
+            countRow(written, row.chars, row.size, row.eol);
+    }
+    if (ok && current.eofmark) {
+        ok = putc(26, fp) != EOF;
+        fs_count(written, "\032", 1);
+    }
+    if (ferror(fp))
+        ok = 0;
+    if (fclose(fp))
+        ok = 0;
+    return ok;
+}
+
+/* Save As expects an absent file on the first attempt. Only an immediate
+ * retry for the same name can authorize replacing the observed version. */
+static int saveFile(char *name, int save_as)
+{
+    static const file_stamp absent = {-1L, 0UL};
+    static file_stamp observed;
+    char temporary[FS_NAME], notice[80];
     file_stamp written;
-    /* A retry authorizes only the version seen at the conflict. Consume
-     * that authorization here so another disk change needs fresh consent. */
-    const file_stamp *expected = E.confirm_save ? &E.observed : &E.saved;
+    const file_stamp *expected = &current.saved;
     save_result result;
     FILE *fp;
-    int i, status, ok = 1;
-    erow *row;
-    E.confirm_save = 0;
-    if (!E.dirty && !E.needs_crlf && E.saved.size >= 0) {
-        strcpy(E.message, "No changes.");
+    int status;
+    if (save_as)
+        expected = &absent;
+    if (overwritePending() && !strcmp(name, conflict))
+        expected = &observed;
+    cancelOverwrite();
+    if (!validName(name))
+        return SAVE_OTHER_NAME;
+    if (!save_as && !editorState()->dirty && !current.needs_crlf && current.saved.size >= 0) {
+        editorMessage("No changes.");
         return 1;
     }
-    status = fs_writable(E.filename);
+    status = fs_writable(name);
     if (status == SAVE_OK) {
-        fp = fs_create(temporary, sizeof(temporary), E.filename);
+        fp = fs_create(temporary, sizeof(temporary), name);
         if (!fp)
             goto write_error;
-        fs_reset(&written);
-        for (i = 0; i < E.numrows && ok; ++i) {
-            row = &E.row[i];
-            ok = fwrite(row->chars, 1, row->size, fp) == (unsigned)row->size;
-            if (ok && row->eol)
-                ok = fwrite(ending(row->eol), 1, row->eol, fp) == row->eol;
-            countRow(&written, row);
-        }
-        if (E.eofmark) {
-            if (putc(26, fp) == EOF)
-                ok = 0;
-            fs_count(&written, "\032", 1);
-        }
-        if (ferror(fp))
-            ok = 0;
-        if (fclose(fp))
-            ok = 0;
-        if (!ok) {
+        if (!writeDocument(fp, &written)) {
             unlink(temporary);
             goto write_error;
         }
-        status = fs_commit(temporary, E.filename, expected, &result);
+        status = fs_commit(temporary, name, expected, &result);
         if (status == SAVE_OK) {
-            E.saved = written;
-            E.needs_crlf = 0;
-            E.dirty = 0;
+            /* The new name, disk stamp and undo baseline become current
+             * together, only after the replacement has been installed. */
+            current.saved = written;
+            current.needs_crlf = 0;
+            markSaved(name);
             if (result.backup[0])
-                sprintf(E.message, "Saved. Previous: %s", leaf(result.backup));
+                sprintf(notice, "Saved. Previous: %s", leaf(result.backup));
             else
-                strcpy(E.message, "Saved.");
+                strcpy(notice, "Saved.");
+            editorMessage(notice);
             return 1;
         }
         if (status == SAVE_ERROR || unlink(temporary)) {
             if (result.backup[0])
-                sprintf(E.message, "Old:%s Edited:%s", leaf(result.backup), leaf(temporary));
+                sprintf(notice, "Old:%s Edited:%s", leaf(result.backup), leaf(temporary));
             else
-                sprintf(E.message, "Save failed. Edited copy: %s", leaf(temporary));
+                sprintf(notice, "Save failed. Edited copy: %s", leaf(temporary));
+            editorMessage(notice);
             return 0;
         }
         if (status == SAVE_CHANGED) {
-            E.observed = result.observed;
-            E.confirm_save = 1;
-            strcpy(E.message, "File exists or changed.");
+            strcpy(conflict, name);
+            observed = result.observed;
+            editorMessage("File exists or changed.");
             return 0;
         }
     }
     if (status == SAVE_NO_PATH)
         return SAVE_OTHER_NAME;
     if (status == SAVE_PROTECTED) {
-        strcpy(E.message, "Save failed. Destination is protected.");
+        editorMessage("Save failed. Destination is protected.");
         return 0;
     }
 write_error:
-    strcpy(E.message, "Save failed. Check space and directory permissions.");
+    editorMessage("Save failed. Check space and directory permissions.");
     return 0;
 }
+
+int editorSave(void)
+{
+    /* MSC's attribute query takes a writable pathname. */
+    char name[FS_NAME];
+    strcpy(name, editorState()->filename);
+    return saveFile(name, 0);
+}
+
+int editorSaveAs(char *name) { return saveFile(name, 1); }
