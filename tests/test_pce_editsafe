@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Interrupt EDIT saves with Ctrl-C and a write-protected disk."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+from common.pcecfg import scratch, work_dir
+from common.console import console
+
+root = Path(__file__).resolve().parents[1]
+line = b"line of text here\r\n"
+
+
+def check(readonly):
+    with scratch(work_dir()) as tmp:
+        folder = Path(tmp)
+
+        def run(*args):
+            subprocess.run(args, cwd=folder, check=True)
+
+        image = folder / "boot.img"
+        shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), image)
+        if subprocess.check_output(["mtype", "-i", image, "::EDIT.EXE"]) != (root / "edit/edit.exe").read_bytes():
+            raise AssertionError("stale EDIT on test image")
+        original = line * (5 if readonly else 6000)
+        (folder / "t.txt").write_bytes(original)
+        run("mformat", "-C", "-f", "1440", "-i", "b.img", "::")
+        run("mcopy", "-i", "b.img", "t.txt", "::T.TXT")
+        (folder / "auto.bat").write_bytes(b"@echo off\r\nprompt Q$G\r\nbreak on\r\n"
+                                          b"edit B:\\T.TXT\r\nbreak\r\n")
+        run("mcopy", "-o", "-i", image, "auto.bat", "::AUTOEXEC.BAT")
+        with console(folder, readonly_b=readonly) as guest:
+            guest.expect("Ctrl-S Save", anywhere=True)
+            guest.key("x")
+            guest.expect("T.TXT *", anywhere=True)
+            guest.key("+Ctrl s -Ctrl")
+            if readonly:
+                guest.expect("Save failed.", anywhere=True)
+                text = (folder / "screen.bin").read_bytes()[::2]
+                assert text[:80].rstrip() == b"xline of text here", text[:80]
+                assert text[80:160].rstrip() == b"line of text here", text[80:160]
+                guest.key("+Ctrl q -Ctrl")
+                guest.expect("Unsaved changes", anywhere=True)
+            else:
+                # Queue a Ctrl-C about every megacycle across the whole save.
+                for _ in range(14):
+                    guest.key("+Ctrl c -Ctrl")
+                    guest.send("c 1000000")
+                guest.expect("Select text", anywhere=True)
+                text = (folder / "screen.bin").read_bytes()[::2]
+                assert b"T.TXT  Ln 1/6001 Col 2" in text, text[-160:]
+            guest.key("+Ctrl q -Ctrl")
+            guest.expect("BREAK is on", anywhere=True)
+        disk = folder / "b.img"
+        saved = subprocess.check_output(["mtype", "-i", disk, "::T.TXT"])
+        assert saved == (original if readonly else b"x" + original)
+        assert b".TMP" not in subprocess.check_output(["mdir", "-b", "-i", disk, "::"]).upper()
+
+
+check(False)
+print("PASS Ctrl-C with BREAK ON during a complete save, BREAK restored")
+check(True)
+print("PASS write-protected save kept the screen, the edits and the original")

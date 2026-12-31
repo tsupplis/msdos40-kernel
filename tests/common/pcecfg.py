@@ -42,7 +42,7 @@ def work_dir():
     return work
 
 
-def write_config(folder, *hard_disks, readonly_boot=False, at_kib=None, speed=16, boot_drive=0,
+def write_config(folder, *hard_disks, readonly_boot=False, readonly_b=False, at_kib=None, speed=16, boot_drive=0,
                  geometry=None):
     folder = Path(folder).resolve()
     boot = folder / "boot.img"
@@ -59,6 +59,9 @@ def write_config(folder, *hard_disks, readonly_boot=False, at_kib=None, speed=16
         raise ValueError("expected exactly one drive A in the test configuration")
     for old, new in [('"rom"', f'"{root}/rom"'), ('"fd1.img"', f'"{folder}/b.img"')]:
         config = config.replace(old, new)
+    if readonly_b:
+        disk_b = f'"{folder}/b.img"'
+        config = config.replace(disk_b, disk_b + "\n readonly = 1")
     for name in ("ser1.out", "par1.out", "par2.out"):
         config = config.replace("file=" + name, f"file={folder / name}")
     for drive, hard_disk in enumerate(hard_disks, 0x80):

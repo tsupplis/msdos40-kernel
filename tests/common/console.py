@@ -64,6 +64,19 @@ class Monitor:
             raise RuntimeError(f"Incomplete PCE screen ({len(cells)} bytes)")
         return cells
 
+    def cursor(self, cycles=2000):
+        """Run briefly, then return the BIOS cursor column, row and shape of page 0."""
+        marker = self.folder / "shape.bin"
+        marker.unlink(missing_ok=True)
+        self.send(f'c {cycles}\nsave "shape.bin" bin 40:50 12')
+        deadline = time.monotonic() + 10
+        while not marker.exists() or marker.stat().st_size != 18:
+            if self.proc.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("No cursor state from the monitor")
+            time.sleep(.001)
+        data = marker.read_bytes()
+        return data[0], data[1], int.from_bytes(data[16:18], "little")
+
     def expect(self, suffix, anywhere=False):
         deadline = time.monotonic() + 30
         screen = ""

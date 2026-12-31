@@ -60,6 +60,7 @@ for mode, programs in (("blocks", "UMBS.SYS"), ("discovery", "UMBS.SYS"),
         "emu2 mtype nasm")
 add("test_pce_install", None, "console.py selren.asm xmshma.asm result.asm", "mdir mformat mtype nasm")
 add("test_pce_debug", "DEBUG.COM", "dbgtail.asm dbgrderr.asm", "mattrib mdir mformat mmd mtype nasm")
+add("test_pce_editsafe", "EDIT.EXE", "console.py", "mdir mformat mtype")
 add("test_pce_screenedit", "EDIT.EXE", "console.py", "mattrib mdir mformat mtype")
 add("test_pce_gwbasic.ega", "GWBASIC.EXE", "run_pce gwvideo.bas", "mtype")
 add("test_pce_gwbasic.vga", "GWBASIC.EXE SHARE.EXE",

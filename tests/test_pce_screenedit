@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import time
 
 from common.pcecfg import scratch, work_dir
 from common.console import console
@@ -32,9 +33,12 @@ with scratch(work) as tmp:
     run("mattrib", "-i", "b.img", "+r", "::LOCKED.TXT")
     (folder / "fill.bin").write_bytes(bytes(960000))
     run("mcopy", "-i", "b.img", "fill.bin", "::FILL.BIN")
-    (folder / "auto.bat").write_bytes(b"@echo off\r\nprompt Q$G\r\nedit B:\\source.txt\r\nedit B:\\full.txt\r\nedit B:\\locked.txt\r\nedit B:\\new.txt\r\nmode co40\r\nedit B:\\narrow.txt\r\nedit B:\\wide\r\nmode co80\r\nb:\r\na:\\edit\r\na:\\edit missing\\note.txt\r\nren fs0000.tmp result.txt\r\necho DONE\r\n")
+    (folder / "auto.bat").write_bytes(b"@echo off\r\nprompt Q$G\r\nedit B:\\lines.txt\r\nedit B:\\source.txt\r\nedit B:\\full.txt\r\nedit B:\\locked.txt\r\nedit B:\\new.txt\r\nmode co40\r\nedit B:\\narrow.txt\r\nedit B:\\.\\.\\.\\.\\.\\wide\r\nmode co80\r\nb:\r\na:\\edit\r\na:\\edit missing\\note.txt\r\nren fs0000.tmp result.txt\r\necho DONE\r\n")
     run("mcopy", "-o", "-i", image, "auto.bat", "::AUTOEXEC.BAT")
     (folder / "unix").write_bytes(b"one one\none\r\nlast\x1a")
+    lines = [f"line {i} " + chr(65 + i % 26) * (i % 50) for i in range(60)]
+    (folder / "lines.txt").write_bytes("\r\n".join(lines).encode())
+    run("mcopy", "-i", "b.img", "lines.txt", "::LINES.TXT")
     (folder / "bad").write_bytes(b"binary\0")
     (folder / "wide").write_bytes(b"a"*160 + b"Z\r\n\t" + b"b"*78 + b"Q\r\n" +
                                   b"a"*80 + b"\tR\r\n" + b"p"*2400 + b"\r\nedge")
@@ -61,8 +65,92 @@ with scratch(work) as tmp:
                 expect("Find: " + query)
             expect("Ln 1802/1803 Col 1", anywhere=True)
 
+        # The BIOS scrolls the text by one row at either edge. Compare whole
+        # screens, with and without a selection reaching the exposed row.
+        def expect_lines(top, caret, text=lines):
+            attrs = expect(f"Ln {caret + 1}/{len(text)} Col 1", anywhere=True)
+            cells = (folder / "screen.bin").read_bytes()[::2]
+            shown = [cells[i:i+80].decode().rstrip() for i in range(0, 1840, 80)]
+            assert shown == [line.rstrip() for line in text[top:top+23]], (top, shown)
+            return [attrs[i:i+80].count(0x70) for i in range(0, 1840, 80)]
+
+        expect("Ctrl-S Save", anywhere=True)
+        for row in range(1, 28):
+            key("Down")
+            assert not any(expect_lines(max(0, row - 22), row))
+        for row in range(26, 1, -1):
+            key("Up")
+            assert not any(expect_lines(min(5, row), row))
+        caret = 2
+        # A new or removed line moves only the rows below the caret.
+        for row in (2, 12, 24):
+            while caret < row:
+                key("Down")
+                caret += 1
+                expect_lines(2, caret)
+            longer = lines[:row] + [""] + lines[row:]
+            top = 3 if row == 24 else 2  # Enter in the last row also scrolls
+            key("Return")
+            expect_lines(top, row + 1, longer)
+            key("Backspace")
+            expect_lines(top, row)
+            key("+Ctrl z -Ctrl")
+            expect_lines(top, row + 1, longer)
+            key("+Ctrl z -Ctrl")
+            expect_lines(top, row)
+        for row in range(23, 1, -1):
+            key("Up")
+            expect_lines(min(3, row), row)
+            if row == 12:
+                # Enter in column 1 moves the line as it is. It must stay
+                # visible all the time instead of being erased and rewritten.
+                guest.send("key Return\nc 5000")
+                for _ in range(400):
+                    cells = guest.capture(time.monotonic() + 30, 5000)[::2]
+                    assert lines[row].encode() in cells, "a moved line was erased"
+                    if f"Ln {row + 2}/61".encode() in cells:
+                        break
+                expect(f"Ln {row + 2}/61 Col 1", anywhere=True)
+                key("+Ctrl z -Ctrl")
+                expect_lines(3, row)
+        for row in range(1, -1, -1):
+            key("+Shift Up -Shift")
+            marked = expect_lines(row, row)
+        assert marked[:3] == [80, 80, 0], marked
+        key("Down")
+        expect_lines(0, 1)
+        # Painting waits while keys are ready. A burst shows few of its steps
+        # and ends on the right screen, both within the page and across it.
+        for burst, caret, top in (("Down", 15, 0), ("Down", 29, 7), ("Up", 15, 7), ("Up", 1, 1)):
+            for _ in range(14):
+                guest.send(f"key {burst}\nc 5000")
+            seen = set()
+            for _ in range(400):
+                text_row = guest.capture(time.monotonic() + 30, 20000)[2*80*23:2*80*24:2]
+                seen.add(text_row.split(b"Ln ")[1].split(b"/")[0])
+                if seen and f"Ln {caret + 1}/".encode() in text_row:
+                    break
+            expect_lines(top, caret)
+            assert len(seen) < 10, ("every step of a burst was painted", burst, seen)
+        key("+Ctrl q -Ctrl")
+        expect("Unsaved changes", anywhere=True)  # undone edits still count
+        key("+Ctrl q -Ctrl")
+        expect("B:\\source.txt", anywhere=True)
         expect("Ctrl-S Save", anywhere=True)
         expect("hello   world", anywhere=True)
+        # BIOS output drags the cursor along. It must be hidden until the
+        # frame is complete, then come back with its original shape.
+        first = guest.cursor()
+        for name, ready in (("F1", "Esc or F1 to return"), ("ESC", "hello   world")):
+            before = guest.cursor()
+            key(name)
+            states = [guest.cursor() for _ in range(150)]
+            expect(ready, anywhere=True)
+            after = guest.cursor()
+            moving = [state for state in states if state[:2] not in (before[:2], after[:2])]
+            assert len(moving) > 5, "no sample taken during the repaint"
+            assert all(shape & 0x2000 for _, _, shape in moving), ("visible cursor motion", moving)
+            assert after[2] == first[2] and not after[2] & 0x2000, (first, after)
         # "needle" moves the preview to line 1802. The final byte misses.
         find_needle()
         key("z")
@@ -269,7 +357,13 @@ with scratch(work) as tmp:
         type_text("xyz")
         expect("Find: " + "a" * 30 + "xyz", anywhere=True)
         key("ESC")
-        type_text("abcdef")
+        type_text("run")
+        expect("Col 4", anywhere=True)
+        key("+Ctrl z -Ctrl")  # one entry for uninterrupted typing
+        expect("Col 1", anywhere=True)
+        for ch in "abcdef":
+            key("End")  # caret keys separate the undo entries
+            type_text(ch)
         for col in range(6, 1, -1):
             key("+Ctrl z -Ctrl")
             expect(f"Col {col}", anywhere=True)
@@ -281,7 +375,10 @@ with scratch(work) as tmp:
         key("+Ctrl z -Ctrl")
         expect("Undone.", anywhere=True)
         key("+Ctrl q -Ctrl")
-        expect("EDIT B:\\wide", anywhere=True)
+        expect("Unsaved changes", anywhere=True)
+        key("+Ctrl q -Ctrl")
+        # A long path loses its start, never the filename.
+        expect("EDIT ...." + "\\."*3 + "\\wide", anywhere=True)
         key("Down")
         expect("Col 41", anywhere=True)
         cells = (folder / "screen.bin").read_bytes()[::2]
@@ -309,13 +406,15 @@ with scratch(work) as tmp:
         key("Return")
         expect("Discard changes", anywhere=True)
         key("y")
-        expect("Cannot load complete", anywhere=True)
+        expect("Not a text file.", anywhere=True)
         key("+Ctrl z -Ctrl")
         expect("Undone.", anywhere=True)
         key("+Ctrl o -Ctrl")
         expect("Open:", anywhere=True)
         type_text("unix")
         key("Return")
+        expect("Discard changes", anywhere=True)
+        key("y")
         expect("one one", anywhere=True)
         # Between two characters, an unbound key must neither insert 7Fh
         # nor delete a neighbour. The final UNIX byte check covers Save.
@@ -399,7 +498,7 @@ with scratch(work) as tmp:
             expect("Save as:", anywhere=True)
             type_text("draft")
             key("Return")
-            expect("File exists or changed.", anywhere=True)
+            expect("File exists.", anywhere=True)
             key(confirm)
             expect("Save cancelled." if confirm == "ESC" else "Saved.", anywhere=True)
             expect("EDIT unix" if confirm == "ESC" else "EDIT draft", anywhere=True)
@@ -476,7 +575,7 @@ with scratch(work) as tmp:
     assert subprocess.check_output(["mtype", "-i", folder / "b.img", "::FULL.TXT"]) == fullcase
     assert subprocess.check_output(["mtype", "-i", folder / "b.img", "::NEW.TXT"]) == b"xnew\r\nfilenew\r\nz"
     assert subprocess.check_output(["mtype", "-i", folder / "b.img", "::NARROW.TXT"]) == b"a"
-    print("PASS five-level Ctrl-Z, clipboard edits and undo to saved state")
+    print("PASS five-level Ctrl-Z, clipboard edits and undo after save")
     print("PASS shifted selection, copy/cut/paste, replacement and both search modes")
     assert subprocess.check_output(["mtype", "-i", folder / "b.img", "::LOCKED.TXT"]) == b"protected"
     assert subprocess.check_output(["mtype", "-i", folder / "b.img", "::RESULT.TXT"]) == b"kept"

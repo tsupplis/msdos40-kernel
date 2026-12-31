@@ -11,7 +11,7 @@ sys 1 DOSHELP.HLP doshelp/doshelp.hlp DOS
 sys 1 CONFIG.SYS media/config.sys DOS
 sys 1 AUTOEXEC.BAT media/autoexec.bat DOS
 sys 1 EDIT.EXE edit/edit.exe
-sys 1 APPEND.EXE commands/append/append.exe
+sys 4 APPEND.EXE commands/append/append.exe
 sys 1 ASSIGN.COM commands/assign/assign.com
 sys 1 ATTRIB.EXE commands/attrib/attrib.exe
 sys 1 BACKUP.COM commands/backup/backup.com
