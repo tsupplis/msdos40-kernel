@@ -1008,6 +1008,9 @@ DSEG	SEGMENT PUBLIC 'DATASG'		;Start the data segment
 ;
 PUBLIC  DoubleMath
 DoubleMath db ?                 ; /D at interpreter startup
+PUBLIC  HaveNpx,NpxWork
+HaveNpx db ?                    ; 1 when startup found an 8087
+NpxWork dw 2 dup(?)             ; MATH87: caller's control word, then status
 PUBLIC	IOJUMP
 IOJUMP	LABEL WORD
 	DB	2 DUP(?)

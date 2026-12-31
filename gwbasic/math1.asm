@@ -4203,6 +4203,10 @@ $DDIV:
 				;LODW, LODW, and LODW which follow.
 	ADD	AH,LOW 128D	;Put bias back
 	PUSH	AX		;SAVE sign and exponent
+        cmp HaveNpx,0
+        je DDIVSW
+        jmp Div87
+DDIVSW:
 	LODSB			;Load up dividend
 	MOV	CH,AL
 	XOR	CL,CL
@@ -4343,6 +4347,7 @@ DNRMCHK:
 	RCL	CX,1
 	RCL	BX,1
 	RCL	DI,1
+DUNDCHK:			;Div87 enters with a normalized quotient
 	OR	AH,AH
 	JNZ	DDRND
 	JMP	$DZERO

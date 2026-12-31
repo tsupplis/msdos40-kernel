@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Check double multiply and divide in PCE with and without an 8087.
+
+Both runs must match the exact results of common/gwmbf.py and each other,
+and produce the same /D function results. The 8087 run must also be faster,
+which shows that the 8087 was used.
+"""
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from common import gwmbf
+from common.gwbasic import dos_text
+from common.pcecfg import scratch
+
+root = Path(__file__).resolve().parents[1]
+CASES = 1500
+
+
+def run(folder, name, npx):
+    """Boot once. Return the result records, function report and 4.77 MHz milliseconds."""
+    work = folder / name
+    config = folder / (name + ".cfg")
+    base = Path(os.environ.get("PCE_TEST_CONFIG", root / "tests/common/msdos-high.cfg")).read_text()
+    speed = int(re.search(r"(?m)^\s*speed = (\d+)$", base)[1])
+    config.write_text(base + ('\nnpx {\n\tmodel = "8087"\n\ttiming = 1\n}\n' if npx else ""))
+    subprocess.run([root / "tests/run_tests", folder / "check.bat"], cwd=root, check=True,
+                   env=dict(os.environ, IMG=str(folder / "source.img"), PCE_TEST_WORK=str(work),
+                            PCE_TEST_CONFIG=str(config)))
+    def read(file):
+        return subprocess.check_output(["mtype", "-i", work / "b.img", "::" + file])
+    times = [float(value.replace(b"D", b"E")) * speed * 1000
+             for value in read("TIME.TXT").partition(b"\x1a")[0].split()]
+    return read("RES.DAT"), read("REPORT.OUT"), times
+
+
+with scratch() as tmp:
+    folder = Path(tmp)
+    image = folder / "source.img"
+    shutil.copyfile(os.environ.get("IMG", root / "media/msdos40-1440.img"), image)
+    pairs = gwmbf.operands(CASES)
+    (folder / "ops.dat").write_bytes(b"".join(a + b for a, b in pairs))
+    (folder / "gwdarith.bas").write_bytes(dos_text(root / "tests/common/gwdarith.bas"))
+    (folder / "gwdmath.bas").write_bytes(dos_text(root / "tests/common/gwdmath.bas"))
+    for file in (root / "gwbasic/gwbasic.exe", folder / "ops.dat", folder / "gwdarith.bas",
+                 folder / "gwdmath.bas"):
+        subprocess.run(["mcopy", "-o", "-i", image, file, "::"], check=True)
+    (folder / "check.bat").write_text("REM @seconds 120\nb:\ncopy a:ops.dat b: >nul\n"
+                                      "a:gwbasic a:gwdarith.bas /D\na:gwbasic a:gwdmath.bas /D\n")
+    software, functions, slow = run(folder, "software", False)
+    hardware, npx_functions, fast = run(folder, "npx", True)
+    gwmbf.check("software", pairs, software)
+    gwmbf.check("8087", pairs, hardware)
+    if hardware != software:
+        raise SystemExit("8087 and software results differ")
+    print(f"PASS {2 * CASES} double multiply and divide results exact and identical with and without an 8087")
+    if not functions.rstrip(b"\x1a").endswith(b"DONE\r\n") or npx_functions != functions:
+        raise SystemExit(f"/D function results differ:\n{functions!r}\n{npx_functions!r}")
+    print("PASS /D function results and errors identical with and without an 8087")
+    # PCE times the 8087 register operations only, so its gain is an upper bound.
+    names = "multiply", "divide", "SQR", "SIN", "ATN", "LOG", "EXP"
+    for name, before, after in zip(names, slow[1:], fast[1:]):
+        before, after = before - slow[0], after - fast[0]
+        if not after < 0.8 * before:
+            raise SystemExit(f"8087 {name}: {after:.2f} ms, software {before:.2f} ms")
+        print(f"PASS 8087 {name} {before / after:.1f} times faster at 4.77 MHz "
+              f"({before:.2f} ms to {after:.2f} ms)")

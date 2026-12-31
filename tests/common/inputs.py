@@ -115,6 +115,7 @@ for mode in ("low", "high"):
 add("test_pce_edit.high", "", f"console.py editbuf.asm win386.asm {hma} {himem}", "emu2 mtype nasm")
 add("test_pce_gwaudit.share", "GWBASIC.EXE SHARE.EXE", audit + " run_pce", "mdir mmd mtype")
 add("test_pce_gwega", "GWBASIC.EXE", "run_pce gwbasic/gwbasic.ref gw64k.bas gwvga.bas", "mtype")
+add("test_pce_gwnpx", "GWBASIC.EXE", "run_pce gwbasic.py gwmbf.py gwdarith.bas gwdmath.bas", "mtype")
 
 
 def batch(case, programs="", fixtures="", tools=""):
@@ -216,7 +217,7 @@ def inputs(job):
         if job == "gwbasic":
             yield from files("gwbasic/examples/*.bin", "gwbasic/examples/*.bas", "gwbasic/gwbasic.ref")
             yield from map(fixture, basic.split())
-            yield "tests/common/gwpath.bas"
+            yield from map(fixture, "gwpath.bas gwmbf.py gwdarith.bas".split())
         return
 
     programs, fixtures, tools = jobs[job]

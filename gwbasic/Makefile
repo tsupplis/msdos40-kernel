@@ -21,7 +21,7 @@ $(filter-out coords.obj dosenv.obj dosshell.obj oemcom.obj,$(OBJS)): oem.h
 gwdata.obj gweval.obj gwlist.obj gwmain.obj: bintrp.h
 ibmres.obj: ibmres.h
 giocom.obj oemcom.obj: comdcb.h
-math.obj: math1.asm math2.asm
+math.obj: math1.asm math87.asm math2.asm
 
 gwdata.obj dskcom.obj fiveo.obj gio86.obj giocom.obj giocon.obj giodsk.obj \
   giokyb.obj giolpt.obj gioscn.obj giotbl.obj gweval.obj gwlist.obj gwmain.obj \

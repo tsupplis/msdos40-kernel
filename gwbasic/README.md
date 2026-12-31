@@ -95,6 +95,8 @@ BASIC pushes argument offsets from left to right. After `PUSH BP` and `MOV BP,SP
 
 At ordinary startup, BASIC keeps up to 64 KiB from its final data segment and returns surplus memory to DOS for `SHELL`. The second operand of `/M` overrides this paragraph count. Both `SHELL "command"` and interactive `SHELL` run the command processor named by COMSPEC. Type `EXIT` to return from the interactive shell. `ENVIRON "name=value"` updates the process environment inherited by children. An empty value removes the variable.
 
+With an 8087 installed, double-precision multiplication and division use it, including inside the `/D` functions. Results are identical with and without the coprocessor. Single precision and double addition stay in software. BASIC preserves the 8087 control word and needs two free 8087 stack registers, so machine-code routines must leave them free on return. The [PCE comparison](../tests/test_pce_gwnpx) measured these operations 1.4 to 1.9 times faster at 4.77 MHz. PCE times only the 8087 register operations, so the gain on hardware is lower.
+
 Redirected startup preserves the existing display. For example, `GWBASIC DEMO.BAS >RESULT.TXT` sends ordinary `PRINT` output to the DOS handle. A short write raises BASIC error 61 (disk full), and other write failures raise error 57. Unhandled write errors go to standard error.
 
 Use `GWBASIC /NOB <COMMANDS.TXT` to execute commands from a DOS text file. `INPUT`, `LINE INPUT` and `INPUT$` also read redirected stdin. End of file at the command prompt returns to DOS. A program that requests more input at EOF can trap BASIC error 62.

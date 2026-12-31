@@ -186,8 +186,21 @@ DSEG	SEGMENT PUBLIC 'DATASG'
         extrn BlockParas:word,BlockGiven:byte
         extrn StaticFiles:byte,FileCount:word,RecordSize:word
         extrn DoubleMath:byte
+        extrn HaveNpx:byte,NpxWork:word
 DSEG	ENDS
         mov DoubleMath,0
+; FNINIT sets the high control byte to 3. Without an 8087 nothing is stored.
+        mov NpxWork,0
+        fninit
+        fnstcw NpxWork
+        mov cx,20               ; a real 8087 stores after the CPU has moved on
+        loop $
+        cmp byte ptr NpxWork+1,3
+        mov al,0
+        jne NpxProbed
+        inc ax
+NpxProbed:
+        mov HaveNpx,al
         mov byte ptr cs:[80h],0
 	MOV	BX,CPMMEM	;Load bytes free within segment
 ;For DYNCOM, CPMMEM holds the last segment addr of the system(i.e. CPMMEM=2)

@@ -11,6 +11,7 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "tests"))
+from common import gwmbf
 from common.work import scratch
 from common.gwbasic import check_shared, check_smoke, check_text, dos_text, prepare
 
@@ -129,6 +130,13 @@ with scratch(root / "gwbasic/tests/work") as tmp:
         check_text((guest / "matrix.out").read_bytes(), b"OK\r\n")
         check_shared(lambda name: (guest / name).read_bytes())
         print(f"PASS shared MBASIC cases with {interpreter.name}")
+        pairs = gwmbf.operands(3000)
+        (guest / "ops.dat").write_bytes(b"".join(a + b for a, b in pairs))
+        (guest / "gwdarith.bas").write_bytes(dos_text(root / "tests/common/gwdarith.bas"))
+        subprocess.run([emu, "basic.exe", "gwdarith.bas"], cwd=guest, env=guest_env,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True, timeout=60)
+        gwmbf.check(interpreter.name, pairs, (guest / "res.dat").read_bytes())
+        print(f"PASS {interpreter.name} double multiply and divide round exactly")
     result = (folder / "result.txt").read_bytes()
     # A final line without CR/LF still executes. Ctrl-Z ends DOS text input.
     batch_cases = [
