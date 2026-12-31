@@ -11,4 +11,6 @@
 #define SEARCH_SELECTS_MATCH 0
 #define FIND_EXACT_LABEL "Find: "
 #define REPLACE_EXACT_LABEL "Replace all: "
+#define RETRY_NAME_LABEL "Path not found. Save as: "
+#define TEXT_AFTER_EOF 0 /* refuse a file with bytes after Ctrl-Z */
 #endif

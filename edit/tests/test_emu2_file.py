@@ -1,6 +1,7 @@
 """Exercise the DOS executable and the allocation/I/O failure build under emu2."""
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -25,59 +26,58 @@ with scratch(root / "tests/work") as folder:
         return subprocess.run([os.environ.get("EMU2", "emu2"), str(program), *args], cwd=work,
                               env=env, capture_output=True, timeout=20)
 
-    for invalid in ("99", "abc"):
-        p = run(testfile, invalid)
-        assert p.returncode != 0 and b"FAIL:" in p.stdout and b"EDIT PASS" not in p.stdout
+    p = run(testfile, "unknown")
+    assert p.returncode != 0 and b"FAIL:" in p.stdout and b"TEST PASS" not in p.stdout, p
 
-    for mode in [0, 1, 2, *range(10, 14), 16, 17]:
-        original = b"first\r\nlast\x1a"
-        target.write_bytes(original)
-        p = run(testfile, str(mode))
-        assert p.returncode == 0 and b"EDIT PASS" in p.stdout, (mode,p)
-        assert target.read_bytes() == (original if mode else b"saved\r\nlast\x1a")
-
-    for mode, data in [(31, b"first\r\nlast\x1a"),
-                       (32, (b"a"*999+b"\n"+b"b"*998+b"\r\n")*104)]:
-        target.write_bytes(data)
-        p = run(testfile, str(mode))
-        assert p.returncode == 0 and b"EDIT PASS" in p.stdout, p
-        assert target.read_bytes() == data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-
-    for mode in (33, 34, 36, 37, 38, 39, 40, 41, 42, 43, 44):
+    # Each case: the file it starts with, or None, and the file it leaves.
+    lines = b"first\r\nlast\x1a"
+    mixed = (b"a"*999 + b"\n" + b"b"*998 + b"\r\n") * 104
+    long = b"a" * 32000
+    same = object()
+    cases = {
+        "loadmem": (lines, same), "loaderr": (lines, same),
+        "save": (lines, b"saved\r\nlast\x1a"), "saveclos": (lines, same), "savewrit": (lines, same),
+        "resave": (b"first", b"xyfirst"),
+        "newfile": (None, b""), "newtaken": (None, b""), "switch": (b"first", same),
+        "clipfail": (lines, same), "largecut": (mixed, mixed.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")),
+        "typing": (b"first", b"abfirst"), "erase": (b"first", same), "growth": (None, None),
+        "undotype": (long, same), "search": (long, same),
+        "split": (long, b"\r\na\r\n"*50 + b"a"*31950),
+        "delete": (b"first\nlast", same), "undofail": (b"first\nlast", same),
+        "replace": (b"aa\na", b"\r\n"), "oversize": (b"a\r\n" + b"a"*32766, same),
+        "wrap": (b"a"*1024, same), "review": (b"one_two,  a a\r\n\r\na a", same),
+    }
+    # The capacity case runs below. Every other case must be listed here.
+    names = set(re.findall(r'^    \{"(\w+)", \w+, [01]\}', (root / "tests/testfile.c").read_text(), re.M))
+    assert names == {name.upper() for name in [*cases, "capacity"]}, names
+    # A rejected load must not carry its Ctrl-Z into the active file.
+    (drive / "bad.txt").write_bytes(b"partial\r\nbad\x1atext")
+    for name, (before, after) in cases.items():
         target.unlink(missing_ok=True)
-        if mode == 44:
-            target.write_bytes(b"one_two,  a a\r\n\r\na a")
-        if mode == 39:
-            target.write_bytes(b"aa\na")
-        if mode == 41:
-            target.write_bytes(b"a"*1024)
-        if mode == 40:
-            target.write_bytes(b"a\r\n" + b"a"*32766)
-        if mode == 38:
-            target.write_bytes(b"first\nlast")
-        if mode in (33, 42):
-            target.write_bytes(b"first")
-        if mode == 42:
-            # A rejected load must not carry its Ctrl-Z into the active file.
-            (drive / "bad.txt").write_bytes(b"partial\r\nbad\x1atext")
-        if mode == 34:
-            target.write_bytes(b"a"*32000)
-        p = run(testfile, str(mode))
-        assert p.returncode == 0 and b"EDIT PASS" in p.stdout, p
-        if mode == 39:
-            assert target.read_bytes() == b"\r\n"
-        if mode == 34:
-            assert target.read_bytes() == (b"\r\na\r\n"*50 + b"a"*31950)
-        if mode == 42:
-            assert target.read_bytes() == (drive / "copy.txt").read_bytes() == b"first"
-            assert not (drive / "new.txt").exists()
-        assert not list(drive.glob("*.tmp"))
+        if before is not None:
+            target.write_bytes(before)
+        p = run(testfile, name.upper())
+        assert p.returncode == 0 and b"TEST PASS" in p.stdout, (name, p)
+        found = target.read_bytes() if target.exists() else None
+        assert found == (before if after is same else after), (name, found and found[:80])
+        assert not list(drive.glob("*.tmp")), name
+    assert (drive / "copy.txt").read_bytes() == b"first" and not (drive / "new.txt").exists()
 
-    for data in (b"a\0b", b"a\x1ab", b"x"*32767):
+    p = run(root / "edit.exe", "B:*.TXT")
+    assert p.returncode == 1 and b"Invalid parameter" in p.stderr, p
+
+    for data, reason in ((b"a\0b", b"Not a text file."), (b"a\x1ab", b"Not a text file."),
+                         (b"x"*32767, b"A line is too long."), (b"\r\n"*8190, b"Too many lines.")):
         target.write_bytes(data)
         p = run(root / "edit.exe", "B:EDIT.TXT")
-        assert p.returncode == 1 and b"Cannot load complete" in p.stderr, p
+        assert p.returncode == 1 and b"EDIT: " + reason in p.stderr, p
         assert target.read_bytes() == data
+
+    # The row table bounds the line count. Memory bounds longer lines.
+    for count, status in ((8189, 0), (8190, 2)):
+        target.write_bytes(b"0123456789\r\n" * count)
+        p = run(testfile, "CAPACITY")
+        assert p.returncode == status, (count, p)
 
     # Same compiler, runtime and document implementation as EDIT. Find the
     # last complete load in whole rows for two explicitly sized workloads.
@@ -86,8 +86,8 @@ with scratch(root / "tests/work") as folder:
         while high-low > 1:
             count = (high+low)//2
             target.write_bytes((b"x"*width+b"\r\n")*count)
-            p = run(testfile, "30")
-            assert p.returncode in (0,2), p
+            p = run(testfile, "CAPACITY")
+            assert p.returncode == 0 or (p.returncode == 2 and b"Not enough memory." in p.stdout), p
             if p.returncode == 0:
                 low = count
             else:

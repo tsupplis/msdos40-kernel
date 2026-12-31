@@ -11,12 +11,12 @@ LINK = $(EMU2) $(SDKBIN)/link.exe
 CFLAGS = -c -AC -Os -W3 -I'E:\'
 
 OBJS = edit.obj edcore.obj edview.obj edcmd.obj docfile.obj screen.obj fsave.obj
-TEST_OBJS = tests/work/testfile.obj tests/work/testsave.obj
+TEST_OBJS = tests/work/testfile.obj tests/work/testplat.obj tests/work/testsave.obj
 FAULT_OBJS = tests/work/edcore.obj tests/work/docfile.obj tests/work/fsave.obj
-TEST_EXES = $(TEST_OBJS:.obj=.exe)
+TEST_EXES = tests/work/testfile.exe tests/work/testsave.exe
 BENCH = tests/work/bench.exe
 BENCH_OBJ = tests/work/bench.obj
-OLD_TEST_FILES = $(notdir $(TEST_OBJS) $(TEST_EXES))
+OLD_TEST_FILES = testfile.obj testfile.exe testsave.obj testsave.exe
 
 .DELETE_ON_ERROR:
 .PHONY: all clean test test-build bench
@@ -31,10 +31,9 @@ tests/work:
 $(TEST_OBJS) $(BENCH_OBJ): tests/work/%.obj: tests/%.c $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
 	$(CL) $(CFLAGS) -I. '-Fotests\work\$*.obj' 'tests\$*.c' -- PATH='D:\'
 
-# Substitute only the calls under test. Using fgetc for READ_BYTE gives the
-# injected reader its stdio prototype. Keep CL's DOS command line below 128 bytes.
-tests/work/edcore.obj: FAULTS = -Dmalloc=t_alloc -Drealloc=t_grow
-tests/work/docfile.obj: FAULTS = -DREAD_BYTE=fgetc -Dfgetc=t_get -Drealloc=t_grow -Dfclose=t_close -Dfwrite=t_write
+# Substitute only the calls under test. Keep CL's DOS command line below 128 bytes.
+tests/work/edcore.obj: FAULTS = -Dmalloc=t_alloc -Drealloc=tgrow
+tests/work/docfile.obj: FAULTS = -Dfread=tread -Drealloc=tgrow -Dfclose=tcls -Dfwrite=twr
 tests/work/fsave.obj: FAULTS = -Drename=faulty_rename
 $(FAULT_OBJS): tests/work/%.obj: %.c $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe) | tests/work
 	cd tests/work && $(CL) $(CFLAGS) $(FAULTS) '..\..\$*.c' -- PATH='D:\'
@@ -42,21 +41,26 @@ $(FAULT_OBJS): tests/work/%.obj: %.c $(MAKEFILE_LIST) $(addprefix $(SDKBIN)/,cl.
 edit.exe: $(OBJS) $(MAKEFILE_LIST)
 	$(LINK) '/STACK:8192 edit+edcore+edview+edcmd+docfile+screen+fsave,edit,NUL,F:\clibce;'
 
-edit.obj edcore.obj edview.obj edcmd.obj tests/work/edcore.obj tests/work/testfile.obj: editor.h screen.h fsave.h
-$(BENCH_OBJ): editor.h fsave.h
-edcore.obj edview.obj edcmd.obj tests/work/edcore.obj: profile.h
-docfile.obj tests/work/docfile.obj: editor.h fsave.h
+edcore.obj edview.obj edcmd.obj edit.obj docfile.obj tests/work/edcore.obj tests/work/docfile.obj tests/work/testfile.obj $(BENCH_OBJ): edcore.h
+edview.obj edcmd.obj tests/work/testfile.obj: edview.h
+edcmd.obj edit.obj tests/work/testfile.obj: edcmd.h
+docfile.obj edcmd.obj edit.obj tests/work/docfile.obj tests/work/testfile.obj $(BENCH_OBJ): docfile.h
+edview.obj edcmd.obj edit.obj tests/work/testfile.obj: screen.h
+edcore.obj edview.obj edcmd.obj docfile.obj tests/work/edcore.obj tests/work/docfile.obj: profile.h
+docfile.obj tests/work/docfile.obj: fsave.h
+tests/work/testfile.obj tests/work/testplat.obj: tests/testplat.h
 screen.obj: screen.h
 fsave.obj tests/work/fsave.obj tests/work/testsave.obj: fsave.h
 
 $(OBJS) $(TEST_OBJS) $(FAULT_OBJS) $(BENCH_OBJ): $(SDKINC)/string.h
 $(filter-out screen.obj,$(OBJS)) $(TEST_OBJS) $(FAULT_OBJS) $(BENCH_OBJ): $(SDKINC)/stdio.h
 edit.obj edcore.obj docfile.obj fsave.obj $(TEST_OBJS) $(FAULT_OBJS): $(SDKINC)/stdlib.h
-edit.obj docfile.obj fsave.obj tests/work/docfile.obj tests/work/fsave.obj: $(SDKINC)/errno.h $(SDKINC)/io.h
-$(TEST_OBJS): $(SDKINC)/io.h
-edit.obj: $(SDKINC)/process.h
+docfile.obj fsave.obj tests/work/docfile.obj tests/work/fsave.obj: $(SDKINC)/errno.h
+edit.obj fsave.obj tests/work/fsave.obj: $(SDKINC)/io.h
+tests/work/testsave.obj: $(SDKINC)/io.h
+edit.obj: $(addprefix $(SDKINC)/,process.h dos.h signal.h)
 fsave.obj tests/work/fsave.obj: $(addprefix $(SDKINC)/,fcntl.h sys/types.h sys/stat.h)
-fsave.obj screen.obj tests/work/fsave.obj tests/work/testfile.obj: $(SDKINC)/dos.h
+fsave.obj screen.obj tests/work/fsave.obj: $(SDKINC)/dos.h
 screen.obj: $(SDKINC)/bios.h
 edit.exe $(TEST_EXES) $(BENCH): $(SDKBIN)/link.exe $(SDKLIB)/clibce.lib
 
@@ -72,8 +76,8 @@ test: test-build
 
 # Link the command loop without DOS startup. A direct call back into edit.obj
 # would introduce a cycle and must fail here as an unresolved external.
-tests/work/testfile.exe: tests/work/testfile.obj tests/work/edcore.obj tests/work/docfile.obj edview.obj edcmd.obj screen.obj fsave.obj $(MAKEFILE_LIST)
-	cd tests/work && $(LINK) '/STACK:8192 testfile+edcore+docfile+..\..\edview+..\..\edcmd+..\..\screen+..\..\fsave,testfile,NUL,F:\clibce;'
+tests/work/testfile.exe: tests/work/testfile.obj tests/work/testplat.obj tests/work/edcore.obj tests/work/docfile.obj edview.obj edcmd.obj screen.obj fsave.obj $(MAKEFILE_LIST)
+	cd tests/work && $(LINK) '/STACK:8192 testfile+testplat+edcore+docfile+..\..\edview+..\..\edcmd+..\..\screen+..\..\fsave,testfile,NUL,F:\clibce;'
 
 tests/work/testsave.exe: tests/work/testsave.obj tests/work/fsave.obj
 	$(LINK) 'tests\work\testsave+tests\work\fsave,tests\work\testsave,NUL,F:\clibce;'

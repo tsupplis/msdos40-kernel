@@ -5,13 +5,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <errno.h>
 #include <io.h>
 #include <process.h>
-#include "fsave.h"
+#include <dos.h>
+#include <signal.h>
 #include "screen.h"
-
-#include "editor.h"
+#include "docfile.h"
+#include "edcmd.h"
 
 static const char helpTitle[] = "EDIT Help";
 
@@ -128,12 +128,32 @@ static void wideHelp(int height)
     finishHelp(i + 1, height);
 }
 
+/* DOS calls this for a disk that is absent, protected or unreadable. Fail the
+ * call so Open or Save reports the error. The default prompt would write
+ * over the document and its Abort answer would discard unsaved edits. */
+#pragma check_stack(off)
+static void far failDisk(void)
+{
+    _hardresume(_HARDERR_FAIL);
+}
+#pragma check_stack(on)
+
+/* INT 21h/33h reads (AL=0) or sets (AL=1) the system-wide BREAK flag. */
+static int breakFlag(int set, int value)
+{
+    union REGS r;
+    r.x.ax = 0x3300 | set;
+    r.x.dx = value;
+    intdos(&r, &r);
+    return r.h.dl;
+}
+
 /* Load before taking over the screen so startup errors go to the console.
  * Once the screen is open, main owns cleanup after the command loop exits. */
 int main(int argc, char **argv)
 {
     int height, width;
-    int status;
+    int status, breaks;
     if (argc == 2 && !strcmp(argv[1], "/?")) {
         status = spawnlp(P_WAIT, "HELP.COM", "HELP", "EDIT", NULL);
         if (status >= 0)
@@ -146,14 +166,22 @@ int main(int argc, char **argv)
         return 1;
     }
     if (!editorOpen(argc == 2 ? argv[1] : "", 1)) {
-        fputs("EDIT: Cannot load complete text file.\n", stderr);
+        fprintf(stderr, "EDIT: %s\n", editorOpenError());
         return 1;
     }
     if (!isatty(0) || !isatty(1) || !screenOpen(&height, &width)) {
         fputs("EDIT: PC text console required.\n", stderr);
         return 1;
     }
+    /* Ctrl-C is Copy. With BREAK ON, DOS would act on it during file calls
+     * and could end EDIT halfway through a save. DOS restores the interrupt
+     * vectors on exit, but the BREAK flag belongs to the user. */
+    breaks = breakFlag(0, 0);
+    breakFlag(1, 0);
+    signal(SIGINT, SIG_IGN);
+    _harderr(failDisk);
     editorLoop(width == 40 ? compactHelp : wideHelp, height, width);
     screenClose();
+    breakFlag(1, breaks);
     return 0;
 }
