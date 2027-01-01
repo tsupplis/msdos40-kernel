@@ -21,7 +21,7 @@ _**Status Summary v2.0.0**: We already have:_
 - _support for up to 8 hard drives._
 - _command line editing and recall._
 - _a full screen editor_
-- _GW-BASIC with many extensions including assembly extensibility, binary files and EGA/VGA modes_
+- _GW-BASIC with many extensions including assembly extensibility, binary files and EGA/VGA modes, 8087 support_
 - _EGA and VGA graphics modes for the Extended GW-BASIC interpreter_
 
 _Some deliberate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
@@ -220,7 +220,7 @@ The survey compares the commands shipped here with the command syntax and option
 | `fdisk` | No known gaps | Manage up to eight BIOS hard disks. `/STATUS` reports disk usage and DOS volumes. `/MBR` restores the master boot code on the first fixed disk. It preserves partition entries when the boot signature is present and installs an empty table when it is absent. |  |
 | `find` | No known gaps | `/I` ignores case when matching and preserves the spelling of displayed lines. |  |
 | `format` | Gaps identified | `/Q` quick format. | *won't implement — Recoverable formatting, `/U`, and `/F` for 2.88 MB media.* |
-| `gwbasic` | Project extra | Run a program or start the Extended GW-BASIC editor. |  |
+| `gwbasic` | Project extra | Run a program or start the Extended GW-BASIC environment. |  |
 | `help [command]` | Project extra | With no argument, HELP pages the topic index on the console. Specify a topic for a one-screen reference. |  |
 | `if` | No known gaps | `IF [NOT] DIREXIST path command` tests for a directory. Wildcards match directories only. |  |
 | `keyb` | No known gaps | `/E` selects enhanced keyboard handling when installing on XT or AT. |  |
