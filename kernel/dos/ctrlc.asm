@@ -268,6 +268,7 @@ NOPRINT:
 	retnz
 EndProc STATCHK
 
+        include editsw.inc
 	procedure   CNTCHAND,NEAR
 ; Ctrl-C handler.
 ; "^C" and CR/LF is printed.  Then the user registers are restored and the
@@ -278,6 +279,9 @@ EndProc STATCHK
 ; handler wishes to continue, it must leave all registers unchanged and RET
 ; (not IRET) with carry CLEAR.	If carry is SET then an terminate system call
 ; is simulated.
+IF LINEEDIT
+	invoke	EditShow		; a break can interrupt a hidden repaint
+ENDIF
 	TEST	[DOS34_FLAG],CTRL_BREAK_FLAG  ;AN002; from RAWOUT
 	JNZ	around_deadlock 	      ;AN002;
 	MOV	AL,3			; Display "^C"
@@ -663,7 +667,6 @@ NOSWAP2:
 	JZ	reset_return		; parentPDB = CurrentPDB
 	CMP	BX,CX
 	JNZ	reset_return		; CurrentPDB <> ThisPDB
-        include editsw.inc
 IF LINEEDIT
         EXTRN EditOwner:WORD
         CMP     BX,SS:[EditOwner]

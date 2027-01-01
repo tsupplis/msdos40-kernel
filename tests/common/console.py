@@ -1,6 +1,7 @@
 """PCE monitor sessions for BIOS keyboard and VGA text-mode tests."""
 from contextlib import contextmanager
 import os
+import re
 import subprocess
 import time
 
@@ -76,6 +77,21 @@ class Monitor:
             time.sleep(.001)
         data = marker.read_bytes()
         return data[0], data[1], int.from_bytes(data[16:18], "little")
+
+    def video_calls(self, *keys, cycles=400000):
+        """Press keys; return the (AH, CX) of each BIOS video call they caused."""
+        log = self.folder / "pce.log"
+        self.send("log int 10 ax")
+        self.capture(time.monotonic() + 10, 2000)
+        start = log.stat().st_size
+        for name in keys:
+            self.send(f"key {name}")
+        self.capture(time.monotonic() + 30, cycles)
+        with log.open("rb") as stream:
+            stream.seek(start)
+            text = stream.read().decode("latin1")
+        return [(int(ax[:2], 16), int(cx, 16)) for ax, cx in
+                re.findall(r"int 10 \[AX=([0-9A-F]{4}) BX=[0-9A-F]{4} CX=([0-9A-F]{4})", text)]
 
     def expect(self, suffix, anywhere=False):
         deadline = time.monotonic() + 30

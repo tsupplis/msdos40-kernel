@@ -457,15 +457,22 @@ CODE SEGMENT BYTE PUBLIC 'CODE'
 
 include editsw.inc
 IF LINEEDIT
-; Back up CX visible cells on the active BIOS text page, including across
-; wrapped rows. Preserve the DOS editor registers.
-procedure OEMBackCells,NEAR
+; Move the cursor CX visible cells on the active BIOS text page, including
+; across wrapped rows: OEMBackCells towards the start of the text on screen,
+; OEMAheadCells towards its end. Preserve the DOS editor registers.
+procedure OEMAheadCells,NEAR
+        push    bp
+        mov     bp,cx
+        jmp     short MoveCells
+        entry   OEMBackCells
+        push    bp
+        mov     bp,cx
+        neg     bp
+MoveCells:
         push    ax
         push    bx
         push    cx
         push    dx
-        push    bp
-        mov     bp,cx
         mov     ah,0fh
         int     10h
         mov     bl,ah                   ; columns; BH is the active page
@@ -475,22 +482,52 @@ procedure OEMBackCells,NEAR
         mul     bl
         xor     dh,dh
         add     ax,dx
-        sub     ax,bp
-        jnc     BackOnScreen
+        add     ax,bp
+        jns     MoveOnScreen
         xor     ax,ax
-BackOnScreen:
+MoveOnScreen:
         div     bl
         mov     dh,al
         mov     dl,ah
         mov     ah,02h
         int     10h
-        pop     bp
         pop     dx
         pop     cx
         pop     bx
         pop     ax
+        pop     bp
         ret
-EndProc OEMBackCells
+EndProc OEMAheadCells
+
+; Hide the cursor of the active BIOS text page. Return its shape in AX
+; for OEMCursorSet. Preserve the other DOS editor registers.
+procedure OEMCursorOff,NEAR
+        push    bx
+        push    cx
+        push    dx
+        mov     ah,0fh
+        int     10h                     ; BH = active page
+        mov     ah,03h
+        int     10h                     ; CX = shape
+        push    cx
+        or      ch,20h
+        mov     ah,01h
+        int     10h
+        pop     ax
+        pop     dx
+        pop     cx
+        pop     bx
+        ret
+EndProc OEMCursorOff
+
+; Set the BIOS cursor shape to CX. Preserve the DOS editor registers.
+procedure OEMCursorSet,NEAR
+        push    ax
+        mov     ah,01h
+        int     10h
+        pop     ax
+        ret
+EndProc OEMCursorSet
 ENDIF
 
 CODE		ENDS

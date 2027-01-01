@@ -115,6 +115,46 @@ with scratch(work) as tmp:
         key("Return")
         expect("Q>")
         print("PASS Left across consecutive tab stops", flush=True)
+        # BIOS video calls per key. A repaint of more than one cell happens
+        # with the cursor hidden; cursor movement never rewrites text.
+        WRITE, MOVE, SHAPE = (0x09, 0x0a, 0x0e), 0x02, 0x01
+        shape = guest.cursor()[2]
+        def repaint(*keys):
+            """Return (cells written, cells written with the cursor showing, moves)."""
+            hidden, written, exposed, moves = False, 0, 0, 0
+            for ah, cx in guest.video_calls(*keys):
+                if ah == SHAPE:
+                    hidden = bool(cx & 0x2000)
+                elif ah in WRITE:
+                    written += 1
+                    exposed += not hidden
+                elif ah == MOVE:
+                    moves += 1
+            if hidden or guest.cursor()[2] != shape:
+                raise AssertionError(f"cursor left hidden or reshaped after {keys}")
+            return written, exposed, moves
+        def require(name, actual, expected):
+            if actual != expected:
+                raise AssertionError(f"{name}: video calls {actual}, expected {expected}")
+        type_text("echo abcdefgh")
+        expect("Q>echo abcdefgh")
+        require("Home", repaint("Home"), (0, 0, 1))
+        require("insert at start", repaint("x"), (14, 0, 1))
+        expect("Q>xecho abcdefgh")
+        require("Left", repaint("Left"), (0, 0, 1))
+        require("Delete at start", repaint("Delete"), (14, 0, 2))
+        expect("Q>echo abcdefgh")
+        require("End", repaint("End"), (0, 0, 1))
+        require("Backspace at end", repaint("Backspace"), (1, 1, 2))
+        require("append", repaint("h"), (1, 1, 0))
+        at_end = repaint("Return")
+        expect("abcdefgh\n\nQ>")
+        require("recall", repaint("Up"), (13, 0, 0))
+        expect("Q>echo abcdefgh")
+        written, exposed, moves = repaint("Left", "Left", "Return")
+        require("Return in mid-line", (written, moves), (at_end[0], at_end[2] + 3))
+        expect("abcdefgh\n\nQ>")
+        print("PASS hidden repaint and single-move Home, End and Return", flush=True)
         type_text("echo interrupted")
         key("+Ctrl c -Ctrl")
         expect("^C", anywhere=True)

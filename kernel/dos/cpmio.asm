@@ -99,7 +99,37 @@ EditBuffer DD 0
 EditLength DB 0
 EditHistory DB 254 DUP (?)
 EditRebase DB 0                  ; physical CR/LF broke the logical column
+EditHidden DB 0                  ; cursor hidden for a repaint
+EditShape DW 0                   ; its shape while hidden
 EditStateEnd LABEL BYTE
+
+; The editor hides the cursor while it repaints more than one cell. Ctrl-C
+; can interrupt a repaint, so its handler calls EditShow too. Both do
+; nothing when repeated and preserve all registers.
+        EXTRN   OEMCursorOff:NEAR,OEMCursorSet:NEAR
+procedure EditHide,NEAR
+        cmp     ss:EditHidden,0
+        jne     EditHideDone
+        push    ax
+        call    OEMCursorOff
+        mov     ss:EditShape,ax
+        mov     ss:EditHidden,1
+        pop     ax
+EditHideDone:
+        ret
+EndProc EditHide
+
+procedure EditShow,NEAR
+        cmp     ss:EditHidden,0
+        je      EditShowDone
+        push    cx
+        mov     cx,ss:EditShape
+        call    OEMCursorSet
+        mov     ss:EditHidden,0
+        pop     cx
+EditShowDone:
+        ret
+EndProc EditShow
 ENDIF
 ENDIF
         PUBLIC  ConsoleIdle

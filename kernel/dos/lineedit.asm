@@ -120,12 +120,14 @@ EditTemplate:
         mov     bh,bl
         jmp     EditNext
 EditCopyRecall:
+        CallResident EditHide
 EditRecall:
         lodsb
         stosb
         invoke  PrintBufferCharacter
         inc     dh
         loop    EditRecall
+        CallResident EditShow
         ret
 
 ; DS:SI, CX = text and length. ZF set if empty or entirely spaces/tabs.
@@ -188,15 +190,24 @@ EditStep:
         inc     di
         invoke  PrintBufferCharacter
         ret
+; Move the cursor to the end of the line. The text is already on screen.
 EditFinish:
         cmp     ss:EditActive,0
         je      EditAtEnd
         call    EditLimit
-EditToEnd:
         cmp     di,bp
         jae     EditAtEnd
-        call    EditStep
-        jmp     short EditToEnd
+        push    cx
+        push    si
+        mov     si,di
+        mov     di,bp
+        mov     cl,[CARPOS]
+        call    EditSpan
+        mov     [CARPOS],cl
+        mov     cx,ax
+        CallResident OEMAheadCells
+        pop     si
+        pop     cx
 EditAtEnd:
         ret
 
@@ -400,15 +411,29 @@ EditOldWidth:
 
 ; Physical cursor is at DI, before the changed suffix. Prefix is unchanged.
 ; AX = old extent, BP = desired cursor. Repaint suffix and erase stale cells.
+; The cursor is hidden unless this only erases a single cell.
 EditPaint:
         push    cx
         push    bp
         push    ax
-        call    EditFinish
+        call    EditLimit
+        cmp     di,bp
+        jae     PaintTail
+        CallResident EditHide
+PaintTail:
+        cmp     di,bp
+        jae     PaintedTail
+        call    EditStep
+        jmp     short PaintTail
+PaintedTail:
         call    EditWidth
         pop     cx
         sub     cx,ax
         jbe     PaintSeek
+        cmp     cx,1
+        jbe     PaintCells
+        CallResident EditHide
+PaintCells:
         push    cx
         push    word ptr [CARPOS]
 PaintErase:
@@ -422,5 +447,6 @@ PaintErase:
 PaintSeek:
         pop     bp
         call    EditRetreat
+        CallResident EditShow
         pop     cx
         ret
