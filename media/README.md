@@ -11,6 +11,6 @@ capacity and a volume number, for example `msdos40-720-1.img` and
 `msdos40_dev-720-1.img`. Boot from system disk 1. Developer files keep
 their directory paths across volumes.
 
-`make dist` writes three archives to the repository root. `disks.zip`
-contains the floppy images. `gwbasic.zip` and `edit.zip` each contain
-the corresponding DOS executable and its license.
+`make dist` writes four archives to the repository root. `disks.zip`
+contains the floppy images. `gwbasic.zip`, `edit.zip` and `cpm86.zip` each
+contain the corresponding DOS executables and their license.

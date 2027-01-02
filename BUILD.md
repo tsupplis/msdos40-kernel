@@ -20,7 +20,7 @@ repeated the same assertions on every memory layout.
   SYS and FORMAT read it from `BOOTDIR`, which defaults to `boot/`.
   FORMAT also reads `boot.cl1` there. The boot build treats `ASMINC` as read-only.
 - **Test locations.** Keep command tests and integration tests in [tests/](tests/).
-  EDIT and GW-BASIC each own a `tests/` directory. Put the emulator in the
+  EDIT, GW-BASIC and CPM86 each own a `tests/` directory. Put the emulator in the
   filename once, as in `tests/test_emu2_sort`. DOS batch cases live in
   [tests/cases/](tests/cases/). Keep shared tools and fixtures in [tests/common/](tests/common/).
 - **Emulators.** Start with emu2 for a program and redirected I/O. Use PCE when

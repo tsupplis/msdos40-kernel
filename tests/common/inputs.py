@@ -209,6 +209,16 @@ def fixture(path):
 def inputs(job):
     yield sys.executable
     yield "tests/common/work.py"
+    if job == "cpm":
+        yield from files("cpm/*/*.exe", "cpm/build.mk", "cpm/Makefile", "cpm/bdos/*.asm", "cpm/bdos/bdos.inc",
+                         "cpm/cpm86/*.asm", "cpm/cpmbdos/*.asm",
+                         "cpm/tests/*", "cpm/tests/expected/*", "cpm/tests/programs/*", "cpm/tests/programs/dos/*",
+                         "rom/*.rom")
+        yield from ("media/msdos40-1440.img", "tests/common/console.py", "tests/common/pcecfg.py",
+                    "tests/common/msdos-high.cfg")
+        yield tool(os.environ.get("PCE_HEADLESS") or "pce-ibmpc")
+        yield from map(tool, "emu2 nasm mcopy mformat".split())
+        return
     if job in ("edit", "gwbasic"):
         yield tool(os.environ.get("EMU2") or "emu2")
         yield f"{job}/Makefile"
@@ -275,7 +285,7 @@ def digest(path):
 
 def key(job, paths):
     # External disks and custom guest settings bypass the verified input set.
-    if job.startswith(("test_pce_", "test_qemu_")) and os.environ.get("IMG"):
+    if job.startswith(("cpm", "test_pce_", "test_qemu_")) and os.environ.get("IMG"):
         return "-"
     if job.startswith("test_pce_") and any(os.environ.get(name) for name in
             ("PCE_VIDEO", "PCE_TEST_CONFIG", "PCE_TEST_FLOPPY_B", "PCE_TEST_HD", "PCE_TEST_BOOT_READONLY", "SECS")):

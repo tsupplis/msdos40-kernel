@@ -85,6 +85,10 @@ vm_*
 /tests/work/
 /edit/tests/work/
 /gwbasic/tests/work/
+/cpm/tests/work/
+
+# Linker response files of cpm/
+/cpm/*/*.lnk
 
 /disks.zip
 /disks.zip.tmp
@@ -92,6 +96,8 @@ vm_*
 /gwbasic.zip.tmp
 /edit.zip
 /edit.zip.tmp
+/cpm86.zip
+/cpm86.zip.tmp
 
 !/extra/*
 

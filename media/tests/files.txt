@@ -7,6 +7,7 @@ sys 1 COMMAND.COM commands/command/command.com
 sys 1 MSDOS.LIC LICENSE.md DOS
 sys 1 HIMEM.LIC kernel/himem/LICENSE.md DOS
 sys 1 EDIT.LIC edit/LICENSE.md DOS
+sys 1 CPM86.LIC cpm/LICENSE.md DOS
 sys 1 DOSHELP.HLP doshelp/doshelp.hlp DOS
 sys 1 CONFIG.SYS media/config.sys DOS
 sys 1 AUTOEXEC.BAT media/autoexec.bat DOS
@@ -78,10 +79,13 @@ sys 4 EMM386.SYS kernel/memm/memm/emm386.sys
 sys 4 HIMEM.SYS kernel/himem/himem.sys
 sys 4 UMBS.SYS kernel/umbs/umbs.sys
 sys 4 GWBASIC.EXE gwbasic/gwbasic.exe
+sys 4 CPM86.EXE cpm/cpm86/cpm86.exe
+sys 4 CPMBDOS.EXE cpm/cpmbdos/cpmbdos.exe
 
 dev 1 MSDOS.LIC LICENSE.md DOS
 dev 1 HIMEM.LIC kernel/himem/LICENSE.md DOS
 dev 1 EDIT.LIC edit/LICENSE.md DOS
+dev 1 CPM86.LIC cpm/LICENSE.md DOS
 dev 1 ENV.BAT sdk/env.bat DOS
 dev 1 BIN/CL.EXE sdk/bin/cl.exe
 dev 1 BIN/C1.EXE sdk/bin/c1.exe

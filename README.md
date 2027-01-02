@@ -23,6 +23,7 @@ _**Status Summary v2.0.0**: We already have:_
 - _a full screen editor_
 - _GW-BASIC with many extensions including assembly extensibility, binary files and EGA/VGA modes, 8087 support_
 - _EGA and VGA graphics modes for the Extended GW-BASIC interpreter_
+- _[CP/M-86 programs](cpm/README.md) run on DOS with `CPM86`_
 
 _Some deliberate choices are made no to close the following gaps (doskey replaced only by simple command line editing, undelete/unformat, 2.88MB floppy format)._
 
@@ -69,6 +70,7 @@ Based on hharte’s [4.01 reconstruction](https://github.com/lotharsm/MS-DOS/tre
 | `asminc/`, `include/`, `sdk/` | Headers and vintage build tools |
 | [`edit/`](edit/README.md) | Full-screen DOS text editor derived from Kilo |
 | [`gwbasic/`](gwbasic/README.md) | Extended GW-BASIC based on Microsoft’s interpreter with the MIT-licensed PC reconstruction by Diomidis Spinellis, Stjepan Gros and TK Chia and many new extensions|
+| [`cpm/`](cpm/README.md) | `CPM86` runs CP/M-86 1.1 `.CMD` programs. `CPMBDOS` optionally keeps its BDOS resident, also in upper memory |
 | `media/` | Floppy image rules and startup files |
 
 ## Build and verify
@@ -80,8 +82,8 @@ See [BUILD.md](BUILD.md) for the reasoning behind the test layout and emulator c
 
 | Command | Result |
 |---|---|
-| `make` | DOS, drivers, commands, EDIT, GW-BASIC and 14 [floppy images](media/README.md) in `media/` |
-| `make dist` | Fresh disks in `disks.zip`, plus `edit.zip` and `gwbasic.zip`. Requires `zip`. |
+| `make` | DOS, drivers, commands, EDIT, GW-BASIC, CPM86 and 14 [floppy images](media/README.md) in `media/` |
+| `make dist` | Fresh disks in `disks.zip`, plus `edit.zip`, `gwbasic.zip` and `cpm86.zip`. Requires `zip`. |
 | `make run` | Prepare a separate `msdos.img` and boot it with `pce-ibmpc`. |
 | `make check` | Verify dependencies, SDK tools, catalogs, BIOS tables and floppy contents without Python. |
 | `make test` | Build and test only the message index and SORT, COMP and EXE2BIN. No disk images or machine boots. |
@@ -103,9 +105,9 @@ inputs change. Failed and skipped jobs have no reusable result. Custom images
 bypass reuse for booted tests. Use `FORCE=1` after changing the host environment.
 
 The filename prefix identifies the minimum environment. Command tests stay
-together in [tests/](tests/). EDIT and GW-BASIC keep their own tests in
-[edit/tests/](edit/tests/) and [gwbasic/tests/](gwbasic/tests/).
-EDIT and GW-BASIC own their `test-build` targets, which prepare the binaries for
+together in [tests/](tests/). EDIT, GW-BASIC and CPM86 keep their own tests in
+[edit/tests/](edit/tests/), [gwbasic/tests/](gwbasic/tests/) and [cpm/tests/](cpm/tests/).
+They own their `test-build` targets, which prepare the binaries for
 `test` without running them. EDIT keeps its test programs under `edit/tests/work/`.
 Shared fixtures and assertions live in [`tests/common/`](tests/common/).
 Each integration job has a private directory under `tests/work/`. Failed jobs
@@ -221,6 +223,7 @@ The survey compares the commands shipped here with the command syntax and option
 | `find` | No known gaps | `/I` ignores case when matching and preserves the spelling of displayed lines. |  |
 | `format` | Gaps identified | `/Q` quick format. | *won't implement — Recoverable formatting, `/U`, and `/F` for 2.88 MB media.* |
 | `gwbasic` | Project extra | Run a program or start the Extended GW-BASIC environment. |  |
+| `cpm86` | Project extra | Run CP/M-86 `.CMD` programs. [Usage and limits](cpm/README.md). |  |
 | `help [command]` | Project extra | With no argument, HELP pages the topic index on the console. Specify a topic for a one-screen reference. |  |
 | `if` | No known gaps | `IF [NOT] DIREXIST path command` tests for a directory. Wildcards match directories only. |  |
 | `keyb` | No known gaps | `/E` selects enhanced keyboard handling when installing on XT or AT. |  |

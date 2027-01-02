@@ -48,6 +48,7 @@ EXTRA_FILES  = $(ROOT)/commands/graphics/graphics.pro $(SELECT_FILES) \
                $(ROOT)/kernel/umbs/umbs.sys
 
 FULL_FILES = $(ROOT)/gwbasic/gwbasic.exe
+CPM_FILES  = $(ROOT)/cpm/cpm86/cpm86.exe $(ROOT)/cpm/cpmbdos/cpmbdos.exe
 
 include $(ROOT)/sdk/paths.mk
 DEV_BIN = $(addprefix $(SDKBIN)/,cl.exe c1.exe c2.exe c3.exe cl.err c1.err c23.err \
@@ -68,7 +69,7 @@ SYS1 = $(call byname,edit assign attrib backup chkdsk debug diskcomp diskcopy)
 SYS2 = $(call byname,comp edlin exe2bin fastopen fc fdisk find format graftabl graphics help join keyb label deltree move loadfix mem mode more nlsfunc print recover)
 EXTRA3 = $(SELECT_FILES) $(filter %/graphics.pro %/ansi.sys %/country.sys %/display.sys,$(EXTRA_FILES))
 SYS3 = $(filter-out $(SYS1) $(SYS2) $(call byname,append confview),$(CMD_FILES)) $(EXTRA3)
-SYS4 = $(call byname,append confview) $(filter-out $(EXTRA3),$(EXTRA_FILES)) $(FULL_FILES)
+SYS4 = $(call byname,append confview) $(filter-out $(EXTRA3),$(EXTRA_FILES)) $(FULL_FILES) $(CPM_FILES)
 
 BIN1 = $(filter %/cl.exe %/c1.exe %/c2.exe,$(DEV_BIN))
 BIN2 = $(filter %/c3.exe %/cl.err %/c1.err %/c23.err %/masm.exe %/link.exe,$(DEV_BIN))
@@ -78,23 +79,26 @@ SIZES = 1440 720-1 720-2 360-1 360-2 360-3 360-4
 SYSTEM = $(addprefix msdos40-,$(addsuffix .img,$(SIZES)))
 DEVELOPER = $(addprefix msdos40_dev-,$(addsuffix .img,$(SIZES)))
 IMAGES = $(SYSTEM) $(DEVELOPER)
-LICENSE_FILES = $(ROOT)/LICENSE.md $(ROOT)/kernel/himem/LICENSE.md $(ROOT)/edit/LICENSE.md
+LICENSE_FILES = $(ROOT)/LICENSE.md $(ROOT)/kernel/himem/LICENSE.md $(ROOT)/edit/LICENSE.md \
+                $(ROOT)/cpm/LICENSE.md
 # Both editions carry the license notices as DOS text on their first disk.
 copy_licenses = mcopy -t -i $@.tmp $(ROOT)/LICENSE.md ::MSDOS.LIC; \
                 mcopy -t -i $@.tmp $(ROOT)/kernel/himem/LICENSE.md ::HIMEM.LIC; \
-                mcopy -t -i $@.tmp $(ROOT)/edit/LICENSE.md ::EDIT.LIC
+                mcopy -t -i $@.tmp $(ROOT)/edit/LICENSE.md ::EDIT.LIC; \
+                mcopy -t -i $@.tmp $(ROOT)/cpm/LICENSE.md ::CPM86.LIC
 
 .PHONY: all clean check dist force-images
 
 all: $(IMAGES)
 
-BINARY_ZIPS = ../gwbasic.zip ../edit.zip
+BINARY_ZIPS = ../gwbasic.zip ../edit.zip ../cpm86.zip
 DIST_ZIPS = ../disks.zip $(BINARY_ZIPS)
 
 dist: $(DIST_ZIPS)
 
 ../gwbasic.zip: $(ROOT)/gwbasic/gwbasic.exe $(ROOT)/gwbasic/LICENSE.md
 ../edit.zip: $(ROOT)/edit/edit.exe $(ROOT)/edit/LICENSE.md
+../cpm86.zip: $(CPM_FILES) $(ROOT)/cpm/LICENSE.md
 $(BINARY_ZIPS): Makefile
 	zip -qj - $(filter-out Makefile,$^) > $@.tmp
 	mv $@.tmp $@
@@ -115,7 +119,7 @@ $(1): SIZE := $(2)
 $(1): $(3) $(MAKEFILE_LIST)
 endef
 
-$(eval $(call volume,msdos40-1440.img,1440,$(CMD_FILES) $(EXTRA_FILES) $(FULL_FILES)))
+$(eval $(call volume,msdos40-1440.img,1440,$(CMD_FILES) $(EXTRA_FILES) $(FULL_FILES) $(CPM_FILES)))
 $(eval $(call volume,msdos40-720-1.img,720,$(SYS1) $(SYS2)))
 $(eval $(call volume,msdos40-720-2.img,720,$(SYS3) $(SYS4)))
 $(foreach n,1 2 3 4,$(eval $(call volume,msdos40-360-$(n).img,360,$(SYS$(n)))))

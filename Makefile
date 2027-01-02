@@ -4,7 +4,7 @@
 #   make              build everything that has been ported
 #   make <dir>        build one top-level directory (e.g. make kernel)
 #   make clean        clean every directory
-#   make dist         package system and developer floppies, GWBASIC and EDIT
+#   make dist         package system and developer floppies, GWBASIC, EDIT and CPM86
 #   make check        verify the build, tools, generators and disks without Python
 #   make test         run fast host and emu2 smoke tests
 #   make regression   verify the build and run changed functional tests
@@ -13,7 +13,7 @@
 ROOT ?= $(CURDIR)
 include sdk/paths.mk
 
-SUBDIRS = messages boot common mapper kernel commands edit gwbasic media
+SUBDIRS = messages boot common mapper kernel commands edit gwbasic cpm media
 
 .PHONY: all clean foundation run msdos dist check check-build check-tools tools-check $(SUBDIRS)
 .PHONY: test regression
@@ -29,7 +29,7 @@ $(SUBDIRS):
 boot common: messages
 kernel:   messages common
 commands: messages boot common mapper
-media:    boot kernel commands edit gwbasic
+media:    boot kernel commands edit gwbasic cpm
 
 # clean: one clean-<dir> target per directory
 CLEAN_SUBDIRS = $(addprefix clean-,$(SUBDIRS) sdk)
@@ -41,13 +41,13 @@ $(CLEAN_SUBDIRS): clean-%:
 	$(MAKE) -C $* clean
 
 # Package fresh distribution images.
-dist: boot kernel commands edit gwbasic
+dist: boot kernel commands edit gwbasic cpm
 	$(MAKE) -C media dist
 
 # Only dispatchers may descend into other components. Check both the source
 # of the rules and the expanded production recipes, including packaging.
 LEAVES = sdk/paths.mk boot/Makefile common/Makefile common/*.mk mapper/Makefile messages/Makefile \
-         edit/Makefile gwbasic/Makefile media/Makefile commands/*/Makefile \
+         edit/Makefile gwbasic/Makefile media/Makefile cpm/build.mk cpm/*/Makefile commands/*/Makefile \
          $(filter-out kernel/display/Makefile kernel/printer/Makefile kernel/memm/Makefile,\
            $(wildcard kernel/*/Makefile kernel/*/*/Makefile))
 
@@ -88,6 +88,10 @@ check-build: all
 	    "gwbasic $(SDKBIN)/masm.exe math.obj" \
 	    "gwbasic ibmres.h ibmres.obj" \
 	    "gwbasic oem.h math.obj" \
+	    "cpm/bdos bdos.inc ../bdos/file.obj" \
+	    "cpm/cpm86 ../bdos/bdos.inc cpm86.obj" \
+	    "cpm/cpm86 ../bdos/file.obj cpm86.exe" \
+	    "cpm/cpmbdos ../bdos/file.obj cpmbdos.exe" \
 	    "commands/sys $(CURDIR)/boot/boot.inc sys1.obj" \
 	    "commands/format $(CURDIR)/boot/boot.inc msfor.obj" \
 	    "commands/backup $(SDKLIB)/comsubs.lib backup.com"; do \
@@ -152,6 +156,7 @@ regression: check
 	$(MAKE) -C messages test
 	$(call component_test,edit)
 	$(call component_test,gwbasic)
+	$(call component_test,cpm)
 	TEST_REUSE=1 ./tests/run_tests --all --qemu
 
 run msdos: all
