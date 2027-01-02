@@ -1,0 +1,3 @@
+at the start 00 00 00 inside 00 02 taken FF FF free 00 FF
+largest at 00 02 00 10 not free FF FF no length FF FF
+ends 00 00 00 00 FF 00 00

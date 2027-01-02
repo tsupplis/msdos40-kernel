@@ -1,0 +1,8 @@
+read:a
+61
+line:xz
+02 xz
+poll:01 q71
+break1:03
+break2:03
+end:^C

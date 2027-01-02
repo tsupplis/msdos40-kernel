@@ -1,0 +1,13 @@
+make 00 00 00 00 00
+read 00 00 00 00 01 33 03
+random 00 32 then 00 32 00 33 03
+past the end error
+extend 00 00 06
+after close 00 00 31
+big 00 02 2C 00 01 2C
+verify 01 2C
+extent 2 00 02 00 01 00 extent 4 FF
+search 00 TA      $$$ 00 06 FF
+rename 00 FF 00
+protect 00 00 TC      *$$$ 00 06 00 00 TC      $$$ 00 06
+delete 00 FF FF

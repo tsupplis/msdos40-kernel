@@ -1,0 +1,10 @@
+print
+cdb
+ab      tab8    tab16
+status 00 00 00
+user 00 03
+iobyte 00
+unknown FF FF
+dma 00 80
+drives 00 00
+registers kept

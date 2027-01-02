@@ -1,0 +1,16 @@
+A>ARGS one B:TWO.*
+version 22 00
+tail 0C [ ONE B:TWO.*]
+fcb1 00 ONE        .
+fcb2 02 TWO     ???.
+model 01 good
+A>; comment
+A>CHAIN
+chaining
+version 22 00
+tail 0A [ ONE.X TWO]
+fcb1 00 ONE     X  .
+fcb2 00 TWO        .
+model 01 good
+A>RUNSUB END
+key:x

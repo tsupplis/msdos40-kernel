@@ -1,0 +1,5 @@
+drive 00 type D4 records 02
+type after read, close D4 D4
+record above 65535 06 06
+new extent 00
+load after close 01

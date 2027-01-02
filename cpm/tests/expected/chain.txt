@@ -1,0 +1,6 @@
+chaining
+version 22 00
+tail 0A [ ONE.X TWO]
+fcb1 00 ONE     X  .
+fcb2 00 TWO        .
+model 01 good

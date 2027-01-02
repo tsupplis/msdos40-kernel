@@ -1,0 +1,2 @@
+00 00 00 position 28 00 skipped 00 00 00 written 00 31 31 inside the file 00 00
+32 32 00 31 31 size 29

@@ -1,0 +1,5 @@
+version 22 00
+tail 00 []
+fcb1 00            .
+fcb2 00            .
+model 01 good

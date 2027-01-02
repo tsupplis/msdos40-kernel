@@ -1,0 +1,2 @@
+00 delete 00 keep 00 junk FF
+with an empty buffer 00 keep FF junk FF

@@ -1,0 +1,2 @@
+modes:: cursor 0,13 visible
+ 0 modes: 00 17 | 07*6 00*1 07*2 00*1 07*2 00*68

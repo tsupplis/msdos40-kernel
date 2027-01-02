@@ -1,0 +1,54 @@
+scene 1: cursor 1,1 visible
+ 0 Yome | 07*4 00*76
+ 1 I | 07*1 00*79
+ 3                                                                                R | 00*79 07*1
+ 4 N           up | 07*1 00*11 07*2 00*66
+ 5           at  down  riglt | 00*10 07*2 00*2 07*4 00*2 07*5 00*55
+21                     scene 1 | 00*20 07*5 00*1 07*1 00*53
+23      Bback                                                                     X | 00*5 07*5 00*69 07*1
+scene 2: cursor 0,0 visible
+ 1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | 07*80
+ 2 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb | 07*80
+ 3 cccccccccc | 07*10 00*70
+ 4           _ | 00*10 07*1 00*69
+ 5 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee | 07*80
+ 6 ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff | 07*80
+ 7        _ | 00*7 07*1 00*72
+ 8 gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg | 07*80
+ 9 hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh | 07*80
+10 jjj_jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj | 07*80
+11 kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk | 07*80
+12 llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll | 07*80
+13 mmmmm23mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm | 07*79 00*1
+14 nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn | 07*79 00*1
+15 ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo | 07*79 00*1
+16           pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp | 00*10 07*70
+17 qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq | 07*80
+18 rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr | 07*80
+19 ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss | 07*80
+20 tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt | 07*80
+21 uuuuuuuuuuuuuuuuuuuuscene 2uuuuuuuuuuuuu | 07*25 00*1 07*14 00*40
+scene 3: cursor 4,4 visible
+ 0 reversenormalbrightnormalblinknormal | 70*7 07*6 0E*6 07*6 87*5 07*6 00*44
+ 1 redon bluereversebrightendnormal | 04*3 14*2 10*1 14*4 70*7 7E*6 0F*3 07*6 00*48
+ 2 012356789 | 70*2 07*2 70*5 00*71
+ 3 01234567 | 70*80
+ 4  | 70*80
+ 5 line | 70*4 00*76
+21                     scene 3 | 00*20 07*5 00*1 07*1 00*53
+scene 4: cursor 23,20 hidden
+15 bottom | 07*6 00*74
+16       next | 00*6 07*4 00*70
+17           last | 00*10 07*4 00*66
+18 01234567890123456789012345678901234567890123456789012345678901234567890123456789 | 07*80
+19 0123456789 | 07*10 00*70
+20 012345678901234567890123456789012345678901234567890123456789012345678901234567<9 | 07*80
+21 a       tab         scene 4 | 07*1 00*7 07*3 00*9 07*5 00*1 07*1 00*53
+22 ␁␉Z␛x | 07*5 00*75
+23 aux palette key done | 07*3 00*1 07*7 00*1 07*3 00*1 07*4 00*60
+scene 5: cursor 1,15 visible
+ 0 forty01234567890123456789012345678901234567890123456789 | 07*55 00*25
+10                                                             scene 5 | 00*60 07*5 00*1 07*1 00*13
+scene 6: cursor 0,10 visible
+ 0 eighty 07 | 07*6 00*1 07*2 00*71
+21                     scene 6 | 00*20 07*5 00*1 07*1 00*53

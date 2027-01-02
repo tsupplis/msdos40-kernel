@@ -1,0 +1,2 @@
+largest 00 allocate 00 00 too much FF nothing FF
+free 00 again FF end of block 00 all 00

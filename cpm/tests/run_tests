@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Run CP/M-86 test programs on MS-DOS 4.01 in PCE and under emu2.
+
+tests/expected holds the output recorded on real CP/M-86. The programs in
+tests/programs/dos cover what has no CP/M equivalent.
+
+  tests/run_tests                     run every test
+  tests/run_tests --record KERNEL     record tests/expected with the boot floppy
+                                      of a built cpm86-kernel tree
+IMG names the MS-DOS boot floppy. The default is the one in media/.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+import emu2
+import modules
+from machine import CPM, cpm86, dos, dos_image
+from common.work import scratch
+
+TESTS = CPM / "tests"
+WORK = TESTS / "work"
+
+KEYS = [("read:", "a"), ("line:", "xy\bz\r"), ("poll:", "q"), ("break1:", "\x03"),
+        ("break2:", "\x03"), ("end:", "\x03")]
+# name: (command, answers)
+SHARED = {
+    "args": ("ARGS ONE.TXT B:TWO.* THREE", ()),
+    "noargs": ("ARGS", ()),
+    "console": ("CONSOLE", ()),
+    "files": ("FILES", ()),
+    "zerofill": ("ZEROFILL", ()),
+    "memory": ("MEMORY", ()),
+    "absolute": ("ABSOLUTE", ()),
+    "chain": ("CHAIN", ()),
+    "groups": ("GROUPS", ()),
+    "keys": ("KEYS", KEYS),
+    "delete": ("DELETE", ()),
+    "openinfo": ("OPENINFO", ()),
+    "ownmem": ("OWNMEM", ()),
+    "tiny": ("TINY", ()),
+    "submit": ("RUNSUB 1", [("key:", "x")]),
+    "builtins": ("RUNSUB 2", [("key:", "x")]),
+    "arrows": ("ARROWS", [("keys:", "⇱↑⇞←→⇲↓⇟⎀⌦①q"), ("read:", "↓")]),
+}
+SCENES = [f"scene {number}" for number in range(1, 7)]
+
+
+def assemble(folder, directory="programs"):
+    files = []
+    for source in sorted((TESTS / directory).glob("*.asm")):
+        target = folder / (source.stem.upper() + (".COM" if source.stem == "state" else ".CMD"))
+        subprocess.run(["nasm", "-f", "bin", "-I", f"{source.parent}/", source, "-o", target], check=True)
+        files.append(target)
+    return files
+
+
+def record(kernel):
+    with scratch(WORK) as tmp:
+        folder = Path(tmp)
+        with cpm86(folder, assemble(folder), kernel) as machine:
+            for name, (command, answers) in SHARED.items():
+                save(name, machine.run(command, answers))
+            save("screen", machine.scenes("SCREEN", SCENES))
+            save("modes", machine.scenes("MODES", ["modes:"]))
+
+
+def save(name, lines):
+    (TESTS / "expected" / f"{name}.txt").write_text("\n".join(lines) + "\n")
+    print("RECORDED", name)
+
+
+def expected_lines(name, prompt="A>"):
+    """The recording, with the prompt of the drive that the test runs on."""
+    return (TESTS / "expected" / f"{name}.txt").read_text().replace("A>", prompt).splitlines()
+
+
+def compare(name, lines, expected):
+    if lines == expected:
+        print("PASS", name)
+        return 0
+    print("FAIL", name)
+    print("  expected:", *expected, sep="\n    ")
+    print("  actual:", *lines, sep="\n    ")
+    return 1
+
+
+def run_shared(label, machine):
+    failures = 0
+    for name, (command, answers) in SHARED.items():
+        failures += compare(f"{label} {name}", machine.run("CPM86 " + command, answers),
+                            expected_lines(name, machine.prompt))
+    failures += compare(f"{label} screen", machine.scenes("CPM86 SCREEN", SCENES), expected_lines("screen"))
+    return failures + compare(f"{label} modes", machine.scenes("CPM86 MODES", ["modes:"]), expected_lines("modes"))
+
+
+def standalone(folder, files):
+    with dos(folder, files) as machine:
+        return run_shared("standalone", machine)
+
+
+def resident(folder, files):
+    """The TSR in conventional memory: install, run, remove."""
+    with dos(folder, files) as machine:
+        before = machine.run("STATE")
+        failures = compare("remove without TSR", machine.run("CPMBDOS /U"), ["CP/M-86 BDOS not installed"])
+        failures += compare("install", machine.run("CPMBDOS"), ["CP/M-86 BDOS installed"])
+        failures += compare("install twice", machine.run("CPMBDOS"), ["CP/M-86 BDOS already installed"])
+        installed = machine.run("STATE")
+        kept = int(before[0].split()[-1], 16) - int(installed[0].split()[-1], 16)
+        failures += compare("resident size below 6 KiB", [kept * 16 < 6144], [True])
+        runs = [machine.run("CPM86 DOSEXIT") for _ in range(9)]     # the BDOS has 8 memory blocks
+        failures += compare("nine programs in a row", runs, [["leaving"]] * 9)
+        failures += run_shared("resident", machine)
+        failures += compare("state with TSR", machine.run("STATE"), installed)
+        failures += compare("remove", machine.run("CPMBDOS /U"), ["CP/M-86 BDOS removed"])
+        return failures + compare("state after removal", machine.run("STATE"), before)
+
+
+def upper_memory(folder, files):
+    config = "DOS=UMB\r\nDEVICE=UMBS.SYS CA00-E000\r\n"
+    with dos(folder, files, config) as machine:
+        before = machine.run("STATE")
+        machine.run("LOADHIGH CPMBDOS")
+        state = machine.run("STATE")
+        failures = compare("TSR above 640K", [int(state[0][:4], 16) >= 0xA000], [True])
+        failures += compare("conventional memory unchanged", state[0].split()[-1:], before[0].split()[-1:])
+        failures += run_shared("upper", machine)
+        machine.run("CPMBDOS /U >NUL")      # DOS leaves a blank after /U
+        return failures + compare("state after upper removal", machine.run("STATE"), before)
+
+
+def write_submit(file, *commands):
+    """$$$.SUB as SUBMIT writes it: a record of length, text, 0 and $ per command, last command first."""
+    file.write_bytes(b"".join((bytes([len(c)]) + c.encode() + b"\0$").ljust(128, b"\0") for c in reversed(commands)))
+    return file
+
+
+def share(folder, files):
+    with dos(folder, files, "FCBS=16,16\r\n", "SHARE\r\n") as machine:
+        return run_shared("share", machine)
+
+
+def write_protected(folder, files):
+    """Errors reported by DOS through INT 24h: one message each, and no effect on the next program."""
+    submit = write_submit(folder / "$$$.SUB", "WHOAMI")
+    with dos(folder, [*files, submit], protected=True) as machine:
+        failures = 0
+        for label in "standalone", "resident":
+            failures += compare(f"{label} protected file", machine.run("CPM86 OPENINFO", [("R/O", "x")]),
+                                ["Bdos Err On B: R/O"])
+            failures += compare(f"{label} protected submit file", machine.run("CPM86 SUBFLAG", [("R/O", "x")]),
+                                ["00 00 00 00 00 00", "Bdos Err On B: R/O"])
+            failures += compare(f"{label} error level", machine.run("IF ERRORLEVEL 1 VOL B:")[:1],
+                                [" Volume in drive B has no label"])
+            failures += compare(f"{label} next program", machine.run("CPM86 WHOAMI"), ["user 00 00"])
+            machine.run("CPMBDOS")
+        return failures
+
+
+def other_build(folder, files):
+    """A resident BDOS with another function table must not be used."""
+    program = bytearray(files[1].read_bytes())
+    program[program.index(b"CPM86\x55\x57") - 2] ^= 1
+    other = folder / "OTHER.EXE"
+    other.write_bytes(program)
+    with dos(folder, [*files, other]) as machine:
+        machine.run("OTHER")
+        failures = compare("another build is not used", machine.run("CPM86 WHOAMI"), ["user 00 00"])
+        return failures + compare("another build is not ours", machine.run("CPMBDOS"), ["CP/M-86 BDOS installed"])
+
+
+def under_emu2(folder, files):
+    """Without the TSR, which emu2 does not support, and without full-screen programs."""
+    subprocess.run(["mcopy", "-i", dos_image(), "::COMMAND.COM", folder], check=True)
+    failures = 0
+    for name, (command, answers) in SHARED.items():
+        # emu2 accepts a read-only attribute but does not store it, and the TYPE
+        # command of MS-DOS 4 does not work on it.
+        expected = [line.replace("*$$$", "$$$").replace("typed text", "Extended Error 1")
+                    .replace("D4", "54")
+                    for line in expected_lines(name, "C>")]
+        failures += compare(f"emu2 {name}", emu2.run(folder, command, answers), expected)
+    return failures
+
+
+def dos_only(folder, files):
+    """Expected values follow from the file sizes below and the CP/M formats."""
+    sizes = {"PART.TXT": 200, "BIG.DAT": 40000, "EMPTY.TXT": 0, "PROT.TXT": 256}
+    for name, size in sizes.items():
+        (folder / name).write_bytes(b"x" * size)
+    files = files + [folder / name for name in sizes] + [
+        write_submit(folder / "NAMES.SUB", "NONE", "user 3 ", "WHOAMI", "WHOAMI", "USER 16", "CHAINTO WHOAMI"),
+        write_submit(folder / "DRIVES.SUB", "A:", "B:WHOAMI", "B:", "DIR PART.*"),
+        write_submit(folder / "RENAMES.SUB", "REN PART.TXT=NONE.TXT", "REN X.TXT=*.TXT", "REN X.TXT=",
+                     "REN A:X.TXT=B:PART.TXT", "Z:"),
+        write_submit(folder / "BREAK.SUB", "WAITKEY", "WHOAMI", "WHOAMI")]
+    used = sum((file.stat().st_size + 511) // 512 for file in files)
+    free = (2847 - used) * 512 // 2048          # 2847 clusters of 512 bytes
+    with dos(folder, files) as machine:
+        before = machine.run("STATE")
+        failures = 0
+
+        def check(name, command, expected, answers=()):
+            return compare(name, machine.run(command, answers), expected) + \
+                compare(f"state after {name}", machine.run("STATE"), before)
+        failures += check("space", "CPM86 SPACE", [
+            f"free {free >> 8:02X} {free & 255:02X}", "02", "Bdos Err On B: R/O"], [("R/O", "↓")])
+        machine.run("A:ATTRIB +R PROT.TXT")
+        failures += check("DOS files", "CPM86 DOSFILES", [
+            "short file 00 00 00 78 1A 1A 01 02",
+            "extents 00 00 80 00 01 80 00 02 39 FF empty 00 00 00 FF",
+            "blocks 00",
+            "make extent 1 00 01 01 39",
+            "protected file 00 00",
+            "Bdos Err On B: File R/O"], [("R/O", "x")])
+        failures += check("wildcard delete", "CPM86 WILDDEL", ["Bdos Err On B: File R/O"], [("R/O", "x")])
+        failures += compare("nothing deleted", [line.split()[0] for line in machine.run("DIR P*.TXT") if "TXT" in line],
+                            ["PART", "PROT"])
+        failures += check("missing drive", "CPM86 NODRIVE", ["Bdos Err On Z: Select"], [("Select", "x")])
+        failures += check("BIOS output", "CPM86 BIOSOUT", ["a\xa0b"])
+        failures += check("zero fill after a short record", "CPM86 GAPZERO", ["00 00 5A 00 00"])
+        failures += check("blank command line", "CPM86 CHAINTO", [])
+        failures += check("system data", "CPM86 SYSDATA", [time.strftime("%m/%d/%y") + " width 50 drives 01 01 00 01"])
+        failures += check("changed vectors", "CPM86 HOOKS", ["hooked"])
+        failures += check("submit flag", "CPM86 SUBFLAG", ["00 00 00 00 00 00"])
+        machine.run("COPY NAMES.SUB $$$.SUB")
+        failures += check("submit file", "CPM86 SUBFLAG", [
+            "00 00 00 00 00 00", "B>NONE", "Program not found", "B>user 3", "B>WHOAMI", "user 03 03", "B>WHOAMI",
+            "user 03 03", "B>USER 16", "Invalid command", "B>CHAINTO WHOAMI", "user 03 03"])
+        machine.run("COPY RENAMES.SUB $$$.SUB")
+        failures += check("wrong REN commands", "CPM86 SUBFLAG", [
+            "00 00 00 00 00 00", "B>REN PART.TXT=NONE.TXT", "Cannot rename", "B>REN X.TXT=*.TXT", "Invalid command",
+            "B>REN X.TXT=", "Invalid command",
+            "B>REN A:X.TXT=B:PART.TXT", "Invalid command", "B>Z:", "Program not found"])
+        machine.run("COPY DRIVES.SUB $$$.SUB")
+        lines = machine.run("CPM86 SUBFLAG")
+        directory = lines.index("B>DIR PART.*") + 1
+        failures += compare("drives in submit file", lines[:directory], [
+            "00 00 00 00 00 00", "B>A:", "A>B:WHOAMI", "user 00 00", "A>B:", "B>DIR PART.*"])
+        failures += compare("DIR in submit file", [line.split()[:3] for line in lines[directory:] if "TXT" in line],
+                            [["PART", "TXT", "200"]])
+        lines = machine.run("CPM86 DIRS PART.*")
+        failures += compare("DIRS", [line.split()[:3] for line in lines if "TXT" in line], [["PART", "TXT", "200"]])
+        machine.run("COPY BREAK.SUB $$$.SUB")
+        # DOS prints its ^C at any place, because it checks the keyboard at every fourth character.
+        lines = machine.run("CPM86 SUBFLAG", [("key:", "\x03")])
+        failures += compare("^C in submit file", [line for line in lines if line.startswith("user")], [])
+        failures += compare("submit file deleted", machine.run("DIR $$$.SUB")[-1], "File not found")
+        failures += check("chain to TYPE", "CPM86 CHAINTO TYPE PART.TXT", ["x" * 80, "x" * 80, "x" * 40])
+        failures += check("chain to missing program", "CPM86 CHAINTO NONE", ["Program not found"])
+        failures += check("sector functions", "CPM86 SECTORS", [
+            "select 00 00 home, track, sector 00 00 00 read 01 write 01 unknown 00"])
+        failures += check("exit through DOS", "CPM86 DOSEXIT", ["leaving"])
+        failures += check("^C in function 10", "CPM86 KEYS", [
+            "read:a", "61", "line:xz", "02 xz", "poll:01 q71", "break1:03", "break2:03", "end:^C"], KEYS)
+        failures += check("files after function 59", "CPM86 LOADFCB", ["left open 00 missing FF FF drive A calls 00"])
+        failures += check("missing program", "CPM86 NONE", ["Program not found"])
+        failures += check("wrong type", "CPM86 STATE.COM", [
+            "Usage: CPM86 [d:]program [arguments]",
+            "Runs a CP/M-86 .CMD program from the current directory."])
+        failures += check("not a CMD file", "CPM86 BADFILE", ["Cannot load program"])
+        failures += check("CMD file above 1 MB", "CPM86 TOOBIG", ["Cannot load program"])
+        failures += check("arrow key before function 10", "CPM86 LINEKEY", ["key:1B line:a", "61 next:b"],
+                          [("key:", "↓"), ("line:", "a\r"), ("next:", "b")])
+        machine.run("CPM86 CODES >OUT.TXT")
+        failures += compare("redirected screen codes", machine.run("TYPE OUT.TXT"), ["\x1bpreverse\x1bq\x1bE"])
+        failures += compare("line input past row 24", machine.scenes("CPM86 BOTTOM\rabcdefgh", ["typed"]), [
+            "typed: cursor 23,1 visible", "10 typed | 07*5 00*75",
+            "22 " + " " * 75 + "abcde | 00*75 07*5", "23 xgh | 07*3 00*77"])
+        machine.type("CPM86 OUTPUT\r")
+        machine.wait(lambda lines: sum(line.count("0123456789") for line in lines) > 60)
+        machine.type("\x03")
+        lines = [line for line in machine.wait(lambda lines: lines[-1] == "B>") if line]
+        # The sequence must be unbroken from "go:", or from the top if that scrolled off.
+        digits = "".join(lines[:-2]).split("go:")[-1].replace("^C", "")
+        whole = digits == ("0123456789" * 400)[int(digits[0]):][:len(digits)]
+        return failures + compare("^C during output", [whole, lines[-2]], [True, "key 03"])
+
+
+def run_group(group):
+    with scratch(WORK) as tmp:
+        folder = Path(tmp)
+        files = [CPM / "cpm86/cpm86.exe", CPM / "cpmbdos/cpmbdos.exe",
+                 *assemble(folder), *assemble(folder, "programs/dos")]
+        shutil.copy(files[0], folder)
+        (folder / "BADFILE.CMD").write_bytes(b"\xff" * 128)
+        # Code of FFF0h paragraphs and data of one, which grows to hold the base page.
+        header = struct.pack("<BHHHH", 1, 1, 0, 0xFFF0, 0) + struct.pack("<BHHHH", 2, 1, 0, 1, 0)
+        (folder / "TOOBIG.CMD").write_bytes(header.ljust(160, b"\0"))
+        return group(folder, [*files, folder / "BADFILE.CMD", folder / "TOOBIG.CMD"])
+
+
+GROUPS = standalone, resident, upper_memory, share, under_emu2, dos_only, write_protected, other_build
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--record":
+        record(sys.argv[2])
+    elif len(sys.argv) == 1:
+        with ThreadPoolExecutor() as pool:
+            failed = compare("module dependencies", modules.problems(CPM), [])
+            failed += sum(pool.map(run_group, GROUPS))
+        print(f"{failed} failed")
+        sys.exit(failed != 0)
+    else:
+        sys.exit(__doc__)

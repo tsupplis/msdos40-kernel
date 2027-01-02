@@ -1,0 +1,5 @@
+version 22 00
+tail 16 [ ONE.TXT B:TWO.* THREE]
+fcb1 00 ONE     TXT.
+fcb2 02 TWO     ???.
+model 01 good
