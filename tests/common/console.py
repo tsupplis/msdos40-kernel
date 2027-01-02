@@ -27,6 +27,10 @@ def console(folder, *disks, **config):
                 except (BrokenPipeError, subprocess.TimeoutExpired):
                     proc.kill()
                     proc.wait(timeout=5)
+    # PCE ignores a key name it does not know, so the case would not run.
+    rejected = set(re.findall(r"unknown key: (\S+)", (folder / "pce.log").read_text(errors="replace")))
+    if rejected:
+        raise AssertionError(f"PCE does not know the key names {sorted(rejected)}")
 
 
 class Monitor:

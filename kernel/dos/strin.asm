@@ -72,7 +72,7 @@ ENDIF
 ;   DL is the length of the buffer
 ;
 entry   GETCH
-        invoke  ReadConsoleNoEcho
+        call    ReadKey
 GOTCH:
 ;
 ; Brain-damaged TP ignored ^F in case his BIOS did not flush the
@@ -155,7 +155,7 @@ SavedChar:
         INC     BH                      ; remember position in template
         JMP     SHORT GETCH
 
-BACKSPJ: JMP    SHORT BACKSP
+BACKSPJ: JMP    BACKSP
 
 BUFFUL:
         MOV     AL,7                    ; Bell to signal full buffer
@@ -241,6 +241,9 @@ GetChJ:
 ; to begin the buffered input.
 ;
         entry   KILNEW
+IF LINEEDIT
+        call    EditFinish
+ENDIF
         MOV     AL,"\"
         invoke  OutputChar            ;Print the CANCEL indicator
         POP     SI              ;Remember start of edit buffer
@@ -403,7 +406,7 @@ GETCH2:
 ;       Make sure nothing extra on stack when this routine
 ;       is called!!! (no PUSHes before calling it).
 FINDOLD:
-        invoke  ReadConsoleNoEcho
+        call    ReadKey
         CMP     AL,[ESCCHAR]            ; did he type a function key?
         JNZ     FindSetup               ; no, set up for scan
         invoke  ReadConsoleNoEcho  ; eat next char
@@ -433,7 +436,22 @@ NOTFND:
         POP     BP              ;Chuck return address
         JMP     GETCH
 
+; Wait for one key of the line. While it waits, Ctrl-C leaves the line from
+; the end of its text (EditBreak). BP is not preserved.
+ReadKey:
+IF LINEEDIT
+        call    EditWait
+ENDIF
+        invoke  ReadConsoleNoEcho
+IF LINEEDIT
+        mov     ss:EditTail,0
+ENDIF
+        return
+
 entry   REEDIT
+IF LINEEDIT
+        call    EditFinish
+ENDIF
         MOV     AL,"@"          ;Output re-edit character
         invoke  OutputChar
         POP     DI

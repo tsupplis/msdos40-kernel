@@ -280,7 +280,7 @@ EndProc STATCHK
 ; (not IRET) with carry CLEAR.	If carry is SET then an terminate system call
 ; is simulated.
 IF LINEEDIT
-	invoke	EditShow		; a break can interrupt a hidden repaint
+	invoke	EditBreak		; show ^C after the text, cursor visible
 ENDIF
 	TEST	[DOS34_FLAG],CTRL_BREAK_FLAG  ;AN002; from RAWOUT
 	JNZ	around_deadlock 	      ;AN002;

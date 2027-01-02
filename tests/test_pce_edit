@@ -91,9 +91,9 @@ with scratch(work) as tmp:
         key("Home")
         type_text("x")
         expect("Q>xecho z")
-        key("Escape")
+        key("ESC")
         key("Return")
-        expect("Q>")
+        expect("Q>xecho z\\\n\nQ>")
         print("PASS tab repaint and Ctrl-H", flush=True)
         # Cross a tab following another tab, then the first tab after
         # the prompt. Insertions expose both cursor and tab-stop errors.
@@ -111,9 +111,9 @@ with scratch(work) as tmp:
             key("Left")
         type_text("a")
         expect("Q>echoa xyb     z")
-        key("Escape")
+        key("ESC")
         key("Return")
-        expect("Q>")
+        expect("Q>echoa xyb     z\\\n\nQ>")
         print("PASS Left across consecutive tab stops", flush=True)
         # BIOS video calls per key. A repaint of more than one cell happens
         # with the cursor hidden; cursor movement never rewrites text.
@@ -189,3 +189,38 @@ with scratch(work) as tmp:
         key("Return")
         expect("b" + "a"*75 + "\n\nQ>")
         print("PASS wrapped redraw, scrolling and Enter in mid-line", flush=True)
+        # Esc, F5 and Ctrl-C leave the line from its end: the text stays whole,
+        # the mark follows it and the next row starts below it.
+        line = "echo " + "c" * 90
+        first, rest = "Q>" + line[:78] + "\n", line[78:]
+        def type_line():
+            # In bursts, as above, then back to the first row.
+            for start in range(0, len(line), 8):
+                type_text(line[start:start + 8])
+                shown = "Q>" + line[:start + 8]
+                expect("\n".join(shown[i:i + 80] for i in range(0, len(shown), 80)))
+            key("Home")
+        type_line()
+        key("ESC")
+        type_text("echo esc")
+        expect(first + rest + "\\\n  echo esc")
+        key("Return")
+        expect("esc\n\nQ>")
+        type_line()
+        key("F5")
+        key("F3")
+        expect(first + rest + "@\n  " + line[:78] + "\n" + rest)
+        key("Return")
+        expect("c" * 80 + "\n" + "c" * 10 + "\n\nQ>")
+        type_line()
+        key("+Ctrl c -Ctrl")
+        expect(first + rest + "^C\n\nQ>")
+        # Ctrl-C does the same while F2 or F4 waits for its character.
+        for fill, wait_key in (("d", "F2"), ("e", "F4")):
+            line = "echo " + fill * 90
+            first, rest = "Q>" + line[:78] + "\n", line[78:]
+            type_line()
+            key(wait_key)
+            key("+Ctrl c -Ctrl")
+            expect(first + rest + "^C\n\nQ>")
+        print("PASS Esc, F5 and Ctrl-C leave a two-row line from its end", flush=True)

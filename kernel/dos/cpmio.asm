@@ -101,12 +101,13 @@ EditHistory DB 254 DUP (?)
 EditRebase DB 0                  ; physical CR/LF broke the logical column
 EditHidden DB 0                  ; cursor hidden for a repaint
 EditShape DW 0                   ; its shape while hidden
+EditTail DW 0                    ; cells from the cursor to the end of the text, while ReadKey waits
 EditStateEnd LABEL BYTE
 
 ; The editor hides the cursor while it repaints more than one cell. Ctrl-C
-; can interrupt a repaint, so its handler calls EditShow too. Both do
-; nothing when repeated and preserve all registers.
-        EXTRN   OEMCursorOff:NEAR,OEMCursorSet:NEAR
+; can interrupt a repaint, so EditBreak shows it again. EditHide and
+; EditShow do nothing when repeated. All three preserve all registers.
+        EXTRN   OEMCursorOff:NEAR,OEMCursorSet:NEAR,OEMAheadCells:NEAR
 procedure EditHide,NEAR
         cmp     ss:EditHidden,0
         jne     EditHideDone
@@ -130,6 +131,19 @@ procedure EditShow,NEAR
 EditShowDone:
         ret
 EndProc EditShow
+
+; Ctrl-C leaves the line from the end of its text, as Return does.
+procedure EditBreak,NEAR
+        call    EditShow
+        push    cx
+        xor     cx,cx
+        xchg    cx,ss:EditTail
+        jcxz    EditBreakDone
+        call    OEMAheadCells
+EditBreakDone:
+        pop     cx
+        ret
+EndProc EditBreak
 ENDIF
 ENDIF
         PUBLIC  ConsoleIdle

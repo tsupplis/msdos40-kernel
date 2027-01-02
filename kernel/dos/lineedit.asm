@@ -211,6 +211,31 @@ EditFinish:
 EditAtEnd:
         ret
 
+; ReadKey is about to wait for a key. Leave the cells between the cursor and
+; the end of the text for EditBreak. Preserves the editor registers.
+EditWait:
+        cmp     ss:EditActive,0
+        je      EditWaited
+        push    ax
+        call    EditLimit
+        cmp     di,bp
+        jae     EditWaitEnd
+        push    cx
+        push    si
+        push    di
+        mov     si,di
+        mov     di,bp
+        mov     cl,[CARPOS]
+        call    EditSpan
+        pop     di
+        pop     si
+        pop     cx
+        mov     ss:EditTail,ax
+EditWaitEnd:
+        pop     ax
+EditWaited:
+        ret
+
 ; Measure the prefix ending at DI. AX counts physical cells, CL follows
 ; DOS CARPOS (Ctrl-T, Ctrl-U and DEL are displayed without advancing it).
 EditWidth:
